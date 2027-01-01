@@ -8,6 +8,7 @@ use GuzzleHttp\Client;
 use GuzzleHttp\Exception\ConnectException;
 use GuzzleHttp\Exception\GuzzleException;
 use GuzzleHttp\Exception\RequestException;
+use GuzzleHttp\Psr7\MultipartStream;
 use JsonException;
 use SensitiveParameter;
 
@@ -34,13 +35,17 @@ use SensitiveParameter;
  */
 final class TelegramBotApi implements TelegramApi
 {
+    /** A file needs longer than a text; SendingReconciler calls a send stuck after 60 seconds. */
+    private const UPLOAD_SECONDS = 50;
+
     public function __construct(
         private readonly Client $http,
         private readonly string $apiBase,
     ) {}
 
     /**
-     * POST {api_base}/bot{token}/{method} and return Telegram's `result`.
+     * POST {api_base}/bot{token}/{method} and return Telegram's `result`. A parameter that is a
+     * TelegramFile makes it a multipart request; its bytes are streamed.
      *
      * @param  array<string, mixed>  $params
      * @return array<array-key, mixed>
@@ -50,16 +55,20 @@ final class TelegramBotApi implements TelegramApi
      */
     public function call(#[SensitiveParameter] string $botToken, string $method, array $params = []): array
     {
+        $upload = $this->multipart($params);
         try {
             $response = $this->http->post(
                 sprintf('%s/bot%s/%s', rtrim($this->apiBase, '/'), $botToken, $method),
-                ['json' => (object) $params, 'http_errors' => false] + $this->transportOptions($method),
+                ($upload === null
+                    ? ['json' => (object) $params]
+                    : ['body' => $upload, 'headers' => ['Content-Type' => 'multipart/form-data; boundary='.$upload->getBoundary()], 'timeout' => self::UPLOAD_SECONDS])
+                    + ['http_errors' => false] + $this->transportOptions($method),
             );
         } catch (GuzzleException $e) {
             // The exception chain may carry the request URL (which contains
             // the token) — TelegramTransportError re-states the failure
             // WITHOUT chaining it (T-07).
-            throw TelegramTransportError::forMethod($method, $e::class, $this->scrubToken($e->getMessage(), $botToken), $this->mayHaveArrived($e));
+            throw TelegramTransportError::forMethod($method, $e::class, $this->scrubToken($e->getMessage(), $botToken), $this->mayHaveArrived($e, $upload?->getSize()));
         }
 
         $body = (string) $response->getBody();
@@ -112,8 +121,10 @@ final class TelegramBotApi implements TelegramApi
      * say: Guzzle reports "refused" and "no answer for 30 s" as the same ConnectException.
      * cURL's own numbers can: `pretransfer_time` stays 0 until the proxy tunnel and TLS are up
      * and the request is about to be written. No numbers means no proof, so: maybe.
+     *
+     * A file that was cut off in the middle is proof too: Telegram acts on whole requests only.
      */
-    private function mayHaveArrived(GuzzleException $e): bool
+    private function mayHaveArrived(GuzzleException $e, ?int $uploadBytes = null): bool
     {
         $context = $e instanceof ConnectException || $e instanceof RequestException ? $e->getHandlerContext() : [];
         $pretransfer = $context['pretransfer_time'] ?? null;
@@ -123,7 +134,30 @@ final class TelegramBotApi implements TelegramApi
             return true;
         }
 
+        if ($uploadBytes !== null && (float) $uploaded < $uploadBytes) {
+            return false;
+        }
+
         return (float) $pretransfer > 0.0 || (float) $uploaded > 0.0;
+    }
+
+    /** @param array<string, mixed> $params */
+    private function multipart(array $params): ?MultipartStream
+    {
+        if (array_filter($params, static fn (mixed $value): bool => $value instanceof TelegramFile) === []) {
+            return null;
+        }
+
+        $parts = [];
+        foreach ($params as $name => $value) {
+            if ($value instanceof TelegramFile) {
+                $parts[] = ['name' => $name, 'contents' => $value->stream, 'filename' => $value->name, 'headers' => ['Content-Type' => $value->mime]];
+            } elseif (is_scalar($value)) {
+                $parts[] = ['name' => $name, 'contents' => (string) $value];
+            }
+        }
+
+        return new MultipartStream($parts);
     }
 
     /** Belt-and-braces: no token fragment survives into an exception message. */

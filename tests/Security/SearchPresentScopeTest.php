@@ -370,3 +370,25 @@ it('stops with an error when the documents of a ticket cannot be brought up to d
         presentScopeDrop($tenantId);
     }
 });
+
+it('Doc 04 FR-21/FR-22, BR-03: search finds the words a message has now, not those it had; a message that was taken back is not found', function (): void {
+    [$tenantId, $ticket, $conversation, $all] = presentScopeScene();
+    $editing = app(App\Domain\Conversations\Revisions\MessageEditing::class);
+
+    try {
+        $message = presentScopeMessage($tenantId, $conversation, $ticket, 'quagga still missing');
+        expect(presentScopeFinds($all))->toBe([$message]);
+
+        presentScopeRelay(fn () => $editing->customerEdited(App\Models\Message::query()->findOrFail($message), 'okapi still missing'));
+        expect(presentScopeFinds($all))->toBe([])->and(presentScopeFinds($all, 'okapi'))->toBe([$message]);
+
+        presentScopeRelay(fn () => $editing->customerDeleted(App\Models\Message::query()->findOrFail($message)));
+        expect(presentScopeFinds($all, 'okapi'))->toBe([]);
+
+        // An event of its arrival that comes late does not bring it back.
+        presentScopeIndex($ticket, $message);
+        expect(presentScopeFinds($all, 'okapi'))->toBe([]);
+    } finally {
+        presentScopeDrop($tenantId);
+    }
+});

@@ -15,6 +15,7 @@ export interface Message {
         bytes: number | null;
         scan: string | null;
         url: string | null;
+        name?: string | null; // a file that staff sent keeps its name
     }>;
     delivery_state: string | null;
     external_message_id: string | null;

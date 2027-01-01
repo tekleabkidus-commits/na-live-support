@@ -1689,6 +1689,57 @@ browser `inbox-realtime.spec.ts` (live and opened again) and `inbox-thread.spec.
 Whole server suite without soak, joined with `main` c1f61df0: 3708 listed and run, 3692 passed, 12 skipped, 4 failed because the machine
 has no PHP `zip`; gates 17 of 17. The two browser files: 25 passed, 1 failed on this machine only (the file download, `:249`).
 
+## REPAIR — AN AGENT SENDS PHOTOS AND FILES, AND CHANGES OR TAKES BACK A SENT REPLY (2027-01-01; Doc 07 FR-18, FR-29; Doc 04 FR-12, FR-15, FR-21, FR-22, FR-23, SEC-01, SEC-04, BR-03, BR-06, T-03, T-04; Doc 05 FR-16, FR-18, T-07; Doc 13 FR-10; ADR 0083, 0084; not a document close-out)
+
+Before: the reply box took text only, and the Telegram adapter sent only text. The rules for changing a sent reply existed
+in the domain, without a door and without a button.
+
+**Now**
+
+- **Files in the reply box.** The paper clip (photo or video, document), a file dropped on the conversation, a picture pasted. Each file
+  shows its name, its progress, what is wrong with it in words, "Try again" and a way to take it out. With or without a text, ten at most.
+- **Scanned before it is kept.** The door looks at the size, at what the bytes are (not at the name) and asks the virus scanner; only
+  a clean file is stored. An infected one is refused and recorded. A silent scanner: not taken, try again. A second gate
+  stands in front of the channel. A photo loses its place, camera and time, and is not compressed again.
+- **Each file is a message of its own** in the lane of the chat, in the order of the box, with its own state and "Send again". A short text
+  goes under the first file, a longer one in front. One press of "Send" is one send, however often it is repeated.
+- **Telegram gets the bytes** (photo, video, audio, voice, document) through the egress proxy, with the name, the caption and the business
+  connection. Photos over 10 MB go as documents; 50 MB is the most. No token and no address of a file is in a log.
+- **The web chat** shows the file with its name to its own visitor only, and only when it is clean. A document is saved, not opened.
+- **Nothing is lost.** The files wait on the server: after a reload, in another tab or on another device they are there again. A reply that waits
+  for the connection goes out with its files. A file that could not be uploaded says so, holds the reply back, and goes on by itself.
+  Files that nobody sent are deleted after 7 days.
+- **A note has no files** (the documents give it none). The files stay in the reply.
+- **Edit and delete.** The menu "⋯" on a sent reply: only its writer can change the words; "Delete for everyone" needs
+  `telegram.message.delete`. The channel is asked first: when it says no, nothing changes here either. Telegram: 48 hours. Never a
+  message of the AI. The bubble says "edited · 2 versions" (they open only with `conversations.history.full`) or "Message deleted by" with the name.
+  The list of conversations and search follow: they hold the words a message has now, and nothing of a deleted one. That is so for
+  a customer's own edit and delete as well.
+
+**Known limits**
+
+- Several photos arrive one by one, not as an album (ADR 0083). A caption is possible for the first file only.
+- The largest file is the smallest of `media.max_mb`, the scanner (hosted: 10 MB), the channel and PHP. The paper clip shows it. On Laravel
+  Cloud PHP's own limit has to be looked at (docs/DEPLOY-LARAVEL-CLOUD.md).
+- Doc 16 FR-11's flag for file uploads is not registered yet (Doc 16 is not built): files are on for every company whose channel takes them.
+- HEIC photos are refused: their place and camera data cannot be cut out here.
+- A file that is not uploaded yet is only in the open page. The browser asks before the page is closed.
+- The list of conversations has no draft mark for a reply that holds only files. On a phone the menu opens with "⋯", not with a long press.
+- The line "Message edited" in the ticket's timeline (B12-S02) is not built. The button for voice recording has no function yet.
+
+**Proven**
+
+- `tests/Feature/Inbox/ReplyFilesTest.php` (27; the real scanner and the real store), `SentMessageTest.php` (15),
+  `tests/Feature/Telegram/SendFileTest.php` (26; what goes over the wire), `tests/Feature/Widget/AgentFileToVisitorTest.php` (1),
+  `tests/Isolation/MessageUploadGrantPhysicsTest.php` (3), and a file with a caption in the adapter conformance suite.
+- Red first: 20 rules were taken out one at a time, and each time a test turned red: the scan, the silent scanner, the size, both "clean only" gates and the
+  two of the web chat, the owner of a file, its chat, the other files under one key, the order, a used file stays, hidden photo details, half
+  an upload, exact times, the channel's "no", only the writer, the permission to delete, never the AI, versions by permission, a message of this chat.
+- One fault of this work was found that way: the new table kept its times in whole seconds, so files could change places.
+- Run here: Inbox, Conversations, Telegram, Widget and Contract: 1,094 tests, 1,092 green. The two others are of this machine: a
+  folder that is read only here, and a worker that ended too late in the long run (green when it was run again). The gates: 15 of 17; the two for the size of the pages need Node and are green outside the container.
+- Written, not run here: `tests/Browser/inbox-files.spec.ts` (9) and `inbox-edit-delete.spec.ts` (5). They run on GitHub.
+
 ## LAUNCH PREP — A CUSTOMER'S FILE THAT WAITS IS FETCHED AGAIN (2026-12-31; Doc 04 FR-10, NFR-05, EC-02, EC-11, FS-02; Doc 05 EC-07; not a document close-out)
 
 - **The sweep.** `conversations:media-sweep` runs every minute, for every active company. A customer's file (photo,

@@ -347,11 +347,13 @@ it('registers the projector for its 40 events in the ConsumerRegistry (ADR 0011 
         'customer.updated', 'customer.identity.unlinked', 'customer.unmerged',
         // Doc 07 FR-09/FR-26 (2026-12-29): a reply that did not go out — the mark, and what clears it.
         'message.failed', 'message.queued', 'message.canceled',
+        // Doc 04 BR-03: the row shows a changed message as it is now, and a deleted one not at all.
+        'message.edited', 'message.deleted',
         // Doc 05 FR-09/SEC-04: the bell for a support account that does not work.
         'telegram.connection.notified',
     ];
 
-    expect(count($expected))->toBe(40);
+    expect(count($expected))->toBe(42);
     foreach ($expected as $event) {
         // in_array, NOT toContain($class, $message) — the S22 variadic-needle
         // trap, dodged by name (again).

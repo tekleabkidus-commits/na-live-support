@@ -84,6 +84,7 @@ final class TelegramServiceProvider extends ServiceProvider
                     return $token;
                 },
                 rateLimiterResolver: fn (): \App\Domain\Telegram\Outbound\TelegramRateLimiter => $this->app->make(\App\Domain\Telegram\Outbound\TelegramRateLimiter::class),
+                openFile: fn (string $storageKey) => $this->app->make(\App\Domain\Conversations\Media\MediaStore::class)->read($storageKey, 'clean'),
             ),
             'telegram-in',
             'telegram-out',

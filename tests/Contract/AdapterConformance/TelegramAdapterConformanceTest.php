@@ -65,6 +65,7 @@ final class TelegramAdapterConformanceTest extends AdapterConformanceCase
 
                 return '8144038606:FAKECREDcccccccccccccccccccccccccc';
             },
+            openFile: static fn (string $storageKey) => fopen('php://temp', 'rb'),
         );
     }
 
@@ -138,6 +139,10 @@ final class TelegramAdapterConformanceTest extends AdapterConformanceCase
             $this->tokenBox->fail = true; // FS-03: token resolution itself fails
 
             return true;
+        }
+
+        if ($reason === DeliveryFailureReason::FileUnavailable) {
+            return false; // only a file can meet it: SendFileTest
         }
 
         $this->lastApi->script(match ($reason) {

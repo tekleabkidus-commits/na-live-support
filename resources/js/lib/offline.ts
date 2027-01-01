@@ -501,6 +501,7 @@ export async function queueSend(input: {
     staleDraft: string | null;
     customer: string;
     macros?: InsertedMacro[];
+    files?: { id: string; name: string }[];
 }): Promise<QueuedSend | null> {
     if (options === null || options.userId === '') {
         return null;
@@ -675,6 +676,7 @@ async function attempt(send: QueuedSend, counters: { sent: number }): Promise<Ou
             },
             body: JSON.stringify({
                 body: send.body,
+                ...(send.files?.length ? { files: send.files.map((file) => file.id) } : {}),
                 idempotency_key: send.id,
                 queued_by: send.ownerUserId,
                 // Doc 04 FR-20: the server clears this draft or the sent text's, no other.
@@ -742,11 +744,13 @@ async function attempt(send: QueuedSend, counters: { sent: number }): Promise<Ou
             connection.previousSent[send.conversationId] = 'waiting';
         }
         // The server has this text now: a reply box that shows exactly it lets go of it.
-        connection.sentAway[send.conversationId] = {
-            mode: send.mode,
-            text: send.body,
-            exact: true,
-        };
+        if (send.body.trim() !== '') {
+            connection.sentAway[send.conversationId] = {
+                mode: send.mode,
+                text: send.body,
+                exact: true,
+            };
+        }
         await removeSend(send.id);
         clearRetry();
         counters.sent += 1;

@@ -80,7 +80,7 @@ const MediaItem: FunctionComponent<{ item: Message['media'][number] }> = ({ item
     }
     return (
         <a class="nlw-media-doc" data-role="media" href={item.url} target="_blank" rel="noopener">
-            <span aria-hidden="true">▤</span> {item.mime ?? item.kind ?? ''}{' '}
+            <span aria-hidden="true">▤</span> {item.name ?? item.mime ?? item.kind ?? ''}{' '}
             {item.bytes ? '· ' + Math.round(item.bytes / 1024) + ' KB' : ''}
         </a>
     );

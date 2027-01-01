@@ -146,7 +146,7 @@ it('BR-03 of Doc 08: the thread and the timeline name the gambling-help place on
     foreach ($cases as [$viewer, $department, $queue]) {
         $thread = $this->actingAs($viewer, 'staff')->getJson($url('thread/'.$ticket->conversation_id))->assertOk();
         expect($thread->json('tickets.0.department_id'))->toBe($department)
-            ->and(array_key_exists('queue_id', (array) $thread->json('tickets.0')))->toBeFalse();
+            ->and($thread->json('tickets.0.queue_id'))->toBe($queue)->and($thread->json('tickets.0.department_name') === null)->toBe($department === null);
         $waiting = collect((array) $this->getJson($url('t/'.$ticket->identifier().'/timeline'))->assertOk()->json('rows'))->firstWhere('name', 'ticket.waiting');
         expect($waiting)->not->toBeNull()->and($waiting['detail']['queue'] ?? null)->toBe($queue);
     }

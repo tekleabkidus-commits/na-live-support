@@ -9,6 +9,9 @@
 // history-by-capability. EC-10: 40-line clamp with "show more".
 // US-03 (Doc 05 closing row): owner-phone attribution renders MARKED.
 import { computed, ref } from 'vue';
+import { fileSize } from '../../../lib/fileSize';
+import type { Revision } from '../../../lib/sentMessage';
+import MessageActions from './MessageActions.vue';
 
 type Media = {
     url?: string;
@@ -16,6 +19,8 @@ type Media = {
     alt_text?: string | null;
     scan_status?: string;
     transcript_ref?: string | null;
+    name?: string | null;
+    bytes?: number | null;
 };
 
 const props = defineProps<{
@@ -30,6 +35,7 @@ const emit = defineEmits<{
     (e: 'open-history', id: string): void;
     (e: 'jump-to', id: string): void;
     (e: 'retry', id: string): void;
+    (e: 'revise', id: string, kind: 'edit' | 'delete'): void;
 }>();
 
 const str = (key: string): string => {
@@ -111,11 +117,32 @@ const transcriptUnavailable = computed(() => {
     return !mediaItems.value.some((m) => m.kind === 'voice' && !!m.transcript_ref);
 });
 
-const time = computed(() => {
-    const stamp = str('created_at');
+const clock = (key: string): string => {
+    const stamp = str(key);
     return stamp
         ? new Date(stamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
         : '';
+};
+const time = computed(() => clock('created_at'));
+
+// A file that was sent with its name shows it, with its size (Doc 04 §9).
+const fileLabel = (item: Media, kind: string): string =>
+    item.name ? item.name + (item.bytes ? ' · ' + fileSize(item.bytes) : '') : kind;
+const opens = (words: string | undefined, item: Media): string =>
+    item.name ? `${words ?? ''}: ${item.name}` : (words ?? '');
+
+// B12-S02: what can be done with a sent reply, how many versions there are (only for a person who may open
+// them), and who took a deleted one back.
+const rule = computed(() => (props.message.revision as Revision | null | undefined) ?? null);
+const versions = computed(() => Number(props.message.versions ?? 0));
+const tombstone = computed(() => {
+    if (props.message.deleted_by === 'staff') {
+        const name = str('deleted_by_name');
+        return name === ''
+            ? props.t.deleted_by_staff
+            : (props.t.deleted_by_name ?? '').replace(':name', () => name);
+    }
+    return props.message.deleted_by === 'customer' ? props.t.deleted_by_customer : props.t.deleted;
 });
 </script>
 
@@ -214,7 +241,7 @@ const time = computed(() => {
 
             <!-- Tombstone: presence, never content. -->
             <p v-if="isDeleted" data-role="tombstone" class="text-xs italic">
-                {{ t.deleted }}
+                {{ tombstone }}
             </p>
 
             <template v-else>
@@ -226,10 +253,10 @@ const time = computed(() => {
                         data-role="media-photo"
                         class="rounded border px-2 py-1 text-xs underline"
                         :style="{ borderColor: 'var(--ds-border-soft)' }"
-                        :aria-label="t.open_photo"
+                        :aria-label="opens(t.open_photo, item)"
                         @click="emit('open-media', item)"
                     >
-                        📷 {{ t.photo }}
+                        📷 {{ fileLabel(item, t.photo ?? '') }}
                     </button>
                     <!-- Any other CLEAN kind (file, voice, video) opens through
                          the same staff door; the server gives a url only to a
@@ -241,10 +268,11 @@ const time = computed(() => {
                         :data-kind="item.kind"
                         class="rounded border px-2 py-1 text-xs underline"
                         :style="{ borderColor: 'var(--ds-border-soft)' }"
-                        :aria-label="t.open_attachment"
+                        :aria-label="opens(t.open_attachment, item)"
                         @click="emit('open-media', item)"
                     >
-                        📎 {{ t['kind_' + item.kind] ?? t.attachment }}
+                        📎
+                        {{ fileLabel(item, t['kind_' + item.kind] ?? t.attachment ?? '') }}
                     </button>
                     <button
                         v-else-if="item.scan_status === 'infected'"
@@ -308,15 +336,20 @@ const time = computed(() => {
             <!-- Meta line: time, edited marker (B12-S02), delivery glyph. -->
             <p class="mt-1 flex items-center gap-1.5 text-[10px]">
                 <span>{{ time }}</span>
+                <span v-if="isDeleted" data-role="deleted-time">
+                    {{ (t.deleted_time ?? '').replace(':time', clock('deleted_at')) }}
+                </span>
+                <!-- The word is always there; it opens something only for a person who may read it. -->
                 <button
-                    v-if="str('edited_at') && !isDeleted"
+                    v-else-if="str('edited_at') && versions > 0"
                     type="button"
                     data-role="edited-marker"
-                    class="underline"
+                    class="underline decoration-dotted max-sm:min-h-[44px]"
                     @click="emit('open-history', String(message.id))"
                 >
-                    {{ t.edited }}
+                    {{ (t.edited_versions ?? '').replace(':count', String(versions)) }}
                 </button>
+                <span v-else-if="str('edited_at')" data-role="edited-marker">{{ t.edited }}</span>
                 <span
                     v-if="deliveryGlyph"
                     :data-delivery-glyph="deliveryGlyph.state"
@@ -333,6 +366,14 @@ const time = computed(() => {
                 >
                     {{ t.retry }}
                 </button>
+                <MessageActions
+                    v-if="rule && !isDeleted"
+                    class="ms-auto"
+                    :rule="rule"
+                    :text="str('body')"
+                    :t="t"
+                    @revise="(kind) => emit('revise', String(message.id), kind)"
+                />
             </p>
         </div>
     </div>

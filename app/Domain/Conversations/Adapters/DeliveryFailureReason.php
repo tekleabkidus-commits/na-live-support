@@ -27,6 +27,9 @@ namespace App\Domain\Conversations\Adapters;
  * same message twice"): `delivery_unknown` — the channel may or may not have the
  * message, and nobody can say. Non-retryable, because a retry could be a second copy;
  * a person decides (FR-13's manual retry).
+ *
+ * SERIES-REVIEW RECORD (ADR 0083): `file_unavailable` — our own store did not hand out the file. The channel was
+ * not asked, so it says nothing about the channel's health.
  */
 enum DeliveryFailureReason: string
 {
@@ -42,12 +45,13 @@ enum DeliveryFailureReason: string
     case NetworkError = 'network_error';
     case ChannelUnavailable = 'channel_unavailable';
     case CredentialsUnavailable = 'credentials_unavailable';
+    case FileUnavailable = 'file_unavailable';
 
     public function retryable(): bool
     {
         return match ($this) {
             self::BlockedByUser, self::WindowExpired, self::InvalidContent, self::ConnectionPaused, self::DeliveryUnknown => false,
-            self::RateLimited, self::NetworkError, self::ChannelUnavailable, self::CredentialsUnavailable => true,
+            self::RateLimited, self::NetworkError, self::ChannelUnavailable, self::CredentialsUnavailable, self::FileUnavailable => true,
         };
     }
 }

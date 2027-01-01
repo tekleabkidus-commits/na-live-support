@@ -36,6 +36,8 @@ export type SendSeries = {
     ended?: boolean;
     /** A try got no clear answer: the server may have the text. */
     unanswered?: boolean;
+    /** The files of that send, by id: the same text with other files is another send. */
+    files?: string[];
 };
 
 const slot = (conversationId: string, mode: 'reply' | 'note'): string =>
@@ -103,7 +105,9 @@ function isSeries(value: unknown): value is SendSeries {
         v.previousKeys.every((key) => typeof key === 'string') &&
         typeof v.attempted === 'boolean' &&
         (v.ended === undefined || typeof v.ended === 'boolean') &&
-        (v.unanswered === undefined || typeof v.unanswered === 'boolean')
+        (v.unanswered === undefined || typeof v.unanswered === 'boolean') &&
+        (v.files === undefined ||
+            (Array.isArray(v.files) && v.files.every((id) => typeof id === 'string')))
     );
 }
 
@@ -140,18 +144,27 @@ export function hydrateSeries(owner: string): void {
     }
 }
 
-/** The key this exact text goes out under. */
+const sameFiles = (one: string[] = [], other: string[] = []): boolean =>
+    one.length === other.length && one.every((id, index) => id === other[index]);
+
+/** The key this exact text goes out under — with these files, in this order. */
 export function seriesFor(
     owner: string,
     conversationId: string,
     text: string,
     mode: 'reply' | 'note',
+    files: string[] = [],
 ): SendSeries {
     const connection = useInboxConnection();
     const mark = textMark(text);
     const key = slot(conversationId, mode);
     const known = connection.sendSeries[key];
-    if (known !== undefined && known.mark === mark && known.ended !== true) {
+    if (
+        known !== undefined &&
+        known.mark === mark &&
+        known.ended !== true &&
+        sameFiles(known.files, files)
+    ) {
         return known;
     }
     const before =
@@ -166,6 +179,7 @@ export function seriesFor(
         mode,
         previousKeys: before.slice(-8),
         attempted: false,
+        ...(files.length === 0 ? {} : { files }),
     };
     persist(owner);
     return connection.sendSeries[key] as SendSeries;

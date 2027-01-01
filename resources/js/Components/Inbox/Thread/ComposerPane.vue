@@ -71,7 +71,25 @@ import {
 import { useMacros } from '../../../lib/useMacros';
 import type { InsertedMacro, MacroOutcome } from '../../../lib/macros';
 import MacroStrip from './MacroStrip.vue';
-import { mintIdempotencyKey, supersedesField, type QueuedSend } from '../../../lib/sendQueue';
+import {
+    keptWords,
+    mintIdempotencyKey,
+    supersedesField,
+    type QueuedSend,
+} from '../../../lib/sendQueue';
+import {
+    addFiles as addToBox,
+    boxOf,
+    connectionIsBack,
+    discardKept,
+    filesAreOut,
+    filesComeBack,
+    holdsReply,
+    onlyHere,
+    readyFiles,
+    refresh as refreshFiles,
+    type SentFile,
+} from '../../../lib/replyFiles';
 import {
     adoptSeries,
     dropSeriesOf,
@@ -91,6 +109,9 @@ import {
     withRefusal,
     type RefusedTransition,
 } from '../../../stores/inbox/connection';
+
+import AttachMenu from './AttachMenu.vue';
+import ReplyFileList from './ReplyFileList.vue';
 
 // Loaded with the first "/": the reply box does not carry it.
 const MacroPalette = defineAsyncComponent(() => import('./MacroPalette.vue'));
@@ -138,6 +159,7 @@ const splitOpen = ref(false);
 const reopenPrompt = ref(false);
 // The reply the reopen question is about: "send" sends THIS text, whatever the box holds.
 const reopenText = ref<string | null>(null);
+let reopenFiles: SentFile[] = []; // … and its files
 const pendingThen = ref<string | null>(null);
 let pendingAbout: string | null = null; // the ticket `pendingThen` is about (ADR 0045)
 const transitionFailures = ref<RefusedTransition[]>([]);
@@ -267,6 +289,7 @@ type Flight = {
     key?: string;
     intact: boolean;
     reply: boolean;
+    files?: SentFile[];
     below?: string; // left behind without it when the chat was left
     away?: boolean; // a note that left the box when Reply was pressed: nothing of it is in there
     macros?: InsertedMacro[]; // whose extra steps go with it (Doc 12 FR-14)
@@ -356,7 +379,9 @@ watch(
             serverForm(before) === '' &&
             serverForm(value) !== '' &&
             !comingBack &&
-            !reopenPrompt.value
+            !reopenPrompt.value &&
+            // (Files stood in it: the words go with them, and a try without words is named.)
+            readyFiles(props.conversationId).length === 0
         ) {
             endSeries(currentUserId(), props.conversationId);
         }
@@ -973,7 +998,7 @@ onBeforeUnmount(() => stopHearing());
 function onPageHide(event: BeforeUnloadEvent): void {
     // Also for a note: nobody but this page has it.
     const away = inFlight?.away === true ? inFlight.text.length : 0;
-    if (Math.max(body.value.length, away) > 20) {
+    if (Math.max(body.value.length, away) > 20 || onlyHere(props.conversationId)) {
         event.preventDefault();
     }
 }
@@ -1353,7 +1378,10 @@ function afterSend(
     stale: string | null = null,
 ): void {
     const { kind: sendMode, text } = sent;
-    if (sendMode === 'reply') {
+    if (sendMode === 'reply') filesAreOut(props.conversationId, sent.files ?? []);
+    if (serverForm(text) === '') {
+        // Files without a text: nothing leaves the box, and no draft is theirs.
+    } else if (sendMode === 'reply') {
         out.push(sent);
         serverLetGo(text, stale, sent.reply);
         replyIsOut(props.conversationId, text, sent.reply, stale);
@@ -1361,7 +1389,7 @@ function afterSend(
         serverLetGo(text, null, false);
         if (sent.draft === true) noteIsOut(props.conversationId, text);
     }
-    sentIsOut(sent);
+    if (serverForm(text) !== '') sentIsOut(sent);
     // It is sent: "Not sent" from an earlier try of it is no longer true.
     sendFailure.value = null;
     // Only this send's own key: a later text of the conversation keeps the one it has.
@@ -1458,6 +1486,7 @@ watch(
             pendingThen.value = failed.then;
             pendingAbout = failed.ticketId;
             reopenText.value = failed.text;
+            reopenFiles = readyFiles(props.conversationId);
             reopenStale = null;
             reopenMacros = macros.going();
             reopenPrompt.value = true; // Doc 06 EC-08's dialog
@@ -1484,7 +1513,12 @@ async function send(
 ): Promise<void> {
     if (sending.value) return;
     settleSent();
-    if ((fixed ?? body.value).trim() === '') return;
+    const asReply = fixed !== null || mode.value === 'reply';
+    const files = !asReply ? [] : fixed !== null ? reopenFiles : readyFiles(props.conversationId);
+    // Never without a file that the agent has put there: it is still on its way, or it failed.
+    fileHold.value = asReply && fixed === null ? holdsReply(props.conversationId) : null;
+    if (fileHold.value !== null) return;
+    if ((fixed ?? body.value).trim() === '' && files.length === 0) return;
     if (fixed === null && justLanded()) return;
     // Doc 12 BR-04: a placeholder nobody filled in stops the send here; the server refuses it too.
     if (fixed === null && macros.stopsSend()) return;
@@ -1509,10 +1543,11 @@ async function send(
     sendFailure.value = null;
     const sendMode = fixed !== null ? 'reply' : mode.value;
     const text = fixed ?? body.value;
+    const worded = serverForm(text) !== ''; // else it is only files
     const artifact = aiArtifactId.value;
     const ticketId = about; // ADR 0045: also a plain reply says which ticket the page shows
     const begun = body.value.startsWith(text);
-    const flight: Flight = { text, kind: sendMode, intact: begun, reply: begun };
+    const flight: Flight = { text, kind: sendMode, intact: begun, reply: begun, files };
     flight.macros = sendMode === 'reply' ? (fixed !== null ? reopenMacros : macros.going()) : [];
     flight.late = openSaves > 0;
     flight.draft =
@@ -1521,19 +1556,19 @@ async function send(
             [draftStored, draftOnServer].some(
                 (one) => one !== null && own(one) && text.startsWith(one),
             ));
-    inFlight = flight;
-    if (sendMode === 'reply') tried.push(serverForm(text));
-    if (sendMode === 'reply') {
+    inFlight = worded ? flight : null;
+    if (sendMode === 'reply' && worded) {
+        tried.push(serverForm(text));
         flying = text;
         if (turned !== null) turned.sent = true;
-    } else {
+    } else if (sendMode === 'note') {
         writtenAs = 'note'; // also a reply text that was only looked at in Note until now
     }
     // The text is on its way: no draft of it is written from here on. (Behind Doc 06 EC-08's
     // question the box may hold the NEXT text already: that one is still to be saved.)
     const itsOwn = (pending: string): boolean =>
         sendMode === 'reply' ? fixed === null || pending === text : text.startsWith(pending);
-    if (pendingDraft !== null && (pendingDraft !== '' || sendMode === 'reply')) {
+    if (worded && pendingDraft !== null && (pendingDraft !== '' || sendMode === 'reply')) {
         if (itsOwn(pendingDraft)) dropPendingSave();
     }
     if (flight.draft) void noReplyDraftAnyMore(text);
@@ -1544,12 +1579,13 @@ async function send(
     // A NOTE names nothing: a reply the agent had begun keeps its draft when a note is
     // added (the server clears only a draft that is the note's own text or beginning).
     const namedDraft = draftOnServer !== text ? draftOnServer : draftStored;
-    const staleDraft =
-        fixed !== null
-            ? reopenStale // the answer to the question: what the asked reply itself named
-            : sendMode === 'reply' && namedDraft !== text && own(namedDraft)
-              ? namedDraft
-              : null; // … nor does a text that has another reply behind it, not shown yet
+    const staleDraft = !worded
+        ? null // only files: no draft is theirs
+        : fixed !== null
+          ? reopenStale // the answer to the question: what the asked reply itself named
+          : sendMode === 'reply' && namedDraft !== text && own(namedDraft)
+            ? namedDraft
+            : null; // … nor does a text that has another reply behind it, not shown yet
     // The box has gone (the agent moved on) and the send did not end as "sent": the
     // waiting list takes it — it tries again, or asks, or keeps the text to put back.
     const handOver = async (failed: {
@@ -1572,6 +1608,7 @@ async function send(
         }
         const kept = await queueSend(waiting).catch(() => null);
         if (kept === null) {
+            if (!worded) return; // the server has the files: they are in the box when it is back
             // Nowhere to keep it: this tab does, with what was written below it.
             const whole = flight.below === undefined ? text : `${text}\n${flight.below}`;
             if (sendMode === 'note') {
@@ -1593,7 +1630,8 @@ async function send(
             return;
         }
         if (sendMode === 'reply') {
-            replyIsOut(props.conversationId, text, flight.reply);
+            filesAreOut(props.conversationId, files);
+            if (worded) replyIsOut(props.conversationId, text, flight.reply);
         } else if (flight.draft === true) {
             noteIsOut(props.conversationId, text);
         }
@@ -1606,14 +1644,17 @@ async function send(
     /** The box holds something else by now: the list takes this one, and what follows it stays. */
     const toTheList = async (): Promise<boolean> => {
         if ((await queueSend(waiting)) === null) return false;
-        if (sendMode === 'reply') {
+        if (sendMode === 'reply') filesAreOut(props.conversationId, files);
+        if (!worded) {
+            // only files: nothing leaves the box
+        } else if (sendMode === 'reply') {
             out.push(flight);
             serverLetGo(text, null, flight.reply);
             replyIsOut(props.conversationId, text, flight.reply);
         } else if (flight.draft === true) {
             noteIsOut(props.conversationId, text);
         }
-        sentIsOut(flight);
+        if (worded) sentIsOut(flight);
         dropSeriesOf(currentUserId(), props.conversationId, sendMode, series);
         void flushQueue();
         return true;
@@ -1635,9 +1676,10 @@ async function send(
     const limitTimer = setTimeout(() => limit.abort(), sendTimeout());
     // The key belongs to this exact text (lib/sendSeries.ts): the same text sent again
     // is the same send; a changed text is a new one that names the key it replaces.
-    const series = seriesFor(currentUserId(), props.conversationId, text, sendMode);
+    const ids = files.map((file) => file.id);
+    const series = seriesFor(currentUserId(), props.conversationId, text, sendMode, ids);
     flight.key = series.key;
-    if (sendMode === 'reply') flyingKey = series.key;
+    if (sendMode === 'reply' && worded) flyingKey = series.key;
     const waiting = {
         id: series.key,
         conversationId: props.conversationId,
@@ -1650,6 +1692,7 @@ async function send(
         staleDraft,
         customer: props.customerName,
         ...(flight.macros.length > 0 ? { macros: flight.macros } : {}),
+        ...(files.length > 0 ? { files } : {}),
     };
     try {
         // FR-29: offline/reconnecting → the send WAITS, visibly, under its key; the
@@ -1676,6 +1719,7 @@ async function send(
             signal: limit.signal,
             body: JSON.stringify({
                 body: text,
+                ...(ids.length > 0 ? { files: ids } : {}),
                 idempotency_key: series.key,
                 // Who is sending: the server refuses when the cookie is another person's now.
                 ...(currentUserId() !== '' ? { queued_by: currentUserId() } : {}),
@@ -1721,7 +1765,7 @@ async function send(
                 connection.macrosDone(props.conversationId, payload.macro_actions);
             }
             const overtaken = openSaves > 0 || flight.late === true;
-            if (overtaken && (sendMode === 'reply' || flight.draft === true)) {
+            if (worded && overtaken && (sendMode === 'reply' || flight.draft === true)) {
                 void dropSentDraft(text, series.key, staleDraft, sendMode === 'note');
             }
             afterSend(flight, series, artifact, staleDraft);
@@ -1742,6 +1786,8 @@ async function send(
             if (!alive) {
                 // The agent moved on meanwhile. The conversation's box, when it is there
                 // again, lets go of the sent text and shows the refused status change.
+                if (refusedEdge) connection.refuseTransition(props.conversationId, refusedEdge);
+                if (!worded) return;
                 connection.sentAway[props.conversationId] = {
                     mode: sendMode,
                     text,
@@ -1750,7 +1796,6 @@ async function send(
                     ...(flight.draft === true ? { draft: true } : {}),
                     ...(flight.below !== undefined ? { next: flight.below } : {}),
                 };
-                if (refusedEdge) connection.refuseTransition(props.conversationId, refusedEdge);
                 return;
             }
             // FR-21: reply SENT, transition refused — rollback strip + retry.
@@ -1788,6 +1833,7 @@ async function send(
                       typeof payload?.title === 'string' ? payload.title : String(payload?.code),
               }
             : { kind: 'temporary', reason: '', ...(unclear ? { unanswered: sendMode } : {}) };
+        if (payload?.code === 'file_gone') void refreshFiles(props.conversationId, true);
         if (!alive) {
             await handOver(
                 response.status === 409 && sendMode === 'reply'
@@ -1801,6 +1847,7 @@ async function send(
                 pendingThen.value = then;
                 pendingAbout = ticketId;
                 reopenText.value = text;
+                reopenFiles = files;
                 reopenStale = staleDraft;
                 reopenMacros = flight.macros;
                 reopenPrompt.value = true; // Doc 06 EC-08's dialog
@@ -1845,6 +1892,7 @@ async function send(
         // also when the agent has switched to Reply while the note was on its way.
         if (
             alive &&
+            worded &&
             sendMode === 'reply' &&
             mode.value === 'reply' &&
             body.value === text &&
@@ -1954,7 +2002,7 @@ async function restoreKept(send: QueuedSend): Promise<boolean> {
             mine.add(serverForm(send.staleDraft)); // an older state of this one
         }
         mode.value = send.mode;
-        putBack(empty ? send.body : body.value + '\n\n' + send.body);
+        putBack([body.value, send.body].filter((text) => text !== '').join('\n\n'));
         macros.back(send.macros ?? []);
         adoptSeries(currentUserId(), props.conversationId, {
             // The kept text alone is still the same send. Joined to other text it is a new
@@ -1967,8 +2015,10 @@ async function restoreKept(send: QueuedSend): Promise<boolean> {
                 ? send.previousKeys
                 : [...ownKeys, ...send.previousKeys, send.id].slice(-8),
             attempted: empty,
+            ...(send.files === undefined ? {} : { files: send.files.map((file) => file.id) }),
         });
         await removeKept(send.id); // only now: the box holds the text
+        await filesComeBack(props.conversationId, send.files ?? []);
         // The next question, if one waits, keeps the keyboard; else the box has it.
         void nextTick(() => {
             if (!heldAsked.value) inputEl.value?.focus();
@@ -2058,7 +2108,54 @@ function insertAi(
     aiArtifactId.value = artifactId !== '' ? artifactId : null;
     inputEl.value?.focus();
 }
-defineExpose({ insertAi });
+
+// ── Doc 07 FR-18 (ADR 0083): files on a reply ──────────────────────────────
+// Picked, dropped or pasted. A note carries none (N-04: it has no way out of the house, and the
+// documents give it no files); the files of the reply wait until the box is a reply box again.
+const fileBox = computed(() => boxOf(props.conversationId));
+const fileHold = ref<'busy' | 'failed' | null>(null);
+const fileSays = ref('');
+const attachMenu = ref<InstanceType<typeof AttachMenu> | null>(null);
+const takesFiles = computed(() => fileBox.value.maxBytes !== 0);
+function addFiles(files: File[]): void {
+    if (mode.value === 'note') fileSays.value = props.t.files_not_on_note ?? '';
+    else if (!canTypeIn('reply')) fileSays.value = props.t.files_not_now ?? '';
+    else if (!takesFiles.value) fileSays.value = props.t.files_not_here ?? '';
+    else {
+        const left = addToBox(props.conversationId, files);
+        fileSays.value =
+            left > 0 ? label('files_too_many', { most: String(fileBox.value.most) }) : '';
+        inputEl.value?.focus();
+    }
+}
+/** A picture from the clipboard. A copy that also has text (a table, a web page) is pasted as text. */
+function pasted(event: ClipboardEvent): void {
+    const files = [...(event.clipboardData?.files ?? [])];
+    if (files.length === 0 || event.clipboardData?.types.includes('text/plain')) return;
+    event.preventDefault();
+    addFiles(files);
+}
+watch([mode, () => fileBox.value.files.map((file) => file.key + file.state).join()], () => {
+    fileHold.value = null;
+    fileSays.value = '';
+});
+onMounted(() => void refreshFiles(props.conversationId));
+watch(
+    () => [connection.threadRefetchTick, connection.threadLiveTick],
+    () => {
+        // Another tab or device may have sent them.
+        if (fileBox.value.files.length > 0) void refreshFiles(props.conversationId);
+    },
+);
+watch(
+    () => connection.state,
+    (state) => {
+        if (state !== 'online') return;
+        connectionIsBack(props.conversationId);
+        void refreshFiles(props.conversationId);
+    },
+);
+defineExpose({ insertAi, addFiles });
 function onComposerCommand(event: Event): void {
     const command = (event as CustomEvent<{ command: string }>).detail?.command;
     switch (command) {
@@ -2500,6 +2597,7 @@ onMounted(() => {
                         ? t.placeholder_note
                         : label('placeholder_reply', { name: customerName })
                 "
+                @paste="pasted"
                 @compositionstart="composing = true"
                 @compositionend="
                     composed();
@@ -2508,7 +2606,45 @@ onMounted(() => {
                 @beforeinput="macros.onBeforeInput($event as InputEvent)"
             ></textarea>
 
-            <div class="flex items-center gap-2">
+            <ReplyFileList
+                v-if="mode === 'reply'"
+                :conversation-id="conversationId"
+                :t="t"
+                @emptied="attachMenu?.focus()"
+            />
+            <p
+                v-else-if="fileBox.files.length > 0"
+                data-testid="files-wait-for-reply"
+                class="my-1 text-xs"
+                :style="{ color: 'var(--ds-note-fg)' }"
+            >
+                📎 {{ t.files_wait_for_reply }}
+            </p>
+            <p
+                role="status"
+                data-testid="files-say"
+                class="text-xs"
+                :style="{ color: mode === 'note' ? 'var(--ds-note-fg)' : 'var(--ds-text-ink)' }"
+            >
+                {{
+                    fileHold === 'busy'
+                        ? t.files_busy
+                        : fileHold === 'failed'
+                          ? t.files_failed
+                          : fileSays
+                }}
+            </p>
+
+            <div class="flex flex-wrap items-center gap-2">
+                <AttachMenu
+                    v-if="mode === 'reply' && takesFiles"
+                    ref="attachMenu"
+                    :endings="fileBox.endings"
+                    :max-bytes="fileBox.maxBytes"
+                    :most="fileBox.most"
+                    :t="t"
+                    @files="addFiles"
+                />
                 <!-- FR-19: palette trigger + the Doc 09 AI slot (violet law). -->
                 <button
                     type="button"
@@ -2747,7 +2883,7 @@ onMounted(() => {
                     class="mt-2 max-h-40 overflow-auto whitespace-pre-wrap rounded border p-2 text-xs"
                     :style="{ borderColor: 'var(--ds-border)', color: 'var(--ds-text-primary)' }"
                 >
-                    {{ held.body }}
+                    {{ keptWords(held) }}
                 </p>
                 <p class="mt-2 text-xs" :style="{ color: 'var(--ds-text-secondary)' }">
                     {{ held.reason === 'ticket_resolved' ? t.reopen_hint : t.held_earlier_hint }}
@@ -2801,7 +2937,7 @@ onMounted(() => {
                             borderColor: 'var(--ds-border)',
                             color: 'var(--ds-text-secondary)',
                         }"
-                        @click="removeKept(held.id)"
+                        @click="discardKept(held)"
                     >
                         {{ held.mode === 'note' ? t.held_discard_note : t.held_discard }}
                     </button>
