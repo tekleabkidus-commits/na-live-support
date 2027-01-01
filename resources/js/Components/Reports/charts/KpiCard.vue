@@ -294,7 +294,7 @@ const shows = computed(
 }
 /* B5-S03 §A: read from four metres. Labels at 30, nothing under 24. */
 .is-tv .label {
-    font-size: 30px;
+    font-size: var(--tv-label, 30px);
     line-height: 1.2;
     letter-spacing: -0.012em;
 }

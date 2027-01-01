@@ -100,11 +100,11 @@ test.beforeEach(() => {
 });
 
 test.describe('the list and the page', () => {
-    test('open in both themes and widths without a sideways scroll and axe-clean', async ({
-        page,
-    }) => {
-        await login(page, BOSS);
-        for (const width of [1440, 375]) {
+    for (const width of [1440, 375]) {
+        test(`open in both themes at ${width} without a sideways scroll and axe-clean`, async ({
+            page,
+        }) => {
+            await login(page, BOSS);
             await page.setViewportSize({ width, height: 900 });
             await page.goto('/reports/dashboards');
             await expect(page.getByTestId('boards-mine').locator('[data-board]')).toHaveCount(3);
@@ -121,8 +121,8 @@ test.describe('the list and the page', () => {
                 await expectAxeClean(page, `board ${width} ${name}`);
             }
             await noSidewaysScroll(page, `board ${width}`);
-        }
-    });
+        });
+    }
 
     test('one widget that fails leaves the others standing, and is read again alone (FS-05)', async ({
         page,
