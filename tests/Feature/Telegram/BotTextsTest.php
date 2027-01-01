@@ -108,6 +108,24 @@ it('Doc 09 FR-13: gambling harm in the answer to a form question is heard, and t
         ->and(DB::table('ai_decisions')->where('action', 'rg_override')->count())->toBe(1);
 });
 
+it('Doc 09 FR-13: gambling harm is heard in a message that gets the redirect; any other message there gets the redirect alone', function (): void {
+    $scene = BotScene::open('business')->templates(['redirect' => 'Please write to @BrandSupport.']);
+    $driver = new FakeDriver(new FixturesOnlyEgress);
+    foreach ([['intent' => 'deposits', 'rg_risk' => 0.0], ['intent' => 'rg_risk', 'rg_risk' => 0.95], ['rg_risk' => 0.95, 'evidence' => 'chasing losses']] as $answer) {
+        $driver->queue(new ProviderResponse((string) json_encode($answer + ['sentiment' => -1, 'urgency' => 1, 'spam' => 0]), 400, 50));
+    }
+    app(ProviderRegistry::class)->swap('fake-bot', $driver);
+    config(['ai.default_routing.fast' => [['provider' => 'fake-bot', 'model' => 'm']], 'ai.default_routing.strong' => [['provider' => 'fake-bot', 'model' => 'm']]]);
+
+    $scene->says('[FIXTURE] where is my deposit');
+    expect(Ticket::query()->count())->toBe(0)->and($scene->sentTexts())->toBe(['Please write to @BrandSupport.']);
+
+    $scene->says('[FIXTURE] I cannot stop betting, I lost my rent money');
+    expect(DB::table('customers')->where('id', $scene->conversation()->customer_id)->value('rg_flag'))->toBeTrue()
+        ->and(DB::table('ai_decisions')->where('action', 'rg_override')->count())->toBe(1)
+        ->and(Ticket::query()->count())->toBe(1);
+});
+
 it('Doc 09 FR-07: the answer to a form question is read, and answered by nobody else', function (): void {
     $scene = BotScene::open('direct')->templates(['handoff' => 'A person is coming.']);
     $author = grantAllPermissions(ticketActor([]))->identifier();

@@ -69,17 +69,17 @@ final class IntentReader
         }
         $business = BotReply::onBusinessLine($conversation);
 
+        $text = $inbound->kind === MessageKind::Text ? trim((string) $inbound->body) : '';
+        $command = preg_match(self::COMMAND, $text, $m) === 1 ? strtolower($m[1]) : null;
+
         if ($mode === 'business' && ! $business) {
             return $conversation->open_ticket_id === null && $this->texts->text($conversation, 'redirect') !== null
-                ? ['act' => 'redirect']
+                ? ['act' => 'redirect'] + ($text !== '' && $command === null ? ['words' => true] : [])
                 : null;
         }
         if ($mode === 'direct' && $business) {
             return null; // FR-05: a line this bot is not set up for
         }
-
-        $text = $inbound->kind === MessageKind::Text ? trim((string) $inbound->body) : '';
-        $command = preg_match(self::COMMAND, $text, $m) === 1 ? strtolower($m[1]) : null;
 
         if (! $business) {
             if ($command !== null) {
@@ -87,7 +87,7 @@ final class IntentReader
             }
             $key = $text === '' ? null : $this->menus->targetOf($botId, $text);
             if ($key !== null) {
-                return ['act' => 'target', 'key' => $key];
+                return ['act' => 'target', 'key' => $key] + ($this->asksForPerson($botId, $key) ? ['for_staff' => true] : []);
             }
         } elseif ($command === 'menu' && $this->menus->exists($botId)) {
             return ['act' => 'menu'];
@@ -116,7 +116,11 @@ final class IntentReader
         // A survey is answered for as long as it says itself (72 hours); the rest is about now.
         $n = $offer['fresh'] || $offer['token'] !== null ? self::choiceNumber($offer, $text) : null;
         if ($n !== null) {
-            return ['act' => 'choice', 'offer' => $offer['id'], 'n' => $n];
+            $choice = $offer['choices'][$n - 1] ?? [];
+            $person = ($choice['act'] ?? null) === 'human'
+                || (($choice['act'] ?? null) === 'target' && $this->asksForPerson($conversation->channel_ref_id, $choice['ref'] ?? null));
+
+            return ['act' => 'choice', 'offer' => $offer['id'], 'n' => $n] + ($person ? ['for_staff' => true] : []);
         }
 
         if ($offer['expects'] === 'form' && $offer['fresh'] && $this->formIsOpen($conversation, $offer['form'])) {
@@ -150,6 +154,13 @@ final class IntentReader
         }
 
         return null;
+    }
+
+    /** "Talk to a person" on the menu is the same wish as /human, and starts the same reply clock. */
+    private function asksForPerson(string $botId, mixed $targetKey): bool
+    {
+        return is_string($targetKey)
+            && DB::table('telegram_flow_targets')->where('bot_id', $botId)->where('key', $targetKey)->value('target_type') === 'human_handoff';
     }
 
     /** @param array<string, mixed> $form */

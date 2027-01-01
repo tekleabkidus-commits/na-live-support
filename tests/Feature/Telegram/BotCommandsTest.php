@@ -142,6 +142,28 @@ it('Doc 12 FR-09: a command starts no "answer the customer" clock; asking for a 
     expect($clocks())->toBe(1);
 });
 
+it('Doc 12 FR-09: the menu button "talk to a person" starts the same clock as /human, pressed or typed as a number', function (bool $business): void {
+    $scene = BotScene::open('hybrid');
+    $scene->menu(BOT_MENU);
+    $scene->target('person', 'human_handoff')->target('rules', 'url', 'https://fixture.example/rules');
+    app(App\Domain\Sla\Policies\PolicyWriter::class)->create([
+        'name' => 'Fixture reply clocks', 'match_conditions' => [], 'clock_mode' => 'calendar',
+        'targets' => ['normal' => ['first_response_s' => 600, 'next_response_s' => 900, 'resolution_s' => 86400]],
+    ], (string) Str::uuid7());
+    $press = static function (int $n, string $label) use ($scene, $business): void {
+        $business ? $scene->says('/menu', business: true) : null;
+        $scene->says($business ? (string) $n : $label, business: $business);
+    };
+    $clocks = static fn (): int => DB::table('sla_instance_stages')->where('stage', 'next_response')->count();
+
+    $press(2, 'Talk to us');
+    expect(Ticket::query()->count())->toBe(1);
+    $press(3, 'Our rules');
+    expect($clocks())->toBe(0);
+    $press(2, 'Talk to us');
+    expect($clocks())->toBe(1)->and(Ticket::query()->count())->toBe(1);
+})->with([false, true]);
+
 it('a command after the ticket was solved does not open it again', function (): void {
     $scene = BotScene::open('direct');
     $scene->says('/human');

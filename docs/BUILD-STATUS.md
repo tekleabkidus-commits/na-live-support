@@ -2186,10 +2186,11 @@ The parts existed and nobody called them: `CommandHandler`, `MenuDesigner::activ
 - **A company that set up no menu and no texts sees no change** in ordinary messages, in every mode of a bot.
 - The inbox no longer receives the bot's own notes on a message; the thread door leaves them out.
 
-**Proven.** 78 new tests in `BotCommandsTest`, `BotMenuTest`, `BotFormsTest`, `BotSurveyTest`, `BotTextsTest` (from the webhook to the sent message,
+**Proven.** 83 new tests in `BotCommandsTest`, `BotMenuTest`, `BotFormsTest`, `BotSurveyTest`, `BotTextsTest` (from the webhook to the sent message,
 through the real consumers and lane, with mock-telegram) and `OutboundButtonsTest`. On the old code 50 of the 71 written first are red; the "nothing new"
 tests are green on both. 25 rules taken out one by one: each turns a test red (the survey's chat has two guards; both must go).
-Telegram, survey, sweep and reopen suites on the last state: 478 passed, 0 failed.
+Telegram, survey, sweep and reopen suites on the last state: 478 passed, 0 failed. A second reader then added five of the 83, each red first: harm is heard in a
+redirected message, the menu button for a person starts the reply clock, a form goes on after a job that died, and a question in two parts can be answered.
 
 **Known limits**
 - An article is title and summary. "Read more" is left out: no page answers a customer at that address yet (Doc 10 FR-16, FR-18). An article without a summary shows its title and asks for the question.

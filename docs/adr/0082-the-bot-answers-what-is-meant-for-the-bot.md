@@ -12,9 +12,9 @@ commands, the menu, the forms and the templates existed and had no caller. A val
 1. **One mark says "the bot has this one".** The channel's hook (`CustomerMessageHooks`) decides in the transaction that saves
    the message, before anybody hears of it, and writes `channel_meta.self_service`. The consumers of `message.received` read it: no
    ticket is opened or opened again, no reply clock starts, no rule runs, the AI takes no turn. The message stays in the thread.
-   - `words`: the customer's own words, an answer in a form or a comment. They are still read for gambling harm, and only
+   - `words`: the customer's own words: an answer in a form, a comment, a message that gets the redirect. They are still read for gambling harm, and only
      that route is carried out (Doc 09 FR-13, "even mid-form").
-   - `for_staff`: `/human`. Reply clocks and rules see it, because now somebody waits for a person.
+   - `for_staff`: `/human`, and "talk to a person" on the menu. Reply clocks and rules see it, because now somebody waits for a person.
    No channel name stands in this code (N-20): a channel registers its turn with `SelfService`.
 2. **`BotTurnConsumer` answers**, once and in order: the answer and the mark `done` are one transaction under the lock of the
    chat, and the first job answers what came before its message too. A lost job is brought back by `TicketlessSweep`.
