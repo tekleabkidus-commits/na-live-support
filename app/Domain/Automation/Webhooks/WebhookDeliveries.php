@@ -6,7 +6,6 @@ namespace App\Domain\Automation\Webhooks;
 
 use App\Jobs\Automation\WebhookDeliveryJob;
 use App\Support\Events\EventPublisher;
-use App\Support\Settings\SettingsRepository;
 use App\Support\Tenancy\TenantContext;
 use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Support\Facades\DB;
@@ -19,12 +18,15 @@ use Throwable;
  * table B). ONE attempt per call, from ROW TRUTH:
  *   - the destination must still be live (an admin deactivation or an earlier
  *     auto-disable ABANDONS the delivery honestly);
- *   - the payload is SIGNED with the tenant's Doc 01 secret — an EMPTY secret
+ *   - the payload is SIGNED with the destination's secret (ADR 0091) — NO secret
  *     refuses to send at all (a signed-payloads law has no unsigned mode);
  *   - the request rides the EGRESS PROXY from config; an empty proxy value
  *     means direct egress and is refused before a byte leaves (the Doc 04
  *     SEC-03 posture, pinned by WebhookEgressTest);
- *   - the SSRF rules run again right before the send (defense in depth).
+ *   - the SSRF rules run again right before the send (defense in depth), and a
+ *     redirect is not followed: the list names this address, not the next one.
+ * A test (TEST_EVENT) is one try with no second one, and leaves the destination's
+ * own facts alone: its failure never counts toward EC-13.
  * EC-13: attempts count on the row; after MAX_ATTEMPTS the delivery is
  * abandoned, the destination auto-disables, and `automation.webhook.disabled`
  * (the alert) publishes in the same transaction. The rule that produced the
@@ -35,13 +37,15 @@ final class WebhookDeliveries
 {
     public const MAX_ATTEMPTS = 8;
 
+    public const TEST_EVENT = 'automation.webhook.test';
+
     /** Seconds to wait before attempt N+1 (index = attempts made so far − 1). */
     public const BACKOFF_S = [60, 300, 900, 3600, 10800, 21600, 43200];
 
     public function __construct(
         private readonly TenantContext $context,
         private readonly WebhookDestinations $destinations,
-        private readonly SettingsRepository $settings,
+        private readonly WebhookSecrets $secrets,
         private readonly EventPublisher $events,
         private readonly HttpFactory $http,
     ) {}
@@ -65,6 +69,27 @@ final class WebhookDeliveries
     }
 
     /**
+     * One signed test message. Null when the last one of this minute still waits: a second press adds nothing.
+     */
+    public function test(string $destinationId, string $actorId): ?string
+    {
+        return DB::transaction(function () use ($destinationId, $actorId): ?string {
+            DB::table('automation_webhook_destinations')->where('id', $destinationId)->lockForUpdate()->first(['id']);
+            $waiting = DB::table('automation_webhook_deliveries')->where('destination_id', $destinationId)->where('event_name', self::TEST_EVENT)
+                ->where('state', 'queued')->whereRaw("created_at > clock_timestamp() - interval '1 minute'")->exists();
+            if ($waiting) {
+                return null;
+            }
+            /** @var object{at: string} $clock */
+            $clock = DB::selectOne('SELECT clock_timestamp()::text AS at');
+            $id = $this->enqueue($destinationId, null, null, self::TEST_EVENT, ['event' => self::TEST_EVENT, 'destination_id' => $destinationId, 'occurred_at' => $clock->at]);
+            $this->destinations->auditTest($destinationId, $actorId);
+
+            return $id;
+        });
+    }
+
+    /**
      * ONE attempt. Returns delivered | retry | abandoned | skipped (already terminal).
      */
     public function attempt(string $deliveryId): string
@@ -74,15 +99,16 @@ final class WebhookDeliveries
         if ($delivery === null || $delivery->state !== 'queued') {
             return 'skipped';
         }
-        $destination = $this->destinations->live($delivery->destination_id);
+        $test = $delivery->event_name === self::TEST_EVENT;
+        $destination = $test ? $this->destinations->forTest($delivery->destination_id) : $this->destinations->live($delivery->destination_id);
         if ($destination === null) {
             $this->finish($delivery, 'abandoned', null, 'destination_inactive');
 
             return 'abandoned';
         }
 
-        $secret = $this->settings->get('tenant.outbound_webhook_secret');
-        if (! is_string($secret) || $secret === '') {
+        $secrets = $this->secrets->forSigning($destination->id);
+        if ($secrets === []) {
             // Signed payloads have no unsigned mode: refuse, abandon, never send.
             $this->finish($delivery, 'abandoned', null, 'unsigned_refused');
 
@@ -95,13 +121,14 @@ final class WebhookDeliveries
         SsrfRules::assertAllowed($destination->url);
 
         $body = $delivery->payload;
-        $headers = WebhookSigner::headers($secret, $body, time(), (string) Str::uuid7()) + ['Content-Type' => 'application/json'];
+        $headers = WebhookSigner::headers($secrets, $body, time(), (string) Str::uuid7()) + ['Content-Type' => 'application/json'];
 
         $statusCode = null;
         $error = null;
         try {
             $response = $this->http
                 ->withOptions(['proxy' => $proxy, 'timeout' => $this->timeoutSeconds(), 'connect_timeout' => 5])
+                ->withoutRedirecting()
                 ->withHeaders($headers)
                 ->withBody($body, 'application/json')
                 ->post($destination->url);
@@ -110,16 +137,25 @@ final class WebhookDeliveries
                 $error = 'http_'.$statusCode;
             }
         } catch (Throwable $e) {
-            $error = mb_substr($e->getMessage(), 0, 500);
+            $error = WebhookFailure::word($e);
         }
 
         if ($error === null) {
             $this->finish($delivery, 'delivered', $statusCode, null);
+            if ($test) {
+                return 'delivered';
+            }
             DB::table('automation_webhook_destinations')->where('id', $destination->id)->update([
                 'failure_streak' => 0, 'last_delivered_at' => DB::raw('clock_timestamp()'), 'updated_at' => DB::raw('clock_timestamp()'),
             ]);
 
             return 'delivered';
+        }
+
+        if ($test) {
+            $this->finish($delivery, 'abandoned', $statusCode, $error, tried: true);
+
+            return 'abandoned';
         }
 
         $attempts = $delivery->attempts + 1;
@@ -168,12 +204,12 @@ final class WebhookDeliveries
     }
 
     /** @param object{id: string} $delivery */
-    private function finish(object $delivery, string $state, ?int $statusCode, ?string $error): void
+    private function finish(object $delivery, string $state, ?int $statusCode, ?string $error, bool $tried = false): void
     {
         DB::table('automation_webhook_deliveries')->where('id', $delivery->id)->update([
             'state' => $state, 'last_status_code' => $statusCode, 'last_error' => $error,
             'delivered_at' => $state === 'delivered' ? DB::raw('clock_timestamp()') : null,
             'next_attempt_at' => null, 'updated_at' => DB::raw('clock_timestamp()'),
-        ] + ($state === 'delivered' ? ['attempts' => DB::raw('attempts + 1')] : []));
+        ] + ($tried || $state === 'delivered' ? ['attempts' => DB::raw('attempts + 1')] : []));
     }
 }
