@@ -96,7 +96,7 @@ final class ReplyFileIntake
 
         $this->scan($path, $conversation, $user);
 
-        [$width, $height] = str_starts_with($mime, 'image/') ? $this->measure($path, $mime) : [null, null];
+        [$width, $height] = str_starts_with($mime, 'image/') ? $this->measure($path) : [null, null];
         [$content, $bytes] = $this->content($path, $mime, $bytes);
         $kind = self::kindFor($adapter, $mime, $bytes, $width, $height) ?? throw new FileRefused(FileRefused::UNSUPPORTED);
 
@@ -174,12 +174,12 @@ final class ReplyFileIntake
         throw new FileRefused(FileRefused::INFECTED);
     }
 
-    /** @return array{0: int|null, 1: int|null} */
-    private function measure(string $path, string $mime): array
+    /** @return array{0: int, 1: int} */
+    private function measure(string $path): array
     {
         $size = @getimagesize($path);
         if ($size === false || $size[0] < 1 || $size[1] < 1) {
-            return in_array($mime, ['image/heic', 'image/heif'], true) ? [null, null] : throw new FileRefused(FileRefused::UNREADABLE);
+            throw new FileRefused(FileRefused::UNREADABLE);
         }
 
         return [$size[0], $size[1]];

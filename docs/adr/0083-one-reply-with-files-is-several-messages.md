@@ -26,7 +26,7 @@ also in a bad network and after a reload. The documents name no number of files 
 7. **A used file may go out again.** An answer was lost, the agent changes the text and sends: that is a new message (FR-29) and it has
    the same file. The page says then that the customer may have both, as it does for a text.
 8. **A photo leaves without its hidden details** (BR-06): place, camera and time are cut out of the file; the picture is not
-   compressed again, and "turned right" stays.
+   compressed again, and "turned right" stays. HEIC is not taken, because its details cannot be cut out here.
 9. **A note has no files.** The documents give it none. The files stay in the reply until the box is a reply box again.
 10. **Ten files at most**, for one reply. That is what Telegram groups at most; the documents say nothing.
 

@@ -87,6 +87,15 @@ function pdfFile(string $name = 'receipt.pdf', string $content = '[FIXTURE] rece
     return UploadedFile::fake()->createWithContent($name, "%PDF-1.4\n".$content."\n%%EOF");
 }
 
+/** A JPEG of 30 x 20 that holds nothing but the picture: the comment of PHP's own library is cut out. */
+function bareJpeg(): string
+{
+    ob_start();
+    imagejpeg(imagecreatetruecolor(30, 20), null, 90);
+
+    return (string) preg_replace('/\xFF\xFE..CREATOR[^\xFF]*/s', '', (string) ob_get_clean(), 1);
+}
+
 /** @return list<Message> what the chat holds for the customer, in the order it is shown */
 function outgoing(Conversation $conversation): array
 {
@@ -342,9 +351,7 @@ it('the database keeps the promise of the scan: the app cannot point a row at an
 });
 
 it('BR-06: a photo leaves without place, device and time, and still the right way up', function (): void {
-    ob_start();
-    imagejpeg(imagecreatetruecolor(30, 20), null, 90);
-    $plain = (string) ob_get_clean();
+    $plain = bareJpeg();
     // An EXIF block with "turned right" (6), a camera name and the marker of a GPS table.
     $tiff = "II\x2A\x00\x08\x00\x00\x00\x02\x00"."\x0F\x01\x02\x00\x04\x00\x00\x00Cam\x00"."\x12\x01\x03\x00\x01\x00\x00\x00\x06\x00\x00\x00"."\x00\x00\x00\x00".'GPS 9.03 38.74';
     $exif = "Exif\0\0".$tiff;
@@ -373,6 +380,18 @@ it('BR-06: a photo leaves without place, device and time, and still the right wa
     $chunk = pack('N', strlen($text)).'tEXt'.$text.pack('N', crc32('tEXt'.$text));
     expect(PhotoDetails::without($webp.'EXIF'.pack('V', 4).'here', 'image/webp'))->toBe($webp)
         ->and(PhotoDetails::without(substr($png, 0, 33).$chunk.substr($png, 33), 'image/png'))->toBe($png);
+});
+
+it('BR-06: a comment and a second picture behind the photo go too; a HEIC photo, which this cannot clean, is not taken', function (): void {
+    $plain = bareJpeg();
+    $segment = static fn (string $marker, string $content): string => "\xFF".$marker.pack('n', strlen($content) + 2).$content;
+    // As phones write it: the index of the second picture and a comment in front, the whole second picture behind.
+    $second = substr($plain, 0, 2).$segment("\xE1", "Exif\0\0GPS 9.03 38.74").substr($plain, 2);
+    $photo = substr($plain, 0, 2).$segment("\xE2", "MPF\0index").$segment("\xFE", 'taken at home').substr($plain, 2).$second;
+
+    expect(PhotoDetails::without($photo, 'image/jpeg'))->toBe($plain)
+        ->and(FileTypes::of('image/heic', 'street.heic'))->toBeNull()
+        ->and(FileTypes::of('image/heif', 'street.heif'))->toBeNull();
 });
 
 it('the name that the customer gets fits the bytes and hides nothing', function (string $given, string $type, string $name): void {

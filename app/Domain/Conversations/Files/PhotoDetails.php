@@ -32,7 +32,7 @@ final class PhotoDetails
         $at = 2;
 
         while (true) {
-            if (($bytes[$at] ?? '') !== "\xFF" || ! isset($bytes[$at + 3])) {
+            if (($bytes[$at] ?? '') !== "\xFF" || ! isset($bytes[$at + 1])) {
                 return null;
             }
             $marker = ord($bytes[$at + 1]);
@@ -41,8 +41,8 @@ final class PhotoDetails
 
                 continue;
             }
-            if ($marker === 0xDA) {
-                return $kept.substr($bytes, $at); // the picture itself begins
+            if ($marker === 0xD9) {
+                return $kept."\xFF\xD9"; // what a phone puts behind the end is another picture, with details of its own
             }
             $length = self::number($bytes, $at + 2, 2);
             $segment = substr($bytes, $at, $length + 2);
@@ -51,10 +51,19 @@ final class PhotoDetails
             }
             if ($marker === 0xE1) { // EXIF and XMP
                 $kept .= self::turned(substr($segment, 4));
-            } elseif ($marker !== 0xED) { // IPTC
-                $kept .= $segment;
+            } elseif (! in_array($marker, [0xED, 0xFE], true) && ! str_starts_with(substr($segment, 4), "MPF\0")) {
+                $kept .= $segment; // without IPTC, comments, and the index of the pictures behind this one
             }
             $at += $length + 2;
+
+            if ($marker === 0xDA) { // the picture itself, up to the next marker
+                $next = preg_match('/\xFF[^\x00\xD0-\xD7\xFF]/', $bytes, $found, PREG_OFFSET_CAPTURE, $at) === 1 ? $found[0][1] : null;
+                $kept .= $next === null ? substr($bytes, $at) : substr($bytes, $at, $next - $at);
+                if ($next === null) {
+                    return $kept; // cut off before its end; programs still show it
+                }
+                $at = $next;
+            }
         }
     }
 

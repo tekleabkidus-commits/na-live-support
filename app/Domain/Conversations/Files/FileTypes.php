@@ -7,8 +7,9 @@ namespace App\Domain\Conversations\Files;
 /**
  * Which files an agent may send, decided from the bytes and never from the name (Doc 04 SEC-01).
  *
- * A closed list: programs, scripts, web pages and SVG are not on it. Office files are containers, so for
- * them alone the name says which kind of container it is; the bytes still have to be that container.
+ * A closed list: programs, scripts, web pages and SVG are not on it, nor is HEIC, whose hidden details
+ * PhotoDetails cannot take out. Office files are containers, so for them alone the name says which kind of
+ * container it is; the bytes still have to be that container.
  */
 final class FileTypes
 {
@@ -18,8 +19,6 @@ final class FileTypes
         'image/png' => ['png'],
         'image/webp' => ['webp'],
         'image/gif' => ['gif'],
-        'image/heic' => ['heic'],
-        'image/heif' => ['heif', 'heic'],
         'video/mp4' => ['mp4', 'm4v'],
         'video/quicktime' => ['mov'],
         'video/webm' => ['webm'],
