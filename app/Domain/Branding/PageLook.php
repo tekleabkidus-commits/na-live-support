@@ -8,12 +8,14 @@ use App\Domain\Branding\Assets\BrandAssets;
 use App\Domain\Branding\Emails\EmailFrame;
 use App\Domain\Translations\Languages;
 use App\Models\User;
+use App\Support\Cache\TenantCache;
 use App\Support\Rbac\CapabilityMapProvider;
 use App\Support\Settings\LocalTime;
 use App\Support\Tenancy\RunsWithinTenant;
 use App\Support\Tenancy\TenantContext;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use Throwable;
 
 /**
@@ -32,6 +34,8 @@ final class PageLook
     /** Session key: this session looks at the draft. Not the company, not the person's other browser (B7-S18 R05). */
     public const PREVIEW = 'branding.preview';
 
+    private const OVER_SECONDS = 3600;
+
     private const HELD = 'branding.page_look';
 
     public function __construct(
@@ -43,6 +47,7 @@ final class PageLook
         private readonly CapabilityMapProvider $maps,
         private readonly LocalTime $time,
         private readonly TenantContext $context,
+        private readonly TenantCache $cache,
     ) {}
 
     /** @return array{css: string, title: string, favicon: ?string, preview: ?array{saved: string}} what stands around every page */
@@ -117,9 +122,37 @@ final class PageLook
         ];
     }
 
+    /** FR-03: this session, and only this one, sees the draft from now on. */
+    public function startPreview(Request $request): void
+    {
+        $request->session()->put(self::PREVIEW, (string) Str::uuid7());
+    }
+
+    /**
+     * A page asks for several things at once, and each answer writes the whole session back: one that was on
+     * its way when the person left would bring the mark back. So the end is kept beside the session too.
+     */
+    public function endPreview(Request $request): void
+    {
+        $mark = $request->session()->pull(self::PREVIEW);
+        if (is_string($mark)) {
+            $this->cache->put('branding:preview_over:'.$mark, true, self::OVER_SECONDS, 'branding.preview.started');
+        }
+    }
+
     public function previewing(Request $request): bool
     {
-        return $request->hasSession() && $request->session()->get(self::PREVIEW) === true;
+        $mark = $request->hasSession() ? $request->session()->get(self::PREVIEW) : null;
+        if (! is_string($mark)) {
+            return false;
+        }
+        if ($this->cache->get('branding:preview_over:'.$mark) === true) {
+            $request->session()->forget(self::PREVIEW);
+
+            return false;
+        }
+
+        return true;
     }
 
     /** @return Look|null */

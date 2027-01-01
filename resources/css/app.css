@@ -11,6 +11,11 @@
         'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
 }
 
+/* Behind every page, so that no edge of it is white in a dark look. */
+body {
+    background: var(--ds-page-bg);
+}
+
 /* Loaded only on a page that has a letter of it. */
 @font-face {
     font-family: 'Noto Sans Ethiopic';

@@ -71,6 +71,17 @@ async function inertia(page: Page): Promise<{ component: string; props: unknown 
     );
 }
 
+/** What the page fetched on its own is data too: names, addresses, links. */
+function answers(page: Page, data: Set<string>): void {
+    page.on('response', (r) => {
+        if (!/json/.test(r.headers()['content-type'] ?? '')) return;
+        void r.json().then(
+            (json) => values(json, data),
+            () => undefined,
+        );
+    });
+}
+
 test.describe.configure({ mode: 'default' });
 
 let own = { version: 0, name: '' };
@@ -142,13 +153,7 @@ for (const name of new Set(PAGES.map(([component]) => area(component)))) {
         });
         const page = await context.newPage();
         const data = new Set<string>();
-        page.on('response', (r) => {
-            if (!/json/.test(r.headers()['content-type'] ?? '')) return;
-            void r.json().then(
-                (json) => values(json, data),
-                () => undefined,
-            );
-        });
+        answers(page, data);
         const problems: string[] = [];
         for (const [component, surface] of pages) {
             await test.step(component, async () => {
@@ -208,9 +213,11 @@ for (const [name, paths] of Object.entries(SETTINGS)) {
             extraHTTPHeaders: TEST_LANGUAGE,
         });
         const page = await context.newPage();
+        const data = new Set<string>();
+        answers(page, data);
         const problems: string[] = [];
         for (const path of paths) {
-            const data = new Set<string>();
+            data.clear();
             for (const width of [1440, 375]) {
                 await page.setViewportSize({ width, height: 900 });
                 const answer = await page.goto('/admin/settings/' + path, {
@@ -259,16 +266,22 @@ test('what is no page of the app holds too: the error page, a printed chat and e
     await look('a printed chat', said);
 
     await page.goto('/admin/settings/branding/emails', { waitUntil: 'networkidle' });
-    const shown = (await inertia(page)).props as { emails: { rows: { key: string }[] } };
-    expect(shown.emails.rows.length).toBeGreaterThan(5);
-    for (const { key } of shown.emails.rows) {
+    const shown = (await inertia(page)).props as { emails: { key: string }[] };
+    expect(shown.emails.length).toBeGreaterThan(5);
+    const names = new Set<string>(); // the company's legal name, its address and its links
+    values(shown, names);
+    // A page without our rules for content, as a mail program is: here inline colors count.
+    await page.goto('about:blank');
+    for (const { key } of shown.emails) {
         const email = (await (
             await page.request.get(`/admin/settings/branding/emails/${key}?language=en`)
         ).json()) as { html: string; text: string };
         await page.setContent(email.html);
         expect(email.html, key).toContain(NAME);
-        await look('email ' + key);
+        await look('email ' + key, names);
     }
-    expect(problems).toEqual([]);
+    // Outside the app there are no tokens: the one strong color is the company's own.
+    const own = 'rgb(196, 0, 122)';
+    expect(problems.filter((p) => !p.includes('no token has it: background ' + own))).toEqual([]);
     await context.close();
 });

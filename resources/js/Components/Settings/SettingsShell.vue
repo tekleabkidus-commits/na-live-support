@@ -93,24 +93,35 @@ async function key(e: KeyboardEvent): Promise<void> {
         open.value = false;
     }
 }
-// B6-J, K, L: another page or another filter is on its way. What takes a blink shows nothing at all.
+// B6-J, K, L: another page is on its way. What takes a blink shows nothing at all, and a page that only
+// looks again or filters its own list keeps standing: somebody may be writing in it.
 const loading = ref(false);
 let soon: ReturnType<typeof setTimeout> | undefined;
+function coming(): void {
+    clearTimeout(soon);
+    soon = setTimeout(() => (loading.value = true), 250);
+}
+function here(): void {
+    clearTimeout(soon);
+    loading.value = false;
+}
+function leave(e: MouseEvent): void {
+    if (e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) coming();
+}
 const stopListening = [
     router.on('start', (e) => {
-        if (e.detail.visit.only.length === 0 && e.detail.visit.method === 'get')
-            soon = setTimeout(() => (loading.value = true), 250);
+        if (e.detail.visit.url.pathname !== window.location.pathname) coming();
     }),
-    router.on('finish', () => {
-        clearTimeout(soon);
-        loading.value = false;
-    }),
+    router.on('finish', here),
 ];
+onMounted(() => window.addEventListener('pageshow', here)); // back from another page: as it was left
 onMounted(() => window.addEventListener('keydown', key));
 onBeforeUnmount(() => {
     stopListening.forEach((stop) => stop());
+    window.removeEventListener('pageshow', here);
     window.removeEventListener('keydown', key);
     clearTimeout(timer);
+    clearTimeout(soon);
 });
 const summary = computed(() =>
     found.value
@@ -161,6 +172,7 @@ const summary = computed(() =>
                     :class="{ on: row.group === active }"
                     :aria-current="row.group === active ? 'page' : undefined"
                     :data-testid="'settings-nav-' + row.group"
+                    @click="leave"
                     >{{ row.label
                     }}<span v-if="row.away" :aria-label="s('own_editor')" role="img"> ↗</span></a
                 >

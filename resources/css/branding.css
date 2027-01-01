@@ -373,7 +373,8 @@
 .br-404 b {
     font-size: 26px;
 }
-.br-404 .btn {
+.br-404 .btn,
+.br-mailmock .btn {
     padding: 4px 12px;
     border-radius: 7px;
     background: var(--ds-accent);
@@ -404,6 +405,32 @@
     width: 62%;
     background: #ffffff;
     color: #4a4842;
+}
+.br-mailmock {
+    margin: 12px auto 0;
+    width: 84%;
+    padding: 12px 14px 0;
+    display: grid;
+    gap: 7px;
+    justify-items: start;
+    background: #ffffff;
+    color: #4a4842;
+    font-size: 11.5px;
+}
+.br-mailmock i {
+    width: 100%;
+    height: 6px;
+    border-radius: 3px;
+    background: #e5e2db;
+}
+.br-mailmock i + i {
+    width: 70%;
+}
+.br-mailmock .fm {
+    justify-self: stretch;
+    border: 0;
+    padding: 6px 0;
+    font-size: 10px;
 }
 .br-doc i {
     width: 100%;

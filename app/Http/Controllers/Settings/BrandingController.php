@@ -119,16 +119,16 @@ final class BrandingController extends SettingsScreens
     }
 
     /** FR-03: this session, and only this one, sees the draft everywhere. */
-    public function preview(Request $request): JsonResponse
+    public function preview(Request $request, PageLook $look): JsonResponse
     {
-        $request->session()->put(PageLook::PREVIEW, true);
+        $look->startPreview($request);
 
         return new JsonResponse(['href' => '/']);
     }
 
-    public function exitPreview(Request $request): RedirectResponse
+    public function exitPreview(Request $request, PageLook $look): RedirectResponse
     {
-        $request->session()->forget(PageLook::PREVIEW);
+        $look->endPreview($request);
 
         return redirect('/admin/settings/branding')->with('branding.left_preview', true);
     }

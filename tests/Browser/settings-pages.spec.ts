@@ -1,23 +1,16 @@
 import { AxeBuilder } from '@axe-core/playwright';
 import { expect, Page, test } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
+import { seatOf } from './support/seat';
 
 /*
  * Doc 16 in a browser: who hears about what (B6-S12), and the configuration as a file (B6-S15).
  * What each test changes it puts back, so the other specs find the fixture company as it was.
  */
 
-const PASSWORD = 'browser-fixture-password';
 const AGENT = 'agent@fixture.example';
 const BASE = '/admin/settings';
 
-async function signIn(page: Page): Promise<void> {
-    await page.goto('/login');
-    await page.locator('#login-email').fill(AGENT);
-    await page.locator('#login-password').fill(PASSWORD);
-    await page.getByTestId('login-submit').click();
-    await page.waitForURL((url) => !url.pathname.startsWith('/login'));
-}
 async function api(page: Page, method: string, path: string, data?: unknown): Promise<unknown> {
     const cookies = await page.context().cookies();
     const token = decodeURIComponent(cookies.find((c) => c.name === 'XSRF-TOKEN')?.value ?? '');
@@ -35,7 +28,11 @@ const setting = (page: Page, value: number): Promise<unknown> =>
     });
 
 test.describe.configure({ mode: 'default' });
-test.beforeEach(({ page }) => signIn(page));
+let seat: Awaited<ReturnType<typeof seatOf>>;
+test.beforeAll(async ({ browser }) => {
+    seat = await seatOf(browser, AGENT);
+});
+test.beforeEach(({ context }) => context.addCookies(seat.cookies));
 
 test('a person changes one cell, reads why another is as it is, and mutes for a while', async ({
     page,

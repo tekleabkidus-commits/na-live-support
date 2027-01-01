@@ -1,13 +1,13 @@
 import { AxeBuilder } from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import { readFileSync } from 'node:fs';
+import { seatOf } from './support/seat';
 
 /*
  * Doc 16 in a browser: the pages made from the registry (B6-S11), the switches (B6-S13), the texts
  * (B6-S14) and the stop page (B6-S16). What each test changes it puts back.
  */
 
-const PASSWORD = 'browser-fixture-password';
 const BASE = '/admin/settings';
 const PAGES = [
     'general',
@@ -40,12 +40,12 @@ const BACKOFFICE = Object.values(
     .filter((path) => path.startsWith('/admin') && !path.includes('{'));
 
 test.describe.configure({ mode: 'default' });
-test.beforeEach(async ({ page }) => {
-    await page.goto('/login');
-    await page.locator('#login-email').fill('agent@fixture.example');
-    await page.locator('#login-password').fill(PASSWORD);
-    await page.getByTestId('login-submit').click();
-    await page.waitForURL((url) => !url.pathname.startsWith('/login'));
+let seat: Awaited<ReturnType<typeof seatOf>>;
+test.beforeAll(async ({ browser }) => {
+    seat = await seatOf(browser, 'agent@fixture.example');
+});
+test.beforeEach(async ({ context }) => {
+    await context.addCookies(seat.cookies);
 });
 
 test('a setting is found with the keyboard, warns before it is saved, and goes back to its default', async ({
@@ -217,11 +217,11 @@ test('which module needs which is drawn for the mouse and for the keyboard, and 
     await page.clock.install();
     await page.goto(BASE + '/flags');
     await page.getByTestId('flag-kb.enabled').hover();
-    await expect(page.getByTestId('dependency-lines').locator('path').first()).toBeVisible();
+    await expect(page.getByTestId('dependency-lines').locator('> path')).not.toHaveCount(0);
     await page.mouse.move(0, 0);
     await expect(page.getByTestId('dependency-lines')).toHaveCount(0);
     await page.getByTestId('switch-ai_copilot.enabled').focus();
-    await expect(page.getByTestId('dependency-lines').locator('path').first()).toBeVisible();
+    await expect(page.getByTestId('dependency-lines').locator('> path')).not.toHaveCount(0);
 
     // Somebody else switches a module off: an open page shows it within fifteen seconds.
     const post = async (on: boolean): Promise<void> => {
@@ -275,17 +275,21 @@ test('a page that takes its time shows that it is coming, and who wants no movem
         await new Promise((go) => setTimeout(go, 1500));
         await route.continue();
     });
-    await page.getByTestId('settings-nav-files').click();
-    await expect(page.getByTestId('loading')).toBeVisible();
-    const moving = await page.evaluate(
-        () =>
-            document
+    // While a page is on its way the test cannot look at the old one, so the old one writes down what it shows.
+    await page.evaluate(() => {
+        new MutationObserver(() => {
+            if (!document.querySelector('[data-testid="loading"]')) return;
+            const moving = document
                 .getAnimations()
-                .filter((a) => Number(a.effect?.getComputedTiming().duration ?? 0) > 1).length,
-    );
-    expect(moving).toBe(0);
+                .filter((a) => Number(a.effect?.getComputedTiming().duration ?? 0) > 1);
+            sessionStorage.setItem('seen', String(moving.length));
+        }).observe(document.body, { childList: true, subtree: true });
+    });
+    await page.getByTestId('settings-nav-files').click();
+    await expect(page.getByTestId('held')).toBeVisible();
+    expect(new URL(page.url()).pathname).toBe(BASE + '/files');
     await expect(page.getByTestId('loading')).toHaveCount(0);
-    await expect(page.getByTestId('setting-media.max_mb')).toBeVisible();
+    expect(await page.evaluate(() => sessionStorage.getItem('seen'))).toBe('0');
 });
 
 for (const scheme of ['light', 'dark'] as const) {

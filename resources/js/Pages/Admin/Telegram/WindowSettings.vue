@@ -63,7 +63,7 @@ const { chosen, panels, problems, waits, note, busy, changes, partly } = desk;
             </p>
 
             <!-- D01/D02: the keys of this screen, each the same row as on the settings pages -->
-            <section data-frame="D01" class="mt-6">
+            <section data-frame="D01" class="mt-6 text-[13px] leading-normal">
                 <p v-if="partly" class="set-bad" role="alert">{{ partly }}</p>
                 <p v-else-if="note" class="set-good" role="status" data-testid="saved">
                     {{ note }}

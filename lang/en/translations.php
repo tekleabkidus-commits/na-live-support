@@ -184,6 +184,8 @@ return [
         'complete' => 'Complete',
         'fill' => 'Fill →',
         'gated' => 'needs its own permission',
+        'live_title' => ':language, offered to customers',
+        'not_whole' => '{1} Customers have this language, and one part is not complete|[2,*] Customers have this language, and :count parts are not complete',
         'not_ready' => '{1} Not yet for customers: one part is not complete|[2,*] Not yet for customers: :count parts are not complete',
         'is_ready' => 'Ready for customers',
         'why' => 'How much of the product is translated only informs you: a missing text falls back to English. What decides is your own texts, because they have nothing to fall back to.',

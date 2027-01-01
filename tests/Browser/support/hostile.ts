@@ -157,10 +157,11 @@ export async function faults(page: Page | Frame, data: Set<string>): Promise<str
 
     const bare = new Set<string>();
     for (const text of found.texts) {
+        // A web address is the same in every language.
         // The names of rights, settings and addresses, and of languages in the language itself, are the same everywhere.
         // One text inside another: from the inside out.
         let rest = text.replace(
-            /[a-z_]+(\.[a-z_]+)+|[a-z0-9]+(-[a-z0-9]+){2,}|^(English|አማርኛ)$/g,
+            /https?:\/\/\S+|[a-z_]+(\.[a-z_]+)+|[a-z0-9]+(-[a-z0-9]+){2,}|^(English|አማርኛ)$/g,
             ' ',
         );
         for (let was = ''; was !== rest;) {

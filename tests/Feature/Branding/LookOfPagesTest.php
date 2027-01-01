@@ -45,16 +45,21 @@ it('shows the draft to the session that asked for it and to nobody else', functi
     [, $admin] = brandScene();
     $colleague = settingsPerson(['settings.view', 'branding.edit'], 'Colleague Role');
     brandSave($admin, ['product_name' => 'Selam Draft', 'colors.primary' => '#7a1fa2'])->assertOk();
-    $draft = fn (User $who, bool $asked): Illuminate\Testing\TestResponse => tap($this->actingAs($who, 'staff')->withSession([PageLook::PREVIEW => $asked])->get('https://localhost/admin/settings/general'), static fn () => bindTenant($GLOBALS['__settings_tenant']));
+    $draft = fn (User $who, bool $asked): Illuminate\Testing\TestResponse => tap($this->actingAs($who, 'staff')->withSession([PageLook::PREVIEW => $asked ? 'a-mark' : null])->get('https://localhost/admin/settings/general'), static fn () => bindTenant($GLOBALS['__settings_tenant']));
 
     $draft($admin, true)->assertOk()->assertSee('data-testid="preview-banner"', false)->assertSee('--ds-accent:#7a1fa2', false);
     $draft($admin, false)->assertDontSee('preview-banner', false)->assertDontSee('#7a1fa2', false);
     // The mark alone is not enough: without the right it does nothing.
     $reader = settingsPerson(['settings.view'], 'Reader Role');
     $draft($reader, true)->assertDontSee('preview-banner', false)->assertDontSee('#7a1fa2', false);
-    settingsApi($colleague, 'POST', '/branding/preview')->assertOk()->assertSessionHas(PageLook::PREVIEW, true);
+    settingsApi($colleague, 'POST', '/branding/preview')->assertOk()->assertSessionHas(PageLook::PREVIEW);
+    $mark = session(PageLook::PREVIEW);
     settingsPage($colleague, '/general')->assertSee('preview-banner', false);
     test()->actingAs($colleague, 'staff')->post('https://localhost/admin/settings/branding/preview/exit')->assertRedirect('/admin/settings/branding')->assertSessionMissing(PageLook::PREVIEW);
+    bindTenant($GLOBALS['__settings_tenant']);
+    // An answer that was on its way writes the old session back: the preview stays over.
+    test()->withSession([PageLook::PREVIEW => $mark]);
+    settingsPage($colleague, '/general')->assertDontSee('preview-banner', false)->assertSessionMissing(PageLook::PREVIEW);
 });
 
 it('tells an open page about a new look, and says little when there is none', function (): void {

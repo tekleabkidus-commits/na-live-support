@@ -285,6 +285,7 @@ return [
             'html' => 'With the look',
         ],
         'mock' => [
+            'open_mail' => 'Open it',
             'inbox' => 'Inbox',
             'mine' => 'Assigned to me',
             'open' => 'All open',

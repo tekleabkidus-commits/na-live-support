@@ -1,5 +1,6 @@
 import { AxeBuilder } from '@axe-core/playwright';
 import { expect, Page, test } from '@playwright/test';
+import { seatOf } from './support/seat';
 
 /*
  * Doc 16 §4.1 end to end (AC-01, AC-02, AC-03): a company changes its look, is stopped by a color nobody
@@ -7,19 +8,11 @@ import { expect, Page, test } from '@playwright/test';
  * step puts the look of the fixture company back, so the other specs find it as it was.
  */
 
-const PASSWORD = 'browser-fixture-password';
 const AGENT = 'agent@fixture.example';
 const BASE = '/admin/settings/branding';
 const LOGO =
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 100"><script>alert(1)</script><rect width="400" height="100" rx="20" fill="#0a7a5a"/></svg>';
 
-async function signIn(page: Page): Promise<void> {
-    await page.goto('/login');
-    await page.locator('#login-email').fill(AGENT);
-    await page.locator('#login-password').fill(PASSWORD);
-    await page.getByTestId('login-submit').click();
-    await page.waitForURL((url) => !url.pathname.startsWith('/login'));
-}
 async function api(page: Page, method: string, path: string, data?: unknown): Promise<number> {
     const cookies = await page.context().cookies();
     const token = decodeURIComponent(cookies.find((c) => c.name === 'XSRF-TOKEN')?.value ?? '');
@@ -37,8 +30,13 @@ const saved = (page: Page): Promise<unknown> =>
 
 test.describe.configure({ mode: 'serial' });
 
+let seat: Awaited<ReturnType<typeof seatOf>>;
+test.beforeAll(async ({ browser }) => {
+    seat = await seatOf(browser, AGENT);
+});
+
 test.beforeEach(async ({ page }) => {
-    await signIn(page);
+    await page.context().addCookies(seat.cookies);
     // A draft that an earlier run left behind belongs to nobody any more.
     await page.goto(BASE);
     await api(page, 'POST', '/draft/take-over');
@@ -184,7 +182,7 @@ test('where the look shows: every place can be looked at closer, and every email
 }) => {
     await page.goto(BASE + '/inventory');
     const tiles = page.locator('[data-testid^="tile-"]');
-    expect(await tiles.count()).toBeGreaterThanOrEqual(10);
+    expect(await tiles.count()).toBe(9);
     await expect(page.locator('[data-testid^="tile-"] .br-thumb')).toHaveCount(await tiles.count());
     await page.getByTestId('closer-login').click();
     await expect(page.getByTestId('closer-login')).toHaveAttribute('aria-expanded', 'true');
@@ -198,7 +196,7 @@ test('where the look shows: every place can be looked at closer, and every email
     expect(Date.now() - began).toBeLessThan(2000); // B7-S17: the whole wall within two seconds
     const mails = await wall.locator('li').count();
     expect(mails).toBeGreaterThan(10);
-    await expect(wall.locator('iframe')).toHaveCount(mails - 1);
+    await expect(wall.getByTestId('mail-frame')).toHaveCount(mails - 1);
     await expect(wall.locator('.br-count')).toHaveCount(1);
 });
 

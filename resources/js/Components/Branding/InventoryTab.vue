@@ -56,7 +56,7 @@ const hrefOf = (t: Tile): string | null =>
             :data-testid="'tile-' + t.key"
         >
             <div
-                v-if="look"
+                v-if="look && !(near === 'emails' && t.key === 'emails')"
                 class="br-thumb"
                 :class="{ near: near === t.key }"
                 :style="style"

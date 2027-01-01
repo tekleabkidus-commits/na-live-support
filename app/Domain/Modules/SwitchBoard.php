@@ -278,6 +278,9 @@ final class SwitchBoard
             default => 1,
         };
         $replace = array_map(static fn (int|float $v): string => is_float($v) ? number_format($v, 1) : number_format($v), $f);
+        if (isset($f['gb'])) {
+            $replace['gb'] = number_format($f['gb'], 1); // a whole number comes back from the kept copy without its decimals
+        }
         $replace += ['count' => number_format($main), 'needed' => (string) count($this->catalog->dependents($module))];
         if ($short === 'translation') {
             $replace = [

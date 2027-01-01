@@ -137,7 +137,7 @@ async function change(l: Language, on: boolean, customers: boolean): Promise<voi
             </div>
 
             <div v-if="!fixed(l) && l.on" class="lang-r" :data-testid="'readiness-' + l.code">
-                <h2>{{ t('ready_title', { language: l.own }) }}</h2>
+                <h2>{{ t(l.customers ? 'live_title' : 'ready_title', { language: l.own }) }}</h2>
                 <p>
                     {{
                         t('percent_long', {
@@ -171,7 +171,11 @@ async function change(l: Language, on: boolean, customers: boolean): Promise<voi
                 </ul>
                 <p :class="gaps(l) ? 'set-note warn' : 'set-good'">
                     <span
-                        ><b>{{ gaps(l) ? choice(t('not_ready'), gaps(l)) : t('is_ready') }}</b
+                        ><b>{{
+                            gaps(l)
+                                ? choice(t(l.customers ? 'not_whole' : 'not_ready'), gaps(l))
+                                : t('is_ready')
+                        }}</b
                         ><br />{{ t('why') }}</span
                     >
                 </p>
@@ -210,9 +214,7 @@ async function change(l: Language, on: boolean, customers: boolean): Promise<voi
                 <template v-for="(c, i) in chain" :key="i">
                     <span aria-hidden="true">→</span>
                     <span class="set-chip">{{
-                        i === 0 && chain.length > 1
-                            ? t('chain_default', { language: c.own })
-                            : c.own
+                        i === 0 ? t('chain_default', { language: c.own }) : c.own
                     }}</span>
                 </template>
             </p>

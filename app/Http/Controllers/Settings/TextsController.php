@@ -48,7 +48,7 @@ final class TextsController extends SettingsScreens
             'default' => $this->languages->default(),
             'row' => fn (): array => $settings->rows([$catalog->find('tenant.default_language')]),
             'rowCopy' => __('settings.screen'), 'words' => ['confirm' => __('settings.confirm')],
-            'chain' => array_map($this->name(...), $this->languages->chain($this->languages->default() === 'en' ? 'am' : $this->languages->default())),
+            'chain' => array_map($this->name(...), $this->languages->chain($this->languages->default())),
             'languages' => fn (): array => array_map(function (string $code, array $state) use ($readiness): array {
                 $ready = $readiness->of($code);
 

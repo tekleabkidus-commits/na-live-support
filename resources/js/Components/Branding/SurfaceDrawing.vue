@@ -27,13 +27,11 @@ const m = (key: string): string => text(props.copy, 'mock.' + key);
         <LoginMock :look="look" :copy="copy" :language="language" :languages="languages" />
     </div>
     <ChromeMock v-else-if="surface === 'chrome'" small :look="look" :copy="copy" />
-    <FooterMock
-        v-else-if="surface === 'emails'"
-        :look="look"
-        :address="address ?? ''"
-        :legal="legal ?? ''"
-        :color="color"
-    />
+    <div v-else-if="surface === 'emails'" class="br-mailmock">
+        <b>{{ look.product }}</b
+        ><i /><i /><span class="btn">{{ m('open_mail') }}</span>
+        <FooterMock :look="look" :address="address ?? ''" :legal="legal ?? ''" :color="color" />
+    </div>
     <div v-else-if="surface === 'errors'" class="br-404">
         <b>404</b><span>{{ m('not_found') }}</span
         ><span class="btn">{{ m('back') }}</span>
