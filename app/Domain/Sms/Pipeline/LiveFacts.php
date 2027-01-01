@@ -127,7 +127,7 @@ final class LiveFacts
     /** EC-10's window is DB-time on the row's own index (tenant, event, ticket_id, phone, queued_at). */
     private function lastSameSendAt(SendRequest $request, ?string $phone, ?string $excludeSmsMessageId = null): ?\DateTimeImmutable
     {
-        if ($phone === null) {
+        if ($phone === null || $request->isNoticeToStaff()) {
             return null;
         }
         $last = DB::table('sms_messages')

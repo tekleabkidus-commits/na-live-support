@@ -51,6 +51,16 @@ final readonly class SendRequest
         }
     }
 
+    /**
+     * A notice to a colleague (Doc 16 FR-09). Two of them within ten minutes are two things that
+     * happened, not one that is sent twice: the sender's own table already lets each event out once
+     * (`notification_deliveries_once`), and the words are the same every time on purpose.
+     */
+    public function isNoticeToStaff(): bool
+    {
+        return $this->customerId === null && $this->event === SendableEvent::SecurityNotification;
+    }
+
     public function lane(): Lane
     {
         return $this->event->lane();

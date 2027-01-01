@@ -101,6 +101,19 @@ it('takes pixels for a drawing only as a real picture, and only of its own', fun
     };
     $send($id, '<svg onload="x()"/>')->assertOk()->assertJsonPath('taken', false);
     $send($id, brandPng(480, 120))->assertOk()->assertJsonPath('taken', true);
+    expect(collect(auditPayloads('branding.asset_uploaded'))->last())->toMatchArray(['kind' => 'pixels']);
+    // What a public address answers never changes: they are taken once.
+    $before = $this->get("https://localhost/brand/{$id}/png")->getContent();
+    bindTenant($GLOBALS['__settings_tenant']);
+    $send($id, brandPng(480, 120, [200, 0, 0]))->assertOk()->assertJsonPath('taken', false);
+    expect($this->get("https://localhost/brand/{$id}/png")->getContent())->toBe($before);
+    bindTenant($GLOBALS['__settings_tenant']);
+
+    // A look that is published without them keeps showing its name in emails.
+    $bare = brandUpload($admin, 'logo_light', 'bare.svg', BRAND_SVG)->assertCreated()->json('asset.id');
+    brandSave($admin, ['logo_light' => $bare])->assertOk();
+    brandPublish($admin)->assertOk();
+    $send($bare, brandPng(480, 120))->assertOk()->assertJsonPath('taken', false);
     $send((string) Illuminate\Support\Str::uuid7(), brandPng(480, 120))->assertNotFound();
     $this->get("https://localhost/brand/{$id}/png")->assertOk()->assertHeader('Content-Type', 'image/png');
 });

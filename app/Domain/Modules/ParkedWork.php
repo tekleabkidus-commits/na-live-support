@@ -89,6 +89,12 @@ final class ParkedWork
         });
     }
 
+    /** Rows that only say "this was let through", a month later: nothing asks about them any more. What waits cannot be removed (BR-04). */
+    public function forgetHandedOut(): int
+    {
+        return DB::table('parked_module_work')->whereRaw("handed_out_at < clock_timestamp() - interval '30 days'")->delete();
+    }
+
     /** The work is in its queue: what it said is not kept here any longer. */
     public function handedOut(string $id): void
     {

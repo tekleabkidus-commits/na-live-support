@@ -113,12 +113,14 @@ final class BrandAssets
     /**
      * A drawing as pixels, for the places that cannot show a drawing: most mail programs. The browser
      * that sent the drawing makes it from the cleaned file; here it only has to be a real PNG.
+     *
+     * Taken once, and never for a picture that a published look has: what emails show does not change
+     * without a publish, and the address of a picture never answers with another one (SEC-01).
      */
-    public function takePixels(string $id, UploadedFile $file): bool
+    public function takePixels(string $id, UploadedFile $file, string $actorId): bool
     {
-        $row = DB::table('brand_assets')->where('id', $id)->where('mime', 'image/svg+xml')->first(['derivatives']);
         $bytes = (string) file_get_contents((string) $file->getRealPath());
-        if ($row === null || strlen($bytes) > 1_048_576 || self::sniff($bytes) !== 'image/png') {
+        if (strlen($bytes) > 1_048_576 || self::sniff($bytes) !== 'image/png') {
             return false;
         }
         $image = self::open($bytes);
@@ -126,10 +128,20 @@ final class BrandAssets
             return false;
         }
         // Written anew from its pixels: whatever else the file carried is gone.
-        $path = $this->put(sprintf('t/%s/brand/%s-png.png', $this->context->tenantId(), $id), self::png($image));
-        DB::table('brand_assets')->where('id', $id)->update(['derivatives' => json_encode(['png' => $path], JSON_THROW_ON_ERROR)]);
+        $png = self::png($image);
 
-        return true;
+        return DB::transaction(function () use ($id, $png, $actorId): bool {
+            $open = DB::table('brand_assets')->where('id', $id)->where('mime', 'image/svg+xml')->whereNull('removed_at')
+                ->whereRaw("derivatives->>'png' IS NULL")->lockForUpdate()->exists();
+            if (! $open || DB::table('theme_versions')->whereRaw("? IN (payload->>'logo_light', payload->>'logo_dark')", [$id])->exists()) {
+                return false;
+            }
+            $path = $this->put(sprintf('t/%s/brand/%s-png.png', $this->context->tenantId(), $id), $png);
+            DB::table('brand_assets')->where('id', $id)->update(['derivatives' => json_encode(['png' => $path], JSON_THROW_ON_ERROR)]);
+            $this->audit->record('branding.asset_uploaded', 'brand_asset', $id, AuditActor::Staff, ['kind' => 'pixels', 'sha256' => hash('sha256', $png), 'stripped' => []], actorId: $actorId);
+
+            return true;
+        });
     }
 
     /**

@@ -52,10 +52,16 @@ function brandScanner(ScanVerdict $verdict): void
     });
 }
 
+/** The mail service of this installation is set up. */
+function brandMailService(): void
+{
+    config(['branding.spf_include' => 'mail.platform.example', 'branding.dkim_selector' => 'na1']);
+}
+
 /** @param array<string, list<string>|null> $records a name that is not in here has no records; null: nobody answers */
 function brandDns(array $records): void
 {
-    config(['branding.spf_include' => 'mail.platform.example', 'branding.dkim_selector' => 'na1']);
+    brandMailService();
     app()->instance(DnsRecords::class, new class($records) implements DnsRecords
     {
         /** @param array<string, list<string>|null> $records */
@@ -69,9 +75,14 @@ function brandDns(array $records): void
 }
 
 /** The records of a domain that is set up as the page asks for. @return array<string, list<string>> */
-function brandRecords(string $domain): array
+function brandRecords(string $domain, ?string $proof = null): array
 {
+    // What this company was told to add, as its page shows it: the proof is made once for each company.
+    brandMailService();
+    $proof ??= app(App\Domain\Branding\Senders\SenderDomains::class)->wanted($domain)[0]['value'] ?? '';
+
     return [
+        "_support-verify.{$domain}" => [$proof],
         $domain => ['v=spf1 include:mail.platform.example ~all'],
         "na1._domainkey.{$domain}" => ['v=DKIM1; k=rsa; p=MIIB'],
         "_dmarc.{$domain}" => ['v=DMARC1; p=quarantine'],
@@ -90,7 +101,7 @@ function brandPublish(User $user, ?string $typed = null): TestResponse
     $draft = settingsApi($user, 'POST', '/branding/draft/here')->json('desk');
 
     return settingsApi($user, 'POST', '/branding/publish', [
-        'revision' => $draft['revision'], 'typed' => $typed ?? app(App\Domain\Branding\ThemeStore::class)->draft()['product_name'] ?? '',
+        'draft' => $draft['id'] ?: (string) Illuminate\Support\Str::uuid7(), 'revision' => $draft['revision'], 'typed' => $typed ?? app(App\Domain\Branding\ThemeStore::class)->draft()['product_name'] ?? '',
     ]);
 }
 

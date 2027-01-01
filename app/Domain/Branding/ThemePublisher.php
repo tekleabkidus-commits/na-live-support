@@ -16,6 +16,7 @@ use App\Support\Audit\AuditLogger;
 use App\Support\Events\EventPublisher;
 use App\Support\Settings\SettingsRepository;
 use App\Support\Tenancy\TenantContext;
+use App\Support\Values\Scalar;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -46,14 +47,15 @@ final class ThemePublisher
     ) {}
 
     /**
-     * @param  int  $revision  the state of the draft the person looked at
+     * @param  string  $draftId  the draft the person looked at, and in which state: a draft that was
+     * @param  int  $revision  thrown away and begun again counts from one again
      * @return array{state: 'published'|'waiting', version: int}
      *
      * @throws BrandingRefused
      */
-    public function publish(int $revision, User $by): array
+    public function publish(string $draftId, int $revision, User $by): array
     {
-        $draft = $this->draftAt($revision);
+        $draft = $this->draftAt($draftId, $revision);
         $changes = ThemePayload::differences($draft, $this->themes->live()['payload']);
         if ($changes === []) {
             throw new BrandingRefused('nothing_changed');
@@ -61,12 +63,12 @@ final class ThemePublisher
         $this->mustPass($draft);
         $next = $this->themes->live()['version'] + 1;
         if ($this->pending->needed()) {
-            $this->pending->ask('branding.publish', ['revision' => $revision], ['version' => (string) $next], $by);
+            $this->pending->ask('branding.publish', ['draft' => $draftId, 'revision' => $revision, 'live' => $next - 1], ['version' => (string) $next], $by);
 
             return ['state' => 'waiting', 'version' => $next];
         }
 
-        return ['state' => 'published', 'version' => $this->write($draft, 'publish', null, $by, $revision)];
+        return ['state' => 'published', 'version' => $this->write($draft, 'publish', null, $by, [$draftId, $revision])];
     }
 
     /**
@@ -82,7 +84,7 @@ final class ThemePublisher
         }
         $this->mustPass($payload);
         if ($this->pending->needed()) {
-            $this->pending->ask('branding.rollback', ['version' => $version], ['version' => (string) $version], $by);
+            $this->pending->ask('branding.rollback', ['version' => $version, 'live' => $this->themes->live()['version']], ['version' => (string) $version], $by);
 
             return ['state' => 'waiting', 'version' => $version];
         }
@@ -91,13 +93,18 @@ final class ThemePublisher
     }
 
     /**
-     * What a second person agreed to. The draft has to be the one that was agreed to.
+     * What a second person agreed to. The draft has to be the one that was asked for, and the live look
+     * the one it was compared with: a look that went live in between is not written over in silence.
      *
      * @param  array<string, mixed>  $payload
      * @return array{version: int}
      */
     public function applyApproved(string $action, array $payload, User $by): array
     {
+        $live = $this->themes->live()['version'];
+        if (($payload['live'] ?? null) !== $live) {
+            throw new BrandingRefused('look_moved', ['version' => (string) $live]);
+        }
         if ($action === 'branding.rollback') {
             $version = is_int($payload['version'] ?? null) ? $payload['version'] : 0;
             $look = $this->themes->version($version) ?? throw new BrandingRefused('no_version', status: 404);
@@ -106,10 +113,11 @@ final class ThemePublisher
             return ['version' => $this->write($look, 'rollback', $version, $by, null)];
         }
         $revision = is_int($payload['revision'] ?? null) ? $payload['revision'] : 0;
-        $draft = $this->draftAt($revision);
+        $draftId = Scalar::text($payload['draft'] ?? '');
+        $draft = $this->draftAt($draftId, $revision);
         $this->mustPass($draft);
 
-        return ['version' => $this->write($draft, 'publish', null, $by, $revision)];
+        return ['version' => $this->write($draft, 'publish', null, $by, [$draftId, $revision])];
     }
 
     /**
@@ -136,10 +144,10 @@ final class ThemePublisher
     }
 
     /** @return Payload */
-    private function draftAt(int $revision): array
+    private function draftAt(string $draftId, int $revision): array
     {
         $draft = $this->themes->draft() ?? throw new BrandingRefused('no_draft');
-        if (DB::table('theme_drafts')->value('revision') !== $revision) {
+        if (! DB::table('theme_drafts')->whereRaw('id::text = ?', [$draftId])->where('revision', $revision)->exists()) {
             throw new BrandingRefused('draft_moved');
         }
 
@@ -160,17 +168,20 @@ final class ThemePublisher
         }
     }
 
-    /** @param Payload $payload */
-    private function write(array $payload, string $kind, ?int $restored, User $by, ?int $revision): int
+    /**
+     * @param  Payload  $payload
+     * @param  array{0: string, 1: int}|null  $from  the draft and its state
+     */
+    private function write(array $payload, string $kind, ?int $restored, User $by, ?array $from): int
     {
-        $version = DB::transaction(function () use ($payload, $kind, $restored, $by, $revision): int {
+        $version = DB::transaction(function () use ($payload, $kind, $restored, $by, $from): int {
             DB::select('SELECT pg_advisory_xact_lock(hashtextextended(?, 16))', ['theme:'.$this->context->tenantId()]);
             $this->themes->first();
             $this->themes->forget();
             $live = $this->themes->live();
             $version = $live['version'] + 1;
             $changes = ThemePayload::differences($payload, $live['payload']);
-            if ($revision !== null && DB::table('theme_drafts')->where('revision', $revision)->delete() !== 1) {
+            if ($from !== null && DB::table('theme_drafts')->where('id', $from[0])->where('revision', $from[1])->delete() !== 1) {
                 throw new BrandingRefused('draft_moved');
             }
             DB::table('theme_versions')->insert([
@@ -184,7 +195,7 @@ final class ThemePublisher
             $this->audit->record('branding.published', 'theme', null, AuditActor::Staff, [
                 'version' => $version, 'kind' => $kind, 'restored_version' => $restored, 'changes' => $changes,
                 // BR-03: which state of the draft was looked at before it went out; going back shows the old look beside the live one.
-                'seen' => $revision === null ? 'version '.$restored : 'draft '.$revision,
+                'seen' => $from === null ? 'version '.$restored : 'draft '.$from[1],
                 'old_value' => array_intersect_key($live['payload'], array_flip(self::roots($changes))), 'new_value' => array_intersect_key($payload, array_flip(self::roots($changes))),
             ], actorId: $by->identifier());
             $this->events->publish('branding.published', ['tenant_id' => $this->context->tenantId(), 'version' => $version, 'kind' => $kind, 'actor_id' => $by->identifier()]);

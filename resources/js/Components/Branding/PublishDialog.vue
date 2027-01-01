@@ -98,6 +98,7 @@ async function publish(): Promise<void> {
           })
         : await ask(props.shell, 'POST', base + 'publish', {
               typed: typed.value,
+              draft: props.draft.desk.id,
               revision: props.draft.desk.revision,
           });
     busy.value = false;

@@ -83,6 +83,7 @@ export interface Report {
 }
 export interface Desk {
     exists: boolean;
+    id: string;
     revision: number;
     base: number;
     changes: string[];

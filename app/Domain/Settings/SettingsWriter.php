@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Settings;
 
+use App\Domain\Settings\Transfer\ConfigFile;
 use App\Models\User;
 use App\Support\Settings\Exceptions\SettingNotEditable;
 use App\Support\Settings\Exceptions\SettingWriteConflict;
@@ -63,7 +64,7 @@ final class SettingsWriter
                 if (! $row['editable']) {
                     throw SettingNotEditable::forKey($key, $this->registry->definition($key)['owning_doc']);
                 }
-                $this->pending->ask('setting.change', ['key' => $key, 'value' => $value], [
+                $this->pending->ask('setting.change', ['key' => $key, 'value' => $value, 'was' => $this->settings->get($key)], [
                     'key' => (string) __("setting.{$key}.label"), 'old' => $this->words->say($row, $this->settings->get($key)), 'new' => $this->words->say($row, $value),
                 ], $by);
 
@@ -119,7 +120,18 @@ final class SettingsWriter
     public function applyApproved(array $payload, User $by): array
     {
         $key = is_string($payload['key'] ?? null) ? $payload['key'] : '';
-        $this->settings->set($key, $payload['value'] ?? null, actorId: $by->identifier());
+        // The version first: whoever writes between these lines is noticed by the write itself.
+        $version = $this->settings->version($key);
+        $now = $this->settings->get($key);
+        $moved = fn (mixed $value): ChangeRefused => new ChangeRefused('moved', $this->words->say($this->catalog->find($key), $value));
+        if (! ConfigFile::same($now, $payload['was'] ?? null)) {
+            throw $moved($now);
+        }
+        try {
+            $this->settings->set($key, $payload['value'] ?? null, actorId: $by->identifier(), expectedVersion: $version);
+        } catch (SettingWriteConflict) {
+            throw $moved($this->settings->get($key));
+        }
 
         return ['key' => $key];
     }

@@ -16,7 +16,9 @@ use Illuminate\Support\Facades\DB;
  * The list belongs to the role, so it is no key of the registry; it stands on the same page and
  * follows the same rules: a version, a second person where the company wants one, an entry in the log.
  *
- * Nobody can shut themselves out: a list for one's own role has to hold the address one is at.
+ * Nobody can shut themselves out: a list for one's own role has to hold the address one is at. And
+ * only somebody who may manage roles can write a list, so after every change at least one person who
+ * may put it right can still sign in from where they are.
  */
 final class SignInPlaces
 {
@@ -62,7 +64,7 @@ final class SignInPlaces
             throw new ChangeRefused('place_changed');
         }
         if ($this->pending->needed()) {
-            $this->pending->ask('role.places', ['role' => $role->identifier(), 'places' => $places], ['role' => $role->name, 'old' => self::said($role->ip_allowlist ?? []), 'new' => self::said($places)], $by);
+            $this->pending->ask('role.places', ['role' => $role->identifier(), 'places' => $places, 'was' => $role->ip_allowlist ?? []], ['role' => $role->name, 'old' => self::said($role->ip_allowlist ?? []), 'new' => self::said($places)], $by);
 
             return 'waiting';
         }
@@ -71,15 +73,21 @@ final class SignInPlaces
         return 'saved';
     }
 
-    /** @param list<string> $places */
-    public function put(string $roleId, array $places, User $by, ?int $version = null): void
+    /**
+     * @param  list<string>  $places
+     * @param  list<string>|null  $was  the list this change was asked for from
+     */
+    public function put(string $roleId, array $places, User $by, ?int $version = null, ?array $was = null): void
     {
-        DB::transaction(function () use ($roleId, $places, $by, $version): void {
+        DB::transaction(function () use ($roleId, $places, $by, $version, $was): void {
             $role = Role::query()->whereNull('deleted_at')->whereKey($roleId)->lockForUpdate()->first();
             if ($role === null || ($version !== null && $role->version !== $version)) {
                 throw new ChangeRefused('place_changed');
             }
             $old = $role->ip_allowlist;
+            if ($was !== null && $was !== ($old ?? [])) {
+                throw new ChangeRefused('moved', self::said($old ?? []));
+            }
             $role->forceFill(['ip_allowlist' => $places === [] ? null : $places, 'version' => $role->version + 1])->save(); // the version is never mass-assigned
             $this->audit->record('rbac.role.updated', 'role', $roleId, AuditActor::Staff, ['old' => ['ip_allowlist' => $old], 'new' => ['ip_allowlist' => $places === [] ? null : $places]], actorId: $by->identifier());
         });

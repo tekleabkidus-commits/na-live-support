@@ -148,7 +148,7 @@ final class NotificationsController extends SettingsScreens
         }
         if ($pending->needed()) {
             try {
-                $pending->ask('notification.mandate', ['role' => $role, 'family' => $family, 'channel' => $channel, 'mandated' => $on, 'reason' => $reason], [
+                $pending->ask('notification.mandate', ['role' => $role, 'family' => $family, 'channel' => $channel, 'mandated' => $on, 'reason' => $reason, 'was' => $this->choices->role($role)[$family][$channel]['mandated'] ?? false], [
                     'family' => (string) __(Families::all()[$family]['label']), 'role' => is_string($name) ? $name : '', 'state' => (string) __('notifications.roles.'.($on ? 'pending_on' : 'pending_off'), ['channel' => __('notifications.channel.'.$channel)]),
                 ], $this->person($request));
             } catch (ChangeRefused $refused) {

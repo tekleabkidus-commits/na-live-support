@@ -29,7 +29,9 @@ export const TranscriptMail: FunctionComponent<{
                         ? 'transcript.address_wrong'
                         : status === 429
                           ? 'transcript.rate_limited'
-                          : 'retry.body',
+                          : status === 503
+                            ? 'transcript.held'
+                            : 'retry.body',
                 ),
             );
     };

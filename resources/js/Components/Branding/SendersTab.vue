@@ -12,6 +12,7 @@ export interface SenderState {
         state: 'waiting' | 'verified' | 'lapsed';
         checked: string | null;
         since: string | null;
+        elsewhere: boolean;
     } | null;
     missing: string;
     records: { kind: string; name: string; value: string }[];
@@ -126,12 +127,16 @@ function seen(purpose: Purpose): string {
                 >
                 <p>
                     {{
-                        s(states[p].state!.state + '_body', {
-                            domain: states[p].state!.domain,
-                            missing: states[p].missing,
-                            time: states[p].state!.since ?? '',
-                            platform,
-                        })
+                        s(
+                            (states[p].state!.elsewhere ? 'elsewhere' : states[p].state!.state) +
+                                '_body',
+                            {
+                                domain: states[p].state!.domain,
+                                missing: states[p].missing,
+                                time: states[p].state!.since ?? '',
+                                platform,
+                            },
+                        )
                     }}
                 </p>
                 <p class="set-muted">

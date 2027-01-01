@@ -180,7 +180,7 @@ const startHidden = ref(false);
             :here="places.here"
             :copy="places.copy"
             :shell="shell"
-            :may="mayEdit"
+            :may="mayEdit && can['admin.roles.manage'] === true"
         />
 
         <a v-for="link in page.links" :key="link.href + link.label" :href="link.href" class="cross">

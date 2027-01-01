@@ -64,7 +64,12 @@ final class BrandPartsController extends SettingsScreens
         abort_if($assets->describe([$id]) === [], 404);
         $file = $request->file('file');
 
-        return new JsonResponse(['taken' => $file instanceof UploadedFile && $file->isValid() && $assets->takePixels($id, $file)]);
+        $taken = $file instanceof UploadedFile && $file->isValid() && $assets->takePixels($id, $file, $this->person($request)->identifier());
+        if (! $taken) {
+            $this->nothingChanged($request);
+        }
+
+        return new JsonResponse(['taken' => $taken]);
     }
 
     public function email(Request $request, Emails $emails, ThemeStore $themes, Languages $languages, string $template): JsonResponse

@@ -24,6 +24,9 @@ use Throwable;
  * Switches and stops are not in this list on purpose: B6-S16 is for somebody who is alone at
  * two in the morning, and a stop that waits for a second person is not a stop (B7-X02 R-04).
  *
+ * A request says what it was based on ("from 5 to 8"). If that is no longer so when somebody agrees,
+ * it is not made: two people agreed to another sentence than the one that would come true.
+ *
  * The same rule stands in the table (`pending_changes_needs_a_second_person`), so no code path
  * can let a person agree with themselves.
  */
@@ -36,7 +39,7 @@ final class PendingChanges
         'branding.rollback' => 'branding.edit',
         'notification.mandate' => 'settings.edit',
         'config.import' => 'settings.edit',
-        'role.places' => 'settings.edit',
+        'role.places' => 'admin.roles.manage',
     ];
 
     /** Where a waiting change stands to be read. */
@@ -166,7 +169,7 @@ final class PendingChanges
             // Made in the name of the person who asked; `change.decided` names the one who agreed.
             $outcome = (self::$appliers[$row->action])($payload, User::query()->findOrFail($row->requested_by));
         } catch (Throwable $e) {
-            $reason = $e instanceof ChangeRefused ? (string) __('settings.pending.'.$e->reason) : $e->getMessage();
+            $reason = $e instanceof ChangeRefused ? $e->sentence() : $e->getMessage();
             DB::table('pending_changes')->where('id', $id)->update(['outcome' => json_encode(['failed' => mb_substr($reason, 0, 300)], JSON_THROW_ON_ERROR)]);
             throw new ChangeRefused('failed', $reason, $e);
         }

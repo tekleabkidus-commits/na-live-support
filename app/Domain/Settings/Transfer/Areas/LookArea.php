@@ -101,7 +101,7 @@ final class LookArea implements Area
     {
         $asset = self::asFile($picture['name'] ?? '', $picture['data'] ?? '', fn (UploadedFile $file): array => $this->pictures->take($kind, $file, $by->identifier()));
         if (is_string($picture['pixels'] ?? null)) {
-            self::asFile('pixels.png', $picture['pixels'], fn (UploadedFile $file): bool => $this->pictures->takePixels($asset['id'], $file));
+            self::asFile('pixels.png', $picture['pixels'], fn (UploadedFile $file): bool => $this->pictures->takePixels($asset['id'], $file, $by->identifier()));
         }
 
         return $asset['id'];

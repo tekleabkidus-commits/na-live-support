@@ -16,7 +16,7 @@ use Ramsey\Uuid\Uuid;
  * sends the update again: it waits here, whole, and runs in order when the module is back.
  *
  *  - Telegram off: everything waits, a new account connection too.
- *  - Voice messages off: only a message that carries a voice or a round video waits (B6-S13 L07).
+ *  - Voice messages off: only a message that carries a voice or a round video waits (B6-S13 L07), and a change of its caption behind it.
  */
 final class WhileSwitchedOff
 {
@@ -48,7 +48,7 @@ final class WhileSwitchedOff
     /** @param array<string, mixed> $update */
     private static function carriesVoice(array $update): bool
     {
-        $message = $update['message'] ?? $update['business_message'] ?? null;
+        $message = $update['message'] ?? $update['business_message'] ?? $update['edited_message'] ?? $update['edited_business_message'] ?? null;
 
         return is_array($message) && (isset($message['voice']) || isset($message['video_note']));
     }

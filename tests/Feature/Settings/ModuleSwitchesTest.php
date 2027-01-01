@@ -137,3 +137,20 @@ it('FS-03: while the table of the switches is away every module keeps its state,
     // Somebody at two in the morning still reaches the stops that do not need the switches.
     expect(settingsPage($user, '/stops')->assertOk()->viewData('page')['props']['page']['controls'])->toHaveCount(4);
 });
+
+it('T-06: whoever waits while somebody else flips looks again, and is refused when the list has changed', function (): void {
+    [, $user] = settingsScene();
+    $switches = app(App\Domain\Modules\ModuleSwitches::class);
+    $switches->flip('ai_copilot.enabled', false, $user->identifier());
+    $switches->flip('ai_chatbot.enabled', false, $user->identifier());
+    $once = false;
+    DB::connection()->beforeExecuting(static function (string $sql) use (&$once, $switches, $user): void {
+        if (! $once && str_contains($sql, 'pg_advisory_xact_lock')) {
+            $once = true; // the other person was first at the lock
+            $switches->flip('ai_chatbot.enabled', true, $user->identifier());
+        }
+    });
+    expect(static fn () => $switches->flip('kb.enabled', false, $user->identifier()))->toThrow(App\Domain\Modules\SwitchRefused::class);
+    $gate = app(ModuleGate::class);
+    expect([$once, $gate->on('kb.enabled'), $gate->on('ai_chatbot.enabled')])->toBe([true, true, true]);
+});

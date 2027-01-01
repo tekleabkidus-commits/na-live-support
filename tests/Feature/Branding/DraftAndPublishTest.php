@@ -43,7 +43,7 @@ it('has no way past a color nobody can read, not even for somebody who skips the
 
     foreach ([['override' => true], ['force' => 1], ['confirmed' => ['contrast']]] as $trick) {
         $draft = settingsApi($admin, 'POST', '/branding/draft/here')->json('desk');
-        settingsApi($admin, 'POST', '/branding/publish', ['revision' => $draft['revision'], 'typed' => app(ThemeStore::class)->draft()['product_name']] + $trick)
+        settingsApi($admin, 'POST', '/branding/publish', ['draft' => $draft['id'], 'revision' => $draft['revision'], 'typed' => app(ThemeStore::class)->draft()['product_name']] + $trick)
             ->assertStatus(422)->assertJsonPath('refusal_code', 'checks');
     }
     expect(app(ThemeStore::class)->live()['version'])->toBe(1);
@@ -72,7 +72,7 @@ it('asks for the name typed by hand and for the draft that was looked at', funct
     [, $admin] = brandScene();
     brandSave($admin, ['product_name' => 'Selam Support'])->assertOk();
     brandPublish($admin, 'Selam')->assertStatus(422)->assertJsonPath('refusal_code', 'typed');
-    settingsApi($admin, 'POST', '/branding/publish', ['revision' => 999, 'typed' => 'Selam Support'])->assertStatus(409)->assertJsonPath('refusal_code', 'draft_moved');
+    settingsApi($admin, 'POST', '/branding/publish', ['draft' => DB::table('theme_drafts')->value('id'), 'revision' => 999, 'typed' => 'Selam Support'])->assertStatus(409)->assertJsonPath('refusal_code', 'draft_moved');
     expect(DB::table('theme_versions')->count())->toBe(1);
     brandPublish($admin, '  selam support ')->assertOk();
 });
@@ -206,3 +206,32 @@ it('refuses what cannot be a value of a field, by the name of the field', functi
     ['font', 'Comic Sans', 'choice'], ['login.scrim', 95, 'choice'], ['login.scrim', '40', 'choice'], ['senders.auth.address', 'not an address', 'email'],
     ['logo_light', '0190a0a0-0000-7000-8000-000000000000', 'field'], ['no.such.field', 'x', 'field'], ['colors', ['primary' => '#000000'], 'field'], ['links', 'x', 'field'],
 ]);
+
+it('publishes the draft that was asked for, and nothing over a look that went live in between', function (): void {
+    brandScene();
+    $rights = ['settings.view', 'settings.edit', 'branding.edit', 'admin.roles.manage', 'admin.overrides.manage'];
+    [$first, $second] = [settingsPerson($rights, 'First Admin Role'), settingsPerson($rights, 'Second Admin Role')];
+    brandSave($first, ['product_name' => 'Version Two'])->assertOk();
+    brandPublish($first)->assertOk()->assertJsonPath('version', 2);
+    app(SettingsRepository::class)->set('rbac.four_eyes', true, actorId: $first->identifier());
+    $waiting = static fn (): string => (string) DB::table('pending_changes')->where('state', 'waiting')->orderByDesc('id')->value('id');
+    $agree = static fn (string $id) => settingsApi($second, 'POST', "/changes/{$id}", ['decision' => 'approved']);
+
+    // Another draft in the same state, with as many steps, is another draft.
+    brandSave($first, ['product_name' => 'Asked For'])->assertOk();
+    $asked = DB::table('theme_drafts')->first(['id', 'revision']);
+    brandPublish($first)->assertOk()->assertJsonPath('state', 'waiting');
+    settingsApi($first, 'DELETE', '/branding/draft')->assertOk();
+    brandSave($first, ['product_name' => 'Something Else'])->assertOk();
+    expect(DB::table('theme_drafts')->value('revision'))->toBe($asked->revision);
+    $agree($waiting())->assertStatus(409);
+    settingsApi($first, 'POST', '/branding/publish', ['draft' => $asked->id, 'revision' => $asked->revision, 'typed' => 'Something Else'])->assertStatus(409)->assertJsonPath('refusal_code', 'draft_moved');
+    expect(app(ThemeStore::class)->live()['payload']['product_name'])->toBe('Version Two');
+
+    // "Back to version 1" was asked for while version 2 was live. Version 3 is a newer decision.
+    settingsApi($first, 'POST', '/branding/versions/1/publish', ['typed' => 'Version Two'])->assertOk()->assertJsonPath('state', 'waiting');
+    $back = $waiting();
+    brandPublish($first)->assertOk();
+    $agree($waiting())->assertOk();
+    expect($agree($back)->assertStatus(409)->json('detail'))->toContain('3')->and(app(ThemeStore::class)->live()['payload']['product_name'])->toBe('Something Else');
+});

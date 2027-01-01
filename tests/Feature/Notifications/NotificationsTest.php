@@ -376,3 +376,23 @@ it('tells the admins once when a quota is used up, though the work that hit it w
     app()->call([$told->first(), 'handle']);
     expect(waitingEvents('tenant.quota_exceeded'))->toEqualCanonicalizing([['quota' => 'ai_tokens_per_day', 'tenant_id' => $tenant->identifier()]]);
 });
+
+it('texts a colleague about each thing that happened, also when two happen within ten minutes', function (): void {
+    [, $admin] = settingsScene();
+    Laravel\Pennant\Feature::activate('sms.enabled');
+    app(SettingsRepository::class)->set('sms.events.security_notification.enabled', true);
+    app(App\Domain\Sms\Templates\TemplateSeeder::class)->seed((string) Str::uuid7());
+    app(App\Domain\Sms\Gateways\FixtureGatewaySeeder::class)->seed((string) Str::uuid7());
+    settingsApi($admin, 'PUT', '/notifications/phone', ['phone' => '+251 911 234 567', 'consent' => true])->assertOk();
+    settingsApi($admin, 'PUT', '/notifications/mine', ['family' => 'escalation', 'channel' => 'sms', 'on' => true])->assertOk();
+    $gate = app(NotificationGate::class);
+    [$one, $two] = [(string) Str::uuid7(), (string) Str::uuid7()];
+    foreach ([$one, $two, $two] as $event) { // the second one is delivered twice
+        $gate->tell('notify.inbox.escalation', $admin->identifier(), $event);
+    }
+    foreach (DB::table('notification_deliveries')->where('channel', 'sms')->where('state', 'waiting')->orderBy('id')->pluck('id') as $id) {
+        app()->call([new SendNotice((string) $id), 'handle']);
+    }
+    expect(DB::table('sms_messages')->where('state', 'skipped')->count())->toBe(0)->and(DB::table('sms_messages')->count())->toBe(2)
+        ->and(DB::table('notification_deliveries')->where('channel', 'sms')->pluck('state')->all())->toBe(['sent', 'sent']);
+});

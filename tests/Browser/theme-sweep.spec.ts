@@ -55,7 +55,7 @@ async function api(page: Page, method: string, path: string, data?: unknown): Pr
 }
 interface Branding {
     live: { version: number };
-    draft: { theme: { product_name: string }; desk: { revision: number } };
+    draft: { theme: { product_name: string }; desk: { id: string; revision: number } };
 }
 async function branding(page: Page): Promise<Branding> {
     await page.goto('/admin/settings/branding');
@@ -101,8 +101,8 @@ test.beforeAll(async ({ browser }) => {
         return;
     }
     await api(page, 'PUT', '/draft', { changes: { product_name: NAME, 'colors.primary': COLOR } });
-    const { revision } = (await branding(page)).draft.desk;
-    await api(page, 'POST', '/publish', { revision, typed: NAME });
+    const { id, revision } = (await branding(page)).draft.desk;
+    await api(page, 'POST', '/publish', { draft: id, revision, typed: NAME });
     await page.close();
 });
 test.afterAll(async ({ browser }) => {

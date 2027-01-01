@@ -26,6 +26,9 @@ newer work queues up behind what still waits. A sweep each minute finds what a s
 
 ## Consequences
 
+- Handed out in order is not saved in order: a message takes a second job. What refers to a message that may still
+  be on its way, its deletion, is kept until the message is there (`early_message_deletions`).
+- The table forgets what was handed out 30 days ago. A rule of the database keeps what still waits.
 - The number on the card is a count of rows and is right.
 - SMS has its own answer and keeps it: a text that would have gone is written down as skipped (A-67).
 - A stop (AI, rules, sending) is no module: what waited behind it is let go by a person, now or never.

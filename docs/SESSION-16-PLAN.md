@@ -111,6 +111,26 @@ Tables, all with row protection and column grants: `pending_changes`, `tenant_fe
 - Budgets in `SettingsBudgetsTest` are asserted five times over in CI, whose machines are slower and shared;
   `PERF_BUDGETS_ENFORCE=1` asserts them as they are written.
 
+**From an independent check of the finished work**
+
+- A message takes two jobs to be saved and its deletion takes one, so the deletion can be first. It is written down
+  (`early_message_deletions`, numbers only) and made the moment the message is there. This also holds without a
+  switch, when both come close together.
+- The DNS of an own sender address needs a fourth record, made for the one company. SPF and DKIM are the same for
+  every company here, so they cannot say whose domain it is. A domain is verified for one company at a time.
+- A change that waits for a second person keeps what it was based on. If that moved, it is refused and the page says
+  what stands there now.
+- The pixels of a drawn logo are taken once, before the first publish, with an entry in the log.
+- The list of sign-in addresses needs the right to manage roles as well as the right to change settings.
+- Every write changes a mark beside the shared copy, for switches, texts, looks, languages and settings. A server
+  that read the table before the write cannot put its answer back after it.
+- While everything is held, the door for the chat by e-mail answers that e-mails cannot be sent now. E-mails to the
+  own team, like a new password, still go; the stop page says both.
+- Two notices to a colleague within ten minutes are two text messages. The rule against doubles is for customers.
+- What was handed out from behind a switch is removed after 30 days. What waits cannot be removed, by the database's
+  own rule.
+- In the dark website chat a company's color is the lighter shade that can be read there, as in the staff app.
+
 - The menu of the website chat had a "Privacy" button that only closed the menu. The company's own links stand
   there now; a company without a link has no row for it.
 
@@ -127,6 +147,7 @@ Tables, all with row protection and column grants: `pending_changes`, `tenant_fe
 | Reports module card              | `ModuleUsage` counts nothing for reports yet. Document 15 adds the number of saved reports there. The routes `reports.*` are switched by the module already.                    |
 | Scheduled reports                | Document 15 announces a finished report with its own event; `NotificationGate` delivers it. The family for it is the one line to add in `registries/notification-families.php`. |
 | Audit log page (document 17)     | The rows of an import result get their link when that page exists. An import and a published look link to their entries by the entry's id (`AuditLogger::last()`).              |
+| Erasing a customer (document 17) | `parked_module_work` holds a customer's words while a module is off, `notification_profiles` a colleague's phone number. Both belong into its list of places.                   |
 | Retention settings (document 17) | They are on the Files page and carry the note about legal hold. New keys of document 17 appear there without a change.                                                          |
 
 **Files that two branches changed** (tried on 1 January, 01:33 UTC). Git cannot join these by itself; in every one
@@ -148,7 +169,7 @@ Any order works; the later one takes main in and keeps both sides of the shared 
 ## 5. Open for the owner
 
 1. Font files for Latin letters, or the system fonts as they are.
-2. The mail service, and with it the three values a company adds to its DNS (`MAIL_SENDER_*`).
+2. The mail service, and with it the values a company adds to its DNS (`MAIL_SENDER_*`).
 3. One `CONFIG_FILE_KEY` for the test system and the live one, if files are to be carried between them.
 4. A native reader for the new Amharic texts.
 5. The step to the live system.

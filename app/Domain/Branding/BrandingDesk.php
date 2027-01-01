@@ -174,7 +174,7 @@ final class BrandingDesk
         $senders = [];
         foreach (ThemePayload::SENDERS as $purpose) {
             $state = $states[$domains[$purpose]] ?? null;
-            $missing = $state === null ? [] : array_keys(array_filter(['SPF' => ! $state['spf'], 'DKIM' => ! $state['dkim'], 'DMARC' => ! $state['dmarc']]));
+            $missing = $state === null ? [] : array_keys(array_filter([(string) __('branding.screen.senders.proof') => ! $state['owner'], 'SPF' => ! $state['spf'], 'DKIM' => ! $state['dkim'], 'DMARC' => ! $state['dmarc']]));
             $senders[$purpose] = ['state' => $state, 'missing' => implode(', ', $missing), 'records' => $state === null ? [] : $this->domains->wanted($state['domain'])];
         }
         $platform = config('mail.from');

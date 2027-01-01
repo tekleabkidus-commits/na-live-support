@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Widget;
 
 use App\Domain\Auth\Widget\WidgetVisitor;
 use App\Domain\Branding\Emails\Emails;
+use App\Domain\Modules\ModuleGate;
 use App\Domain\Translations\Languages;
 use App\Domain\Webchat\Transcript\VisitorTranscript;
 use App\Domain\Webchat\Visitor\VisitorConversation;
@@ -68,9 +69,13 @@ final class WidgetTranscriptController extends Controller
         ]);
     }
 
-    public function email(Request $request, Emails $emails, AuditLogger $audit): JsonResponse
+    public function email(Request $request, Emails $emails, AuditLogger $audit, ModuleGate $gate): JsonResponse
     {
         [$conversation, $visitor] = $this->own($request, 'email');
+        if ($gate->sendsHeld()) {
+            // B6-S16: nothing leaves. It is said and not kept for later: the chat goes on, and so does what belongs in the email.
+            return ProblemDetails::response(ErrorCode::MailUnavailable, 503, 'widget.transcript.held');
+        }
         $address = is_string($request->input('email')) ? trim($request->input('email')) : '';
         if (Validator::make(['email' => $address], ['email' => ['required', 'email:rfc', 'max:254']])->fails()) {
             return ProblemDetails::response(ErrorCode::ValidationFailed, 422, 'widget.transcript.address_wrong');

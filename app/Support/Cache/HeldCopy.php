@@ -16,7 +16,8 @@ use Throwable;
  *
  * Three places, asked in this order:
  *   1. this process, for at most two seconds, so a hot path costs an array lookup;
- *   2. Redis `t:{tenant}:held:{name}`, dropped by every write;
+ *   2. Redis `t:{tenant}:held:{name}`, dropped by every write, and never filled with an answer
+ *      that is older than the last write (ChangeMark);
  *   3. the source, which is always a table and is always the truth (C-07).
  *
  * FAIL-STATIC (Doc 16 FS-01, FS-03). When the source cannot be read, the last answer this
@@ -54,6 +55,7 @@ final class HeldCopy
             return $this->hold($key, $shared);
         }
 
+        $mark = $this->mark($key); // before the table is read
         try {
             $value = $source();
         } catch (Throwable $e) {
@@ -66,7 +68,7 @@ final class HeldCopy
         }
 
         unset(self::$awaySince[$key]);
-        $this->share($key, $value, $sharedSeconds);
+        $this->share($key, $value, $sharedSeconds, $mark);
 
         return $this->hold($key, $value);
     }
@@ -77,7 +79,7 @@ final class HeldCopy
         $key = $this->key($name);
         unset(self::$here[$key]);
         try {
-            Redis::connection('volatile')->del($key);
+            ChangeMark::change(Redis::connection('volatile'), $key);
         } catch (Throwable $e) {
             Log::warning('a held copy could not be dropped, it ends by itself', ['name' => $name, 'exception' => $e::class]);
         }
@@ -120,14 +122,25 @@ final class HeldCopy
         return is_array($decoded) ? $decoded : null;
     }
 
-    /** @param array<array-key, mixed> $value */
-    private function share(string $key, array $value, int $seconds): void
+    /** @return string|null null: Redis does not answer, so nothing is kept there either */
+    private function mark(string $key): ?string
     {
         try {
+            return ChangeMark::now(Redis::connection('volatile'), $key);
+        } catch (Throwable) {
+            return null;
+        }
+    }
+
+    /** @param array<array-key, mixed> $value */
+    private function share(string $key, array $value, int $seconds, ?string $mark): void
+    {
+        if ($mark === null) {
+            return;
+        }
+        try {
             $json = json_encode($value, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
-            $redis = Redis::connection('volatile');
-            $redis->setex($key, $seconds, $json);
-            $redis->setex($key.':last', self::LAST_SECONDS, $json);
+            ChangeMark::keep(Redis::connection('volatile'), $key, $mark, $json, [$key => $seconds, $key.':last' => self::LAST_SECONDS]);
         } catch (Throwable) {
             // The table answered; a copy that cannot be kept costs time, not truth.
         }

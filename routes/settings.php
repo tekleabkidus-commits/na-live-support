@@ -63,7 +63,7 @@ Route::middleware([
             ->middleware('audit:branding.published')->name('branding.rollback');
         Route::post('preview', [BrandingController::class, 'preview'])->name('branding.preview');
         Route::post('pictures/{kind}', [BrandPartsController::class, 'upload'])->middleware('audit:branding.asset_uploaded')->name('branding.upload');
-        Route::post('pictures/{id}/pixels', [BrandPartsController::class, 'pixels'])->whereUuid('id')->name('branding.pixels');
+        Route::post('pictures/{id}/pixels', [BrandPartsController::class, 'pixels'])->whereUuid('id')->middleware('audit:branding.asset_uploaded')->name('branding.pixels');
         Route::post('emails/{template}/test', [BrandPartsController::class, 'test'])->name('branding.email.test');
         Route::post('emails/{template}/hold', [BrandPartsController::class, 'hold'])->middleware('audit:branding.email_template_pinned')->name('branding.email.hold');
         Route::delete('emails/{template}/hold', [BrandPartsController::class, 'release'])->middleware('audit:branding.email_template_released')->name('branding.email.release');
@@ -113,7 +113,8 @@ Route::middleware([
     Route::delete('values/{key}', [SettingsController::class, 'reset'])->where('key', '[a-z0-9_.-]+')
         ->middleware(['permission:settings.edit', 'audit:tenant.setting_changed'])->name('reset');
     Route::put('roles/{id}/places', [SettingsController::class, 'places'])->whereUuid('id')
-        ->middleware(['permission:settings.edit', 'audit:rbac.role.updated'])->name('places');
+        // The list belongs to the role, so it needs the right to manage roles as well (Doc 03 SEC-02).
+        ->middleware(['permission:settings.edit', 'permission:admin.roles.manage', 'audit:rbac.role.updated'])->name('places');
     Route::post('changes/{id}', [SettingsController::class, 'decide'])->whereUuid('id')
         ->middleware(['permission:settings.view', 'audit:change.decided'])->name('decide');
     Route::get('branding/{tab}', [BrandingController::class, 'page'])->middleware('permission:settings.view')->name('branding.tab');

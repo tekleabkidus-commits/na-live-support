@@ -318,7 +318,7 @@ it('takes a look with its pictures into another workspace', function (): void {
     $asset = app(App\Domain\Branding\Assets\BrandAssets::class)->take('logo_light', Illuminate\Http\UploadedFile::fake()->createWithContent('logo.svg', '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 40"><rect width="120" height="40" fill="#0a7a5a"/></svg>'), $admin->identifier());
     $desk = app(App\Domain\Branding\DraftDesk::class);
     $revision = $desk->save(['logo_light' => $asset['id'], 'product_name' => 'Selam Help'], $admin)['revision'];
-    app(App\Domain\Branding\ThemePublisher::class)->publish($revision, $admin);
+    app(App\Domain\Branding\ThemePublisher::class)->publish((string) DB::table('theme_drafts')->value('id'), $revision, $admin);
     $file = transferFile();
 
     [$other, $there] = settingsScene(TRANSFER_RIGHTS);
@@ -332,7 +332,7 @@ it('takes a look with its pictures into another workspace', function (): void {
     expect($draft['product_name'])->toBe('Selam Help')->and($draft['logo_light'])->not->toBe($asset['id'])
         ->and(DB::table('brand_assets')->where('id', $draft['logo_light'])->value('tenant_id'))->toBe($other->identifier());
     // The same file once more: the picture is the same picture.
-    app(App\Domain\Branding\ThemePublisher::class)->publish((int) DB::table('theme_drafts')->value('revision'), $there);
+    app(App\Domain\Branding\ThemePublisher::class)->publish((string) DB::table('theme_drafts')->value('id'), (int) DB::table('theme_drafts')->value('revision'), $there);
     expect(transferRows(transferOpen($there, $file)))->not->toHaveKey('logo_light');
 });
 

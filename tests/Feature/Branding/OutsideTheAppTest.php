@@ -156,3 +156,17 @@ it('still has an error page when nothing can be read', function (int $status): v
     $away = false;
     expect($answer->getContent())->toContain('data-code="'.$status.'"')->not->toContain('secret detail')->not->toContain('errors.'.$status);
 })->with([403, 419, 429, 500, 503]);
+
+it('sends no chat by email while everything we send is held, and says so', function (): void {
+    Mail::fake();
+    [$tenant, $visitor] = brandVisitor();
+    bindTenant($tenant);
+    app(SettingsRepository::class)->set('widget.transcript.mode', 'email', AuditActor::PlatformAdmin, tenantSurface: false);
+    app(SettingsRepository::class)->set('messaging.hold_all_sends', true);
+    $visitor()->postJson('/api/widget/v1/transcript', ['email' => 'visitor@example.com'])->assertStatus(503)->assertJsonPath('code', 'mail_unavailable');
+    Mail::assertNothingQueued();
+    bindTenant($tenant);
+    app(SettingsRepository::class)->set('messaging.hold_all_sends', false);
+    $visitor()->postJson('/api/widget/v1/transcript', ['email' => 'visitor@example.com'])->assertOk();
+    Mail::assertQueuedCount(1);
+});

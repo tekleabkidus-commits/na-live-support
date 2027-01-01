@@ -5,12 +5,14 @@ declare(strict_types=1);
 namespace App\Jobs\Conversations;
 
 use App\Domain\Conversations\Adapters\AdapterRegistry;
+use App\Domain\Conversations\Adapters\RemembersDeletions;
 use App\Domain\Conversations\Identity\CustomerResolver;
 use App\Domain\Conversations\Inbound\BatchTailHint;
 use App\Domain\Conversations\Inbound\DeadLetters;
 use App\Domain\Conversations\Inbound\InboundAuthorResolvers;
 use App\Domain\Conversations\Inbound\InboundDedupeStore;
 use App\Domain\Conversations\Inbound\InboundPersister;
+use App\Domain\Conversations\Revisions\MessageEditing;
 use App\Domain\Foundation\Retention\ColdSummaryStore;
 use App\Domain\Foundation\Retention\InboundAccrual;
 use App\Domain\Foundation\Retention\InboundAccrualPolicy;
@@ -138,9 +140,15 @@ final class NormalizeInbound implements ShouldQueue
             $message = $persister->persist($this->channel, $this->channelRefId, $inbound, $customerId, $author, once: true);
         }
 
+        // The customer may have deleted it before it was here. Then nobody is called to it: no answer, no download.
+        if ($adapter instanceof RemembersDeletions && $message->getAttribute('deleted_at') === null
+            && $adapter->applyEarlyDeletion($this->channelRefId, $inbound->externalChatId, $message, static fn (): Message => app(MessageEditing::class)->customerDeleted($message))) {
+            return;
+        }
+
         // A message and its edit can come at the same moment: the later one gets the row of the first.
         if (! $message->wasRecentlyCreated) {
-            app(\App\Domain\Conversations\Revisions\MessageEditing::class)
+            app(MessageEditing::class)
                 ->customerEdited($message, $inbound->body, array_key_exists('edit_date', $inbound->channelMeta)
                     ? (is_int($inbound->channelMeta['edit_date']) ? $inbound->channelMeta['edit_date'] : 0)
                     : null);

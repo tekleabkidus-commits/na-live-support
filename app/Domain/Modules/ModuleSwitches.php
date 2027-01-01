@@ -112,6 +112,50 @@ final class ModuleSwitches
         }
 
         $tenantId = $this->context->tenantId();
+        $plan = $this->agreed($key, $on, $confirmed, $typed, $alone);
+
+        try {
+            $plan = DB::transaction(function () use ($key, $on, $actorId, $reason, $confirmed, $typed, $alone, $tenantId): SwitchPlan {
+                // One company's flips run one after another. Whoever waited here looks again, at the
+                // table and not at a copy: the other person may have moved what this plan rests on.
+                DB::select('SELECT pg_advisory_xact_lock(hashtextextended(?, 16))', ['flags:'.$tenantId]);
+                $this->forgetCopies();
+                $plan = $this->agreed($key, $on, $confirmed, $typed, $alone);
+                foreach ($plan->needs as $module) {
+                    $this->move($tenantId, $module, true, $actorId, $reason, null);
+                }
+                $this->move($tenantId, $key, $on, $actorId, $reason, null);
+                foreach ($plan->also as $module) {
+                    $this->move($tenantId, $module, $on, $actorId, $reason, $on ? null : $key);
+                }
+
+                return $plan;
+            });
+        } catch (FlagStoreUnavailable|SwitchRefused $e) {
+            throw $e;
+        } catch (Throwable $e) {
+            throw new FlagStoreUnavailable('the flip was not carried out', previous: $e);
+        }
+
+        $this->forgetCopies();
+        foreach ([$key, ...$plan->also, ...$plan->needs] as $moved) {
+            if ($this->letsThrough($moved) && ($runWaiting || ($this->catalog->entry($moved)['kind'] ?? null) !== 'stop')) {
+                ReleaseParkedWork::dispatch($moved);
+            }
+        }
+
+        return $plan;
+    }
+
+    /**
+     * The plan, if it is the one the person agreed to.
+     *
+     * @param  list<string>  $confirmed
+     *
+     * @throws SwitchRefused
+     */
+    private function agreed(string $key, bool $on, array $confirmed, ?string $typed, bool $alone): SwitchPlan
+    {
         $plan = $this->plan($key, $on);
         if ($alone && $on) {
             $plan = new SwitchPlan($key, true, [], $plan->needs, false);
@@ -124,34 +168,13 @@ final class ModuleSwitches
             throw new SwitchRefused('confirm_last_channel');
         }
 
-        try {
-            DB::transaction(function () use ($key, $on, $actorId, $reason, $plan, $tenantId): void {
-                // One company's flips run one after another, so two people cannot leave a module
-                // on without the one it needs.
-                DB::select('SELECT pg_advisory_xact_lock(hashtextextended(?, 16))', ['flags:'.$tenantId]);
-                foreach ($plan->needs as $module) {
-                    $this->move($tenantId, $module, true, $actorId, $reason, null);
-                }
-                $this->move($tenantId, $key, $on, $actorId, $reason, null);
-                foreach ($plan->also as $module) {
-                    $this->move($tenantId, $module, $on, $actorId, $reason, $on ? null : $key);
-                }
-            });
-        } catch (FlagStoreUnavailable $e) {
-            throw $e;
-        } catch (Throwable $e) {
-            throw new FlagStoreUnavailable('the flip was not carried out', previous: $e);
-        }
+        return $plan;
+    }
 
+    private function forgetCopies(): void
+    {
         $this->store->forget();
         Feature::flushCache();
-        foreach ([$key, ...$plan->also, ...$plan->needs] as $moved) {
-            if ($this->letsThrough($moved) && ($runWaiting || ($this->catalog->entry($moved)['kind'] ?? null) !== 'stop')) {
-                ReleaseParkedWork::dispatch($moved);
-            }
-        }
-
-        return $plan;
     }
 
     private function move(string $tenantId, string $key, bool $on, string $actorId, ?string $reason, ?string $cascadeFrom): void

@@ -218,6 +218,7 @@ return [
         'attachment' => '{1} [:count attachment]|[2,*] [:count attachments]',
         'rate_limited' => 'You have asked for this chat a few times already. Please try again in a little while.',
         'address_wrong' => 'This is not an email address. Please check it.',
+        'held' => 'We cannot send emails right now. Please try again later.',
         'email_label' => 'Send this chat to',
         'email_send' => 'Send',
         'email_cancel' => 'Close',

@@ -19,12 +19,12 @@ require_once __DIR__.'/BrandingSupport.php';
 
 it('uses an address of the company only while its DNS says so, and goes back to it by itself', function (): void {
     [, $admin] = brandScene();
-    brandDns(['mail.selam.example' => ['v=spf1 include:mail.platform.example ~all'], '_dmarc.mail.selam.example' => ['v=DMARC1; p=none']]);
+    brandDns(['na1._domainkey.mail.selam.example' => ['v=DKIM1; k=rsa; p='], '_dmarc.mail.selam.example' => ['v=DMARC1; p=none']] + brandRecords('mail.selam.example')); // a key that was taken back is no key
     config(['mail.from.address' => 'no-reply@platform.example', 'mail.from.name' => 'The Platform']);
     brandSave($admin, ['senders.auth.address' => 'no-reply@mail.selam.example', 'senders.auth.name' => 'Selam'])->assertOk();
 
     $seen = settingsApi($admin, 'POST', '/branding/senders/check')->assertOk()->json('senders.auth');
-    expect($seen['state']['state'])->toBe('waiting')->and($seen['missing'])->toBe('DKIM')->and($seen['records'][1]['name'])->toBe('na1._domainkey.mail.selam.example');
+    expect($seen['state']['state'])->toBe('waiting')->and($seen['missing'])->toBe('DKIM')->and($seen['records'][2]['name'])->toBe('na1._domainkey.mail.selam.example');
     $emails = app(Emails::class);
     $draft = app(ThemeStore::class)->draft();
     expect($emails->sender($draft, 'auth'))->toBe(['no-reply@platform.example', 'The Platform']);
@@ -166,4 +166,34 @@ it('FR-04: shows every email as it will go out, with the draft, the live look or
         ->and($look('?language=en&version=1')->assertOk()->json('html'))->not->toContain('Selam Support');
     $look('?language=en&version=99')->assertNotFound();
     settingsApi($admin, 'GET', '/branding/emails/invented?language=en')->assertNotFound();
+});
+
+it('asks whose domain it is, and lets one company have it', function (): void {
+    [, $first] = brandScene();
+    $records = brandRecords('selam.example');
+    brandDns(['_support-verify.selam.example' => []] + $records);
+    brandSave($first, ['senders.auth.address' => 'help@selam.example'])->assertOk();
+    // Everything that is the same for every company is there. That is not enough.
+    settingsApi($first, 'POST', '/branding/senders/check')->assertOk()->assertJsonPath('senders.auth.state.state', 'waiting')->assertJsonPath('senders.auth.missing', __('branding.screen.senders.proof'));
+    brandDns($records);
+    settingsApi($first, 'POST', '/branding/senders/check')->assertOk()->assertJsonPath('senders.auth.state.state', 'verified');
+    $tenant = $GLOBALS['__settings_tenant'];
+
+    [, $other] = settingsScene(['settings.view', 'settings.edit', 'branding.edit']);
+    brandSave($other, ['senders.auth.address' => 'help@selam.example'])->assertOk();
+    settingsApi($other, 'POST', '/branding/senders/check')->assertOk()->assertJsonPath('senders.auth.state.state', 'waiting')->assertJsonPath('senders.auth.state.owner', false);
+    expect(app(SenderDomains::class)->mayBeUsed('help@selam.example'))->toBeFalse();
+
+    // Also with its own record there: the domain is with the first company as long as that one has it.
+    $theirs = brandRecords('selam.example');
+    expect($theirs['_support-verify.selam.example'])->not->toBe($records['_support-verify.selam.example']);
+    brandDns($theirs);
+    settingsApi($other, 'POST', '/branding/senders/check')->assertOk()->assertJsonPath('senders.auth.state.state', 'waiting')->assertJsonPath('senders.auth.state.elsewhere', true);
+
+    // The first company loses it the next time anybody looks, and then the second one has it.
+    $there = $GLOBALS['__settings_tenant'];
+    bindTenant($tenant);
+    expect(app(SenderDomains::class)->observe())->toBe(1)->and(app(SenderDomains::class)->mayBeUsed('help@selam.example'))->toBeFalse();
+    bindTenant($there);
+    expect(app(SenderDomains::class)->observe())->toBe(1)->and(app(SenderDomains::class)->mayBeUsed('help@selam.example'))->toBeTrue();
 });

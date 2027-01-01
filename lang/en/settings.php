@@ -305,6 +305,7 @@ return [
         'place_many' => 'At most :reason addresses for a role.',
         'place_own' => 'This is your own role, and :reason, where you are now, is not in the list. You would shut yourself out.',
         'place_changed' => 'Somebody changed this role in the meantime. Look at it again.',
+        'moved' => 'It was changed in the meantime and is now: :reason. Ask again if it is still wanted.',
         'list_criteria' => 'Write 1 to 12 points. Each needs a text of at most 160 characters and a weight from 1 to 10.',
         'list_lines' => 'Write at most 12 lines in each language, each of at most 160 characters.',
         'list_words' => 'Write at most 20 words in each language, each of at most 40 characters.',

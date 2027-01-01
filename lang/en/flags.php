@@ -239,11 +239,11 @@ return [
         'sends' => [
             'name' => 'Outgoing messages',
             'title' => 'Hold everything we send',
-            'body' => 'Every outgoing message waits. Customers can still write to you, and agents can still work.',
+            'body' => 'Every message to a customer waits. Customers can still write to you, and agents can still work. Emails to your own team, like a new password, still go.',
             'figure' => 'everything the platform sends',
             'stop' => 'Hold all sends',
             'resume' => 'Release the messages',
-            'confirm' => 'Everything the platform would send stops leaving. Customers can still write to you, and agents can still work.',
+            'confirm' => 'Everything the platform would send to customers stops leaving. Customers can still write to you, and agents can still work. Nobody can get their chat by email until you release.',
             'cost' => '{0} No conversation is waiting on a reply right now.|{1} :count conversation is waiting on a reply right now. That person will hear nothing until you release.|[2,*] :count conversations are waiting on a reply right now. Those people will hear nothing until you release.',
             'cost_window' => 'Reply windows keep closing while sends are held.',
             'cost_window_count' => '{1} Reply windows keep closing while sends are held. :count of those conversations closes within the hour.|[2,*] Reply windows keep closing while sends are held. :count of those conversations close within the hour.',

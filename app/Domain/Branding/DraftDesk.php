@@ -22,7 +22,7 @@ use InvalidArgumentException;
  *
  * @phpstan-import-type Payload from ThemePayload
  *
- * @phpstan-type Desk array{exists: bool, revision: int, base: int, changes: list<string>, saved: ?string, saved_by: ?string, holder: ?string, since: ?string, mine: bool, held: bool}
+ * @phpstan-type Desk array{exists: bool, id: string, revision: int, base: int, changes: list<string>, saved: ?string, saved_by: ?string, holder: ?string, since: ?string, mine: bool, held: bool}
  */
 final class DraftDesk
 {
@@ -38,19 +38,19 @@ final class DraftDesk
     /** @return Desk */
     public function state(User $viewer): array
     {
-        /** @var object{payload: string, base_version: int, revision: int, holder_id: ?string, there: ?bool, saved: string, since: ?string, holder: ?string, saver: ?string}|null $row */
+        /** @var object{id: string, payload: string, base_version: int, revision: int, holder_id: ?string, there: ?bool, saved: string, since: ?string, holder: ?string, saver: ?string}|null $row */
         $row = DB::table('theme_drafts as d')->leftJoin('users as h', 'h.id', '=', 'd.holder_id')->leftJoin('users as s', 's.id', '=', 'd.saved_by')
-            ->first(['d.payload', 'd.base_version', 'd.revision', 'd.holder_id', DB::raw('d.holder_seen_at > clock_timestamp() - '.self::GONE_AFTER.' AS there'),
+            ->first(['d.id', 'd.payload', 'd.base_version', 'd.revision', 'd.holder_id', DB::raw('d.holder_seen_at > clock_timestamp() - '.self::GONE_AFTER.' AS there'),
                 DB::raw('d.saved_at::text AS saved'), DB::raw('d.holder_since::text AS since'), 'h.name as holder', 's.name as saver']);
         if ($row === null) {
-            return ['exists' => false, 'revision' => 0, 'base' => $this->themes->live()['version'], 'changes' => [], 'saved' => null, 'saved_by' => null, 'holder' => null, 'since' => null, 'mine' => false, 'held' => false];
+            return ['exists' => false, 'id' => '', 'revision' => 0, 'base' => $this->themes->live()['version'], 'changes' => [], 'saved' => null, 'saved_by' => null, 'holder' => null, 'since' => null, 'mine' => false, 'held' => false];
         }
         $mine = $row->holder_id === $viewer->identifier();
         $held = $row->holder_id !== null && ! $mine && $row->there === true;
         $draft = ThemePayload::whole((array) json_decode($row->payload, true, 32, JSON_THROW_ON_ERROR));
 
         return [
-            'exists' => true, 'revision' => $row->revision, 'base' => $row->base_version,
+            'exists' => true, 'id' => $row->id, 'revision' => $row->revision, 'base' => $row->base_version,
             'changes' => ThemePayload::differences($draft, $this->themes->live()['payload']),
             'saved' => $this->time->stamp($row->saved), 'saved_by' => $row->saver,
             'holder' => $held ? $row->holder : null, 'since' => $held && $row->since !== null ? $this->time->clock($row->since) : null,

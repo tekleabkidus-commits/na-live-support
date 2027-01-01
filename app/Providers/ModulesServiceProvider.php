@@ -75,13 +75,13 @@ final class ModulesServiceProvider extends ServiceProvider
         });
         PendingChanges::applyWith('notification.mandate', static function (array $payload, User $by): array {
             $text = static fn (string $key): string => Scalar::text($payload[$key] ?? '');
-            app(RoleDefaults::class)->mandate($text('role'), $text('family'), $text('channel'), ($payload['mandated'] ?? false) === true, $text('reason'), $by);
+            app(RoleDefaults::class)->mandate($text('role'), $text('family'), $text('channel'), ($payload['mandated'] ?? false) === true, $text('reason'), $by, ($payload['was'] ?? false) === true);
 
             return [];
         });
         PendingChanges::applyWith('role.places', static function (array $payload, User $by): array {
             $places = array_values(array_filter((array) ($payload['places'] ?? []), is_string(...)));
-            app(SignInPlaces::class)->put(Scalar::text($payload['role'] ?? ''), $places, $by);
+            app(SignInPlaces::class)->put(Scalar::text($payload['role'] ?? ''), $places, $by, was: array_values(array_filter((array) ($payload['was'] ?? []), is_string(...))));
 
             return [];
         });

@@ -118,3 +118,74 @@ it('L07: with voice off only a message with a voice waits; every other message g
     RouteTelegramUpdate::dispatchSync($bot, ['update_id' => 92, 'message' => ['message_id' => 1, 'date' => time(), 'chat' => ['id' => 5, 'type' => 'private'], 'from' => ['id' => 5, 'is_bot' => false, 'first_name' => 'Abebe'], 'voice' => ['file_id' => 'x', 'file_unique_id' => 'y', 'duration' => 3]]]);
     expect(app(ParkedWork::class)->counts())->toBe(['voice.enabled' => 1]);
 });
+
+/** The queue `telegram-in` as it is: first in, first out, and what a job sends goes to its end. */
+function parkedQueue(TelegramBot $bot): void
+{
+    for ($round = 0; $round < 5; $round++) {
+        $jobs = [...Queue::pushed(RouteTelegramUpdate::class), ...Queue::pushed(App\Jobs\Conversations\NormalizeInbound::class)];
+        Queue::fake();
+        foreach ($jobs as $job) {
+            bindTenant(App\Models\Tenant::query()->findOrFail($bot->getAttribute('tenant_id')));
+            app()->call([$job, 'handle']);
+        }
+    }
+    bindTenant(App\Models\Tenant::query()->findOrFail($bot->getAttribute('tenant_id')));
+}
+
+it('EC-06: a message and its deletion meet, whichever of the two is here first', function (?string $off, array $content): void {
+    [, $user] = settingsScene();
+    $bot = TelegramBot::query()->create(['telegram_bot_id' => 8144038606, 'username' => 'fixture_order_bot', 'display_name' => 'Fixture Bot', 'mode' => 'hybrid', 'status' => 'active']);
+    foreach (['conn-1' => 700, 'conn-2' => 701] as $connection => $account) {
+        DB::table('telegram_business_connections')->insert(['id' => (string) Str::uuid7(), 'tenant_id' => $bot->tenant_id, 'bot_id' => $bot->id, 'connection_id' => $connection, 'account_user_id' => $account, 'account_name' => 'Fixture Support', 'user_chat_id' => $account, 'state' => 'active', 'can_reply' => true]);
+    }
+    $chat = ['id' => 900, 'type' => 'private', 'first_name' => 'Hanna'];
+    $message = static fn (int $update, int $id, string $connection): array => ['update_id' => $update, 'business_message' => ['message_id' => $id, 'business_connection_id' => $connection, 'date' => time(), 'from' => ['id' => 900, 'is_bot' => false, 'first_name' => 'Hanna'], 'chat' => $chat] + $content];
+    Queue::fake();
+    if ($off !== null) {
+        app(ModuleSwitches::class)->flip($off, false, $user->identifier());
+    }
+    RouteTelegramUpdate::dispatch($bot->id, $message(1, 11, 'conn-1'));
+    RouteTelegramUpdate::dispatch($bot->id, $message(2, 11, 'conn-2')); // the same number on another account is another message
+    RouteTelegramUpdate::dispatch($bot->id, ['update_id' => 3, 'deleted_business_messages' => ['business_connection_id' => 'conn-1', 'chat' => $chat, 'message_ids' => [11]]]);
+    parkedQueue($bot);
+    if ($off !== null) {
+        expect(App\Models\Message::query()->count())->toBe(0);
+        app(ModuleSwitches::class)->flip($off, true, $user->identifier());
+        app()->call([new ReleaseParkedWork($off), 'handle']);
+        parkedQueue($bot);
+    }
+    $deleted = App\Models\Message::query()->get()->mapWithKeys(static fn (App\Models\Message $m): array => [$m->channel_meta['connection_id'] => $m->getAttribute('deleted_at') !== null])->all();
+    expect($deleted)->toEqualCanonicalizing(['conn-1' => true, 'conn-2' => false])->and($deleted['conn-1'])->toBeTrue()
+        ->and(DB::table('message_revisions')->where('revision_kind', 'delete')->count())->toBe(1)
+        ->and(DB::table('early_message_deletions')->count())->toBe(0);
+})->with([
+    'close together, everything on' => [null, ['text' => 'my PIN is 4711']],
+    'Telegram was off' => ['telegram.enabled', ['text' => 'my PIN is 4711']],
+    'only voice messages were off' => ['voice.enabled', ['voice' => ['file_id' => 'x', 'file_unique_id' => 'y', 'duration' => 3, 'mime_type' => 'audio/ogg']]],
+]);
+
+it('L07: a changed caption of a voice message waits behind it', function (): void {
+    [, $user] = settingsScene();
+    $bot = parkedBot();
+    app(ModuleSwitches::class)->flip('voice.enabled', false, $user->identifier());
+    RouteTelegramUpdate::dispatchSync($bot, ['update_id' => 95, 'edited_message' => ['message_id' => 1, 'date' => time(), 'edit_date' => time(), 'caption' => 'new', 'chat' => ['id' => 5, 'type' => 'private'], 'from' => ['id' => 5, 'is_bot' => false, 'first_name' => 'Abebe'], 'voice' => ['file_id' => 'x', 'file_unique_id' => 'y', 'duration' => 3]]]);
+    expect(app(ParkedWork::class)->counts())->toBe(['voice.enabled' => 1]);
+});
+
+it('asks its question from an index, removes what was handed out long ago, and cannot remove what waits', function (): void {
+    settingsScene();
+    $parked = app(ParkedWork::class);
+    foreach (['a', 'b', 'c'] as $which) {
+        $parked->park('sla.enabled', KbSearchIndexer::class, (string) Str::uuid7(), ['which' => $which]);
+    }
+    DB::statement('SET LOCAL enable_seqscan = off');
+    $plan = implode("\n", array_column(array_map(static fn (object $r): array => (array) $r, DB::select("EXPLAIN SELECT 1 FROM parked_module_work WHERE feature_key = 'sla.enabled' AND released_at IS NULL LIMIT 1")), 'QUERY PLAN'));
+    expect($plan)->toContain('parked_module_work_unreleased');
+
+    [$old, $fresh] = DB::table('parked_module_work')->orderBy('id')->limit(2)->pluck('id')->all();
+    DB::table('parked_module_work')->whereIn('id', [$old, $fresh])->update(['released_at' => DB::raw('clock_timestamp()'), 'handed_out_at' => DB::raw('clock_timestamp()')]);
+    DB::table('parked_module_work')->where('id', $old)->update(['handed_out_at' => DB::raw("clock_timestamp() - interval '31 days'")]);
+    expect($parked->forgetHandedOut())->toBe(1)->and(DB::table('parked_module_work')->delete())->toBe(1, 'the one that was handed out today')
+        ->and($parked->counts())->toBe(['sla.enabled' => 1], 'no code and no mistake removes what waits');
+});

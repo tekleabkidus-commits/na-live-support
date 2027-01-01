@@ -18,6 +18,7 @@ use App\Domain\Telegram\Connections\ConnectionLifecycle;
 use App\Domain\Telegram\Direct\CallbackNonce;
 use App\Domain\Telegram\Direct\DeepLinkResolver;
 use App\Domain\Telegram\Inbound\ContentLine;
+use App\Domain\Telegram\Inbound\EarlyDeletions;
 use App\Domain\Telegram\Inbound\WhileSwitchedOff;
 use App\Jobs\Conversations\NormalizeInbound;
 use App\Models\Message;
@@ -286,25 +287,36 @@ final class RouteTelegramUpdate implements ShouldQueue
     {
         $ids = is_array($payload['message_ids'] ?? null) ? $payload['message_ids'] : [];
         $chatId = is_array($payload['chat'] ?? null) ? ($payload['chat']['id'] ?? null) : null;
-        $conversation = is_scalar($chatId) ? $conversations->find('telegram', $this->botId, (string) $chatId) : null;
-        if ($conversation === null) {
-            return; // Telegram numbers messages per chat: without the chat the number means nothing
-        }
         $connectionId = $payload['business_connection_id'] ?? null;
-        $lines = is_string($connectionId) ? app(AccountLines::class)->idsOf($this->botId, $connectionId) : [];
+        if (! is_scalar($chatId) || ! is_string($connectionId)) {
+            return; // Telegram numbers messages per chat and account: without them the number means nothing
+        }
+        $lines = app(AccountLines::class)->idsOf($this->botId, $connectionId);
+        $early = app(EarlyDeletions::class);
+        $find = function (string $externalId) use ($conversations, $chatId, $lines): ?Message {
+            $conversation = $conversations->find('telegram', $this->botId, (string) $chatId);
+
+            return $conversation === null ? null : Message::query()
+                ->where('conversation_id', $conversation->identifier())
+                ->where('external_message_id', $externalId)
+                ->where('direction', 'in')
+                ->whereIn(DB::raw("channel_meta->>'connection_id'"), $lines)
+                ->first();
+        };
 
         foreach ($ids as $externalId) {
             if (! is_scalar($externalId)) {
                 continue;
             }
-            $message = Message::query()
-                ->where('conversation_id', $conversation->identifier())
-                ->where('external_message_id', (string) $externalId)
-                ->where('direction', 'in')
-                ->whereIn(DB::raw("channel_meta->>'connection_id'"), $lines)
-                ->first();
-
-            if ($message !== null && $message->getAttribute('deleted_at') === null) {
+            $message = $find((string) $externalId);
+            if ($message === null) {
+                // It may still be on its way here: noted first, then looked for once more (Doc 16 EC-06).
+                $early->note($this->botId, (string) $chatId, (string) $externalId, $connectionId);
+                $message = $find((string) $externalId);
+                if ($message !== null) {
+                    $early->apply($this->botId, (string) $chatId, (string) $externalId, $connectionId, static fn (): Message => $editing->customerDeleted($message));
+                }
+            } elseif ($message->getAttribute('deleted_at') === null) {
                 $editing->customerDeleted($message); // FR-12: the existing door
             }
         }

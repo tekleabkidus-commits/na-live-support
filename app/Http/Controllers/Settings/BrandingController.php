@@ -83,7 +83,7 @@ final class BrandingController extends SettingsScreens
     /** SEC-01, BR-02: the name typed by hand, and every check once more inside the act. */
     public function publish(Request $request, ThemeStore $themes): JsonResponse
     {
-        $input = $this->read($request, ['revision' => ['required', 'integer'], 'typed' => ['required', 'string', 'max:200']]);
+        $input = $this->read($request, ['draft' => ['required', 'uuid'], 'revision' => ['required', 'integer'], 'typed' => ['required', 'string', 'max:200']]);
         if ($input instanceof JsonResponse) {
             return $input;
         }
@@ -91,7 +91,7 @@ final class BrandingController extends SettingsScreens
         return $this->attempt(function () use ($request, $input, $themes): JsonResponse {
             $this->mustBeTyped($input['typed'], ($themes->draft() ?? $themes->live()['payload'])['product_name']);
 
-            return $this->done($request, $this->publisher->publish(is_numeric($input['revision']) ? (int) $input['revision'] : 0, $this->person($request)));
+            return $this->done($request, $this->publisher->publish((string) self::text($input['draft']), is_numeric($input['revision']) ? (int) $input['revision'] : 0, $this->person($request)));
         });
     }
 

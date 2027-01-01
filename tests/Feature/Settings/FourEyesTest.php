@@ -69,3 +69,28 @@ it('C-10: another company\'s waiting change does not exist here', function (): v
     [, $stranger] = settingsScene(['settings.view', 'settings.edit']);
     settingsApi($stranger, 'POST', "/changes/{$id}", ['decision' => 'approved'])->assertStatus(409)->assertJson(['refusal_code' => 'gone']);
 });
+
+it('makes no change that is no longer the one that was asked for', function (): void {
+    [$first, $second] = fourEyesScene();
+    [$old, $new] = [askForHistory($first, 8), askForHistory($first, 12)]; // both were asked for while it was 5
+    settingsApi($second, 'POST', "/changes/{$new}", ['decision' => 'approved'])->assertOk();
+    expect(settingsApi($second, 'POST', "/changes/{$old}", ['decision' => 'approved'])->assertStatus(409)->json('detail'))->toContain('12')
+        ->and(app(SettingsRepository::class)->get('auth.password.history'))->toBe(12)
+        ->and(DB::table('pending_changes')->where('state', 'waiting')->count())->toBe(0);
+});
+
+it('does the same for a notice that nobody can mute', function (): void {
+    [$first, $second] = fourEyesScene();
+    $cell = ['family' => 'escalation', 'channel' => 'email'];
+    $ask = static function (bool $on) use ($first, $cell): string {
+        settingsApi($first, 'POST', "/notifications/roles/{$first->role_id}/mandate", $cell + ['mandated' => $on, 'reason' => 'Nobody may miss it'])->assertStatus(202);
+
+        return (string) DB::table('pending_changes')->orderByDesc('id')->value('id');
+    };
+    $agree = static fn (string $id) => settingsApi($second, 'POST', "/changes/{$id}", ['decision' => 'approved']);
+    [$once, $twice] = [$ask(true), $ask(true)];
+    $agree($once)->assertOk();
+    $agree($twice)->assertStatus(409);
+    $agree($ask(false))->assertOk();
+    expect((bool) DB::table('notification_role_defaults')->where($cell)->value('is_mandated'))->toBeFalse();
+});

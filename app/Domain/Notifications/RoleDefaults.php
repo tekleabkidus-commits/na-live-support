@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Notifications;
 
+use App\Domain\Settings\ChangeRefused;
 use App\Models\Role;
 use App\Models\User;
 use App\Support\Audit\AuditActor;
@@ -66,10 +67,13 @@ final class RoleDefaults
     }
 
     /** "Cannot be muted", with a name and a reason that everybody who meets the lock can read (BR-06). */
-    public function mandate(string $roleId, string $family, string $channel, bool $mandated, string $reason, User $by): bool
+    public function mandate(string $roleId, string $family, string $channel, bool $mandated, string $reason, User $by, ?bool $was = null): bool
     {
-        return DB::transaction(function () use ($roleId, $family, $channel, $mandated, $reason, $by): bool {
+        return DB::transaction(function () use ($roleId, $family, $channel, $mandated, $reason, $by, $was): bool {
             $old = $this->choices->role($roleId)[$family][$channel] ?? null;
+            if ($was !== null && $was !== ($old['mandated'] ?? false)) {
+                throw new ChangeRefused('moved', (string) __('notifications.roles.'.($was ? 'pending_off' : 'pending_on'), ['channel' => __('notifications.channel.'.$channel)]));
+            }
             if (($old['mandated'] ?? false) === $mandated && (! $mandated || ($old['reason'] ?? null) === $reason)) {
                 return false;
             }
