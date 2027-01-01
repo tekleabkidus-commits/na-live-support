@@ -2749,6 +2749,7 @@ entries:
     status: covered
     justification: >-
       FLIPPED AT S12 STEP 13: SEC-01 floor REAL (ActivatorFloorTest — capture, demoted-author floor_refused, drift); SEC-02 REAL (WebhookEgressTest — the SSRF rules at destination birth with the stable code, url immutable by grant 42501, no direct egress when the proxy is empty, signed headers verifying against the inbound contract's arithmetic, unsigned never sends; ExternalArmsTest's EC-13 drill: retry ×8 → abandon + auto-disable + alert); SEC-03 elision REAL (LogElisionTest role fixtures).
+      2027-01-01 (ADR 0091): "admin-managed" has its screen — tests/Feature/Workflow/WebhookDestinationsTest.php (add, test, new secret, pause, remove, the delivery log, settings.edit for every change, 404 for a foreign id) and tests/Browser/workflow-webhooks.spec.ts; each destination signs with its own vault-held secret, both secrets sign for 24 hours after a change, a redirect is not followed (WebhookEgressTest).
 
   # ── Doc 13 (Web Chat Widget) — SESSION-13 PLANNED rows (the S11 precedent: partial, each naming its flipping step; grown as suites land) ──
   - ac_ref: "Doc13 AC-01"
