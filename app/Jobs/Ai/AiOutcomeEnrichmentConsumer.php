@@ -40,12 +40,26 @@ final class AiOutcomeEnrichmentConsumer extends OutboxConsumer
 
         $outcome = $event->name === 'ticket.reopened' ? 'resolved_then_reopened' : 'resolved';
 
-        // The join: every decision row that points at this ticket.
-        $decisionIds = DB::table('ai_decisions')->where('ticket_id', $ticketId)->pluck('id');
-        foreach ($decisionIds as $decisionId) {
-            if (is_string($decisionId)) {
-                $enrichment->enrich($decisionId, $outcome, ['ticket_id' => $ticketId, 'event_id' => $this->eventId]);
+        // The event can be old: the newest of the two decides. `resolved_at` is set by a resolution and cleared by a
+        // reopen (FR-24), so it says which one that is; the row is held until the outcome is written.
+        $current = DB::transaction(function () use ($enrichment, $event, $ticketId, $outcome): bool {
+            /** @var object{resolved_at: string|null}|null $ticket */
+            $ticket = DB::table('tickets')->where('id', $ticketId)->sharedLock()->first(['resolved_at']);
+            if ($ticket !== null && ($ticket->resolved_at !== null) !== ($event->name === 'ticket.resolved')) {
+                return false;
             }
+            // The join: every decision row that points at this ticket.
+            $decisionIds = DB::table('ai_decisions')->where('ticket_id', $ticketId)->pluck('id');
+            foreach ($decisionIds as $decisionId) {
+                if (is_string($decisionId)) {
+                    $enrichment->enrich($decisionId, $outcome, ['ticket_id' => $ticketId, 'event_id' => $this->eventId]);
+                }
+            }
+
+            return true;
+        });
+        if (! $current) {
+            $this->overtaken($event->name, ['ticket_id' => $ticketId]);
         }
     }
 

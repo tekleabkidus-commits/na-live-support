@@ -13,6 +13,8 @@ use App\Domain\Notifications\NotificationGate;
 use App\Domain\Routing\Rescue\RescueFlags;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 
 /**
  * The list-projector (Doc 07 T-01, R-01's "hardest engineering in the
@@ -445,7 +447,7 @@ final class ListProjector
         $rows = match ($name) {
             // Assignment → the NEW assignee (a null new_assignee_id IS the
             // unassign — nobody's bell rings for a queue return).
-            'ticket.assigned' => ($to = self::strOr($payload, 'new_assignee_id')) !== '' && $to !== self::strOr($payload, 'by')
+            'ticket.assigned' => ($to = self::strOr($payload, 'new_assignee_id')) !== '' && $to !== self::strOr($payload, 'by') && $this->stillHolds($eventId, $payload, $to)
                 ? [[$to, 'notify.inbox.assignment', self::str($payload, 'ticket_id'), []]]
                 : [],
             // Escalation-to-ME (the named target) + Doc 06 FR-18's follower
@@ -478,7 +480,7 @@ final class ListProjector
             // Window closing → the open ticket's assignee (Doc 05 FR-22: an OPTIONAL notification, and
             // telegram.window.closing_notify is the option; the per-category opt-in layer is Doc 16's surface).
             'telegram.window.closing' => app(\App\Support\Settings\SettingsRepository::class)->get('telegram.window.closing_notify') !== false
-                && ($t = $this->windowClosingTarget($payload)) !== null
+                && ($t = $this->windowClosingTarget($payload)) !== null && $this->stillCloses($eventId, $payload, $t['ticket_id'])
                 ? [[$t['user_id'], 'notify.inbox.window_closing', $t['ticket_id'], ['expires_at' => self::strOr($payload, 'expires_at')]]]
                 : [],
             // Doc 05 FR-09/SEC-04: a support account stopped working → the people who manage bots.
@@ -565,6 +567,48 @@ final class ListProjector
         }
 
         return $told;
+    }
+
+    /**
+     * An "assigned to you" that is carried out late rings only while the ticket is still that person's.
+     *
+     * @param  array<string, mixed>  $payload
+     */
+    private function stillHolds(string $eventId, array $payload, string $userId): bool
+    {
+        $ticketId = self::str($payload, 'ticket_id');
+
+        if (DB::table('tickets')->where('id', $ticketId)->where('assignee_id', $userId)->exists()) {
+            return true;
+        }
+        $this->bellOvertaken($eventId, 'ticket.assigned', $ticketId);
+
+        return false;
+    }
+
+    /**
+     * A "window closes" that is carried out late rings nobody when the customer wrote again since (the window ends
+     * later now), or when the window has ended.
+     *
+     * @param  array<string, mixed>  $payload
+     */
+    private function stillCloses(string $eventId, array $payload, string $ticketId): bool
+    {
+        $past = DB::table('conversations')->where('id', self::str($payload, 'conversation_id'))
+            ->whereRaw('(reply_window_expires_at > ?::timestamptz OR reply_window_expires_at <= clock_timestamp())', [self::str($payload, 'expires_at')])->exists();
+
+        if (! $past) {
+            return true;
+        }
+        $this->bellOvertaken($eventId, 'telegram.window.closing', $ticketId);
+
+        return false;
+    }
+
+    /** The same line as OutboxConsumer::overtaken(). Only the bell stays silent: the list row is read from the rows. */
+    private function bellOvertaken(string $eventId, string $event, string $ticketId): void
+    {
+        Log::info('outbox.event_overtaken', ['event_id' => $eventId, 'event' => $event, 'consumer' => 'ListProjectorConsumer', 'ticket_id' => $ticketId]);
     }
 
     /** P4: the variant's SUBMITTER (the latest kb.variant.submitted audit actor) — the payload stays the countersigned five keys. */

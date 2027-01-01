@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Inbox;
 
 use App\Domain\Conversations\Notes\NotesWriter;
+use App\Domain\Conversations\Storage\OpenTicketExists;
 use App\Domain\Inbox\ReadModels\ListProjector;
 use App\Domain\Inbox\ReadModels\ListReadModel;
 use App\Domain\Org\Directory\DepartmentDirectory;
@@ -333,8 +334,8 @@ final class TicketOperationsController extends Controller
                         subject: $input['subject'] ?? null,
                         previousTicketId: $ticket->identifier(),
                     ));
-                } catch (\App\Domain\Conversations\Storage\OpenTicketExists $exists) {
-                    throw new DomainException(\App\Domain\Conversations\Storage\OpenTicketExists::CODE.': an open ticket already exists on this conversation (#'.$exists->existingTicketId.')');
+                } catch (OpenTicketExists $exists) {
+                    throw new DomainException(OpenTicketExists::CODE.': an open ticket already exists on this conversation (#'.$exists->existingTicketId.')');
                 }
 
                 $this->projector->recomputeTicket($minted->identifier());
@@ -386,6 +387,9 @@ final class TicketOperationsController extends Controller
             return ProblemDetails::response(ErrorCode::OperationRefused, 409, (string) __(ErrorCode::OperationRefused->titleI18nKey()));
         } catch (TransitionRefused $refused) {
             return ProblemDetails::response(ErrorCode::TransitionRejected, 422, $refused->getMessage(), extra: ['refusal_code' => $refused->refusalCode]);
+        } catch (OpenTicketExists) {
+            // "Not spam", reopen and unmerge give the ticket back to its chat; the chat has a newer open one (Doc 06 FR-10).
+            return ProblemDetails::response(ErrorCode::TransitionRejected, 422, (string) __('tickets.fail.'.OpenTicketExists::CODE), extra: ['refusal_code' => OpenTicketExists::CODE]);
         } catch (DomainException|InvalidArgumentException $e) {
             return ProblemDetails::response(ErrorCode::TransitionRejected, 422, $e->getMessage());
         }

@@ -692,7 +692,9 @@ final class EventCatalog
             'schema_version' => 1,
             // `assignee_retained` is the FR-22 outcome Doc 11 routes on: false means
             // the ticket went back to the queue with its department change.
-            'payload' => ['tenant_id', 'ticket_id', 'conversation_id', 'old_department_id', 'new_department_id', 'assignee_retained', 'actor_type', 'actor_id'],
+            // `named_queue_id`: the queue the transfer itself named, null when it named none. OPTIONAL to a consumer:
+            // events of before do not carry it, and are read like null.
+            'payload' => ['tenant_id', 'ticket_id', 'conversation_id', 'old_department_id', 'new_department_id', 'named_queue_id', 'assignee_retained', 'actor_type', 'actor_id'],
             'producers' => ['Doc06/TransferTicket'],
             'consumers' => ['Doc11/Routing', 'Doc07/Inbox', 'Doc12/SlaAutomation', 'Doc15/Reporting', 'Doc17/Audit', 'Doc08/SearchIndexer'],
             'description' => 'FR-22: a ticket changed department. Doc 11 re-routes off this; Doc 12 decides SLA re-targeting off this (the instance keeps original targets unless policy says otherwise); status untouched.',

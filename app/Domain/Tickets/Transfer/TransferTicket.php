@@ -156,6 +156,7 @@ final class TransferTicket
                 'conversation_id' => $ticket->conversation_id,
                 'old_department_id' => $oldDepartmentId,
                 'new_department_id' => $departmentId,
+                'named_queue_id' => $queueId,
                 'assignee_retained' => $retained,
                 'actor_type' => $actor instanceof User ? 'staff' : 'system',
                 'actor_id' => $actor?->identifier(),

@@ -1585,7 +1585,7 @@ FR-19: tags were added. The tags themselves are in the audit entry — free text
 FR-22: a ticket changed department. Doc 11 re-routes off this; Doc 12 decides SLA re-targeting off this (the instance keeps original targets unless policy says otherwise); status untouched.
 
 - **Schema version:** 1
-- **Payload:** `tenant_id`, `ticket_id`, `conversation_id`, `old_department_id`, `new_department_id`, `assignee_retained`, `actor_type`, `actor_id`
+- **Payload:** `tenant_id`, `ticket_id`, `conversation_id`, `old_department_id`, `new_department_id`, `named_queue_id`, `assignee_retained`, `actor_type`, `actor_id`
 - **Producers:** Doc06/TransferTicket
 - **Consumers:** Doc11/Routing, Doc07/Inbox, Doc12/SlaAutomation, Doc15/Reporting, Doc17/Audit, Doc08/SearchIndexer
 

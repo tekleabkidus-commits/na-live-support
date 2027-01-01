@@ -114,6 +114,20 @@ it('FR-21: send-and-set-status executes reply THEN transition in order; a REJECT
     $retry->assertOk();
 });
 
+it('"Open" on a resolved ticket while the chat has a NEW open ticket: the same clear sentence as at the other doors, and nothing changes', function (): void {
+    [$tenant, $tenantId, $conversation, $ticket, $actor] = composerScene('resolved');
+    asTenant($tenant, fn () => inboxTicketRow($tenantId, $conversation->refresh(), 'open'));
+
+    foreach (['en', 'am'] as $language) {
+        asTenant($tenant, fn () => $actor->forceFill(['locale' => $language])->save());
+        $answer = $this->actingAs($actor, 'staff')->withHeader('Accept-Language', $language)
+            ->postJson('https://localhost/inbox/thread/'.$conversation->identifier().'/transition', ['to' => 'open', 'ticket_id' => $ticket->identifier()])
+            ->assertStatus(422)->assertJsonPath('refusal_code', 'open_ticket_exists');
+        expect($answer->json('detail'))->toBe(trans('tickets.fail.open_ticket_exists', [], $language));
+    }
+    asTenant($tenant, fn () => expect(DB::table('tickets')->where('id', $ticket->identifier())->value('status'))->toBe('resolved'));
+});
+
 it('Doc 06 EC-08 (the closing row\'s prompt): replying on a RESOLVED ticket answers 409 reopen_confirmation_required; confirmed → reopens through the SOLE writer, then sends', function (): void {
     [$tenant, $tenantId, $conversation, $ticket, $actor] = composerScene('resolved');
 
