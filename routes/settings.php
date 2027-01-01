@@ -113,8 +113,8 @@ Route::middleware([
     Route::delete('values/{key}', [SettingsController::class, 'reset'])->where('key', '[a-z0-9_.-]+')
         ->middleware(['permission:settings.edit', 'audit:tenant.setting_changed'])->name('reset');
     Route::put('roles/{id}/places', [SettingsController::class, 'places'])->whereUuid('id')
-        // The list belongs to the role, so it needs the right to manage roles as well (Doc 03 SEC-02).
-        ->middleware(['permission:settings.edit', 'permission:admin.roles.manage', 'audit:rbac.role.updated'])->name('places');
+        // The list belongs to the role, so it needs the right to manage roles and not the one for settings (Doc 03 SEC-02).
+        ->middleware(['permission:admin.roles.manage', 'audit:rbac.role.updated'])->name('places');
     Route::post('changes/{id}', [SettingsController::class, 'decide'])->whereUuid('id')
         ->middleware(['permission:settings.view', 'audit:change.decided'])->name('decide');
     Route::get('branding/{tab}', [BrandingController::class, 'page'])->middleware('permission:settings.view')->name('branding.tab');
