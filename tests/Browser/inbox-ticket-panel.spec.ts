@@ -294,6 +294,8 @@ test('D5/D6/D1: the drawn empties offer the act (Assign to me claims through the
     await expect(page.getByTestId('panel-assign-me')).toBeVisible();
     await page.getByTestId('panel-assign-me').click();
     await expect(page.getByTestId('panel-assignee')).toBeVisible();
+    // It has an assignee: it does not say "Unassigned" below the name as well.
+    await expect(page.getByTestId('panel-unassigned')).toHaveCount(0);
     await expect.poll(() => ticketField(4802, 'assignee_id')).not.toBe('null');
 
     // D6: the timeline can fail ALONE — block its route, then let the
@@ -486,6 +488,7 @@ test('THE PROPERTY ROWS + B2-S06: priority through its door, tag chips add/remov
     );
     await page.getByTestId('panel-assign-change').click();
     await expect(page.getByTestId('panel-assign-picker')).toBeVisible();
+    await expect(page.getByTestId('panel-unassigned')).toHaveCount(0);
     await page.locator('[data-assign-candidate]').first().click();
     await expect(page.getByTestId('panel-refusal')).toContainText('out of scope');
     await page.unroute('**/assign');
