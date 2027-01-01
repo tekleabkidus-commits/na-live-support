@@ -12,6 +12,7 @@ import {
     messages,
 } from '../state';
 import type { Message } from '../types';
+import { Player } from './Player';
 
 function dayLabel(iso: string): string {
     const d = new Date(iso);
@@ -76,6 +77,13 @@ const MediaItem: FunctionComponent<{ item: Message['media'][number] }> = ({ item
             >
                 <img src={item.url} alt={t('a11y.attachment')} loading="lazy" />
             </button>
+        );
+    }
+    if (item.kind === 'voice') {
+        return (
+            <span data-role="media" data-kind="voice">
+                <Player url={item.url} seconds={item.duration_seconds ?? null} />
+            </span>
         );
     }
     return (
