@@ -19,6 +19,9 @@ use Tests\Support\Network\DeadLine;
 | So these tests start FrankenPHP with one worker (tests/Support/Database/octane-worker.php).
 */
 
+/** The name of the workers' database sessions, in pg_stat_activity. */
+const WEB_WORKER_SESSIONS = 'fixture-web-worker';
+
 /**
  * @param  Closure(Closure(string, array<string, string>=): array<string, mixed>, string, string): void  $scenes
  * @param  array<string, string>  $env
@@ -31,8 +34,10 @@ function onARealWebWorker(Closure $scenes, array $env = [], int $patience = 20, 
     $port = random_int(30000, 32000);
     $script = base_path('tests/Support/Database/octane-worker.php');
     $db = config('database.connections.pgsql');
-    $server = new Process(['frankenphp', 'php-server', '--listen', '127.0.0.1:'.$port, '--root', dirname($script), '--worker', $script.','.$workers], base_path(), [
-        'APP_ENV' => 'testing', 'APP_KEY' => (string) config('app.key'), 'DB_DATABASE' => (string) $db['database'], 'LOG_CHANNEL' => 'stderr',
+    // Into a file: nobody reads here while the test runs, and a full pipe would hold the workers up.
+    $log = (string) tempnam(sys_get_temp_dir(), 'web-worker-');
+    $server = new Process(['sh', '-c', 'exec "$@" > "$0" 2>&1', $log, 'frankenphp', 'php-server', '--listen', '127.0.0.1:'.$port, '--root', dirname($script), '--worker', $script.','.$workers], base_path(), [
+        'APP_ENV' => 'testing', 'APP_KEY' => (string) config('app.key'), 'DB_DATABASE' => (string) $db['database'], 'LOG_CHANNEL' => 'stderr', 'PGAPPNAME' => WEB_WORKER_SESSIONS,
         // SEC-06 refuses plain HTTP: the test stands for the proxy in front, on the same machine.
         'TRUSTED_PROXIES' => '127.0.0.1',
     ] + $env, timeout: 120);
@@ -47,12 +52,13 @@ function onARealWebWorker(Closure $scenes, array $env = [], int $patience = 20, 
             $first = rescue(fn () => $ask('nobody'), null, false);
         }
         if ($first === null) {
-            throw new RuntimeException('the web worker did not answer: '.$server->getErrorOutput()); // whole: an expectation cuts its text
+            throw new RuntimeException('the web worker did not answer: '.file_get_contents($log)); // whole: an expectation cuts its text
         }
         $scenes($ask, $a, $b, $port);
         expect($workers > 1 || $ask('nobody')['process'] === $first['process'])->toBeTrue('another process answered: the tests need one worker');
     } finally {
         $server->stop(5);
+        unlink($log);
         cleanupTenants([$a, $b]);
     }
 }
@@ -201,6 +207,12 @@ it('ADR 0043: a web request does not wait longer than its own time for a cache t
     'the whole cache is silent: the new connection waits as well' => ['no', 30.0],
 ]);
 
+it('the fixture itself: a web worker that writes much into its log is not held up', function (): void {
+    onARealWebWorker(function (Closure $ask): void {
+        expect($ask('talks'))->toHaveKey('worker');
+    }, patience: 10);
+});
+
 it('T-05: the page that says "the web server answers" does not wait for a database that says nothing, on any worker', function (string $lastScene): void {
     [$forwarder, $port, $cutFile] = aForwarderFor(config('database.connections.pgsql'));
 
@@ -218,6 +230,14 @@ it('T-05: the page that says "the web server answers" does not wait for a databa
             }
             expect($met)->toHaveCount(3);
             $all('/scene/'.$lastScene.'?a='.$a, 24);
+            // The answer is out before the clean-up at the end of a request has asked the database. Until then the last
+            // query of that session is COMMIT; a request that failed has no clean-up.
+            for ($busy = 1, $i = 0; $busy > 0 && $i < 200; $i++) {
+                usleep(50_000);
+                $busy = (int) DB::connection('pgsql')->scalar("SELECT count(*) FROM pg_stat_activity WHERE application_name = ?
+                    AND (state <> 'idle' OR query ILIKE 'commit%' OR state_change > clock_timestamp() - interval '200 ms')", [WEB_WORKER_SESSIONS]);
+            }
+            expect($busy)->toBe(0, 'a worker has not ended its last request');
 
             touch($cutFile.'.deaf');
             usleep(300_000);
