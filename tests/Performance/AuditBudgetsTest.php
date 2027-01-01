@@ -32,7 +32,11 @@ it('NFR-01/NFR-02/NFR-03: writing, reading and linking stay inside their budgets
         DB::connection('pgsql_migrator')->statement('ANALYZE audit_log');
         bindTenant($tenant);
 
-        $write = measure(static fn () => app(AuditLogger::class)->record('ticket.priority_changed', 'ticket', (string) Str::uuid7(), AuditActor::System, ['ticket_id' => (string) Str::uuid7(), 'old_priority' => 'low', 'new_priority' => 'high']));
+        // The disk may still be writing down the 100,000 entries made above, and a write then waits for it. Such a wait falls into
+        // one of five rounds; a slow write is slow in all of them. So the round in the middle speaks.
+        $rounds = array_map(static fn (): array => measure(static fn () => app(AuditLogger::class)->record('ticket.priority_changed', 'ticket', (string) Str::uuid7(), AuditActor::System, ['ticket_id' => (string) Str::uuid7(), 'old_priority' => 'low', 'new_priority' => 'high']), 400), range(1, 5));
+        usort($rounds, static fn (array $a, array $b): int => $a['p99'] <=> $b['p99']);
+        $write = $rounds[2];
         reportBudget('audit write (NFR-01, inside the action)', assertedBudget(5.0), $write);
         assertBudget('audit write (NFR-01)', $write, 5.0);
 
