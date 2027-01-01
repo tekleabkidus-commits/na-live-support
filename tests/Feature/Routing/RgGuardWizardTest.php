@@ -16,6 +16,7 @@ use App\Domain\Tickets\Transitions\TicketTransitionService;
 use App\Domain\Tickets\Transitions\TransitionContext;
 use App\Jobs\Org\RestructureJob;
 use App\Models\Role;
+use App\Models\Ticket;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -33,14 +34,26 @@ use Illuminate\Support\Str;
 
 const WIZARD_RG_STAFF = ['tickets.view', 'tickets.status.change', 'tickets.assign', 'tickets.assign_self', 'supervision.reassign', 'customers.rg_flag.view', 'tickets.close'];
 
+/**
+ * A held ticket that carries the department it came from (Payments), as tickets placed before a placement
+ * took the department along do until `tickets:places-refresh` has run.
+ */
+function earlierHeldTicket(array $s): Ticket
+{
+    $ticket = heldTicket($s, 'flagged');
+    DB::table('tickets')->where('id', $ticket->identifier())->update(['department_id' => $s['payments']]);
+
+    return $ticket->refresh();
+}
+
 it('10(b): a ticket of the deleted department that lies in the RG queue of ANOTHER department keeps its queue and gets the new department — open, assigned or closed; the deletion ends', function () {
     $s = rgDoorScene();
     $operator = grantAllPermissions(ticketActor([]));
     $worker = guardActor(WIZARD_RG_STAFF, 'Wizard RG Worker');
-    $waiting = heldTicket($s, 'flagged');   // department Payments, lies in the RG queue of the RG department
-    $assigned = heldTicket($s, 'flagged');
+    $waiting = earlierHeldTicket($s);   // department Payments, lies in the RG queue of the RG department
+    $assigned = earlierHeldTicket($s);
     app(AssignTicket::class)->assign($assigned, $worker, $worker);
-    $closed = heldTicket($s, 'flagged');
+    $closed = earlierHeldTicket($s);
     app(TicketTransitionService::class)->transition($closed, TicketStatus::Open, TransitionContext::staff($worker));
     app(ResolveTicket::class)->resolve($closed->fresh(), $worker, 'answered in the conversation');
     app(TicketTransitionService::class)->transition($closed->fresh(), TicketStatus::Closed, TransitionContext::staff($worker));
@@ -83,7 +96,7 @@ it('10(b), the holder: one who may see every ticket (or the own ones) KEEPS it w
     $holder = guardActor(WIZARD_RG_STAFF, 'Wizard Holder '.$scope);
     DB::table('roles')->where('id', $holder->role_id)->update(['scopes' => json_encode(['tickets' => $scope, 'conversations' => 'All', 'customers' => 'All', 'reports' => 'All'])]);
     app(App\Support\Rbac\CapabilityCacheInvalidator::class)->forgetUser($holder);
-    $ticket = heldTicket($s, 'flagged');
+    $ticket = earlierHeldTicket($s);
     DB::table('tickets')->where('id', $ticket->identifier())->update(['assignee_id' => $holder->identifier(), 'status' => 'open']);
     app(WaitingSets::class)->remove($s['rg'], $ticket->identifier());
     $confirm = app(ReferenceInventory::class)->confirmationFor(app(ReferenceInventory::class)->ticketsOfDepartment($s['payments']));
@@ -98,7 +111,7 @@ it('10(b), the holder: one who may not see the new department loses it — the t
     $s = rgDoorScene();
     $operator = grantAllPermissions(ticketActor([]));
     $holder = wizardDeptWorker($s, $s['payments']);
-    $ticket = heldTicket($s, 'flagged');   // created first: it has waited longest
+    $ticket = earlierHeldTicket($s);   // created first: it has waited longest
     $younger = heldTicket($s, 'flagged', departmentId: $s['rgDepartment']);
     DB::table('tickets')->where('id', $ticket->identifier())->update(['assignee_id' => $holder->identifier(), 'status' => 'open']);
     $waiting = app(WaitingSets::class);
@@ -118,7 +131,7 @@ it('10(b), the holder: one who may not see the new department loses it — the t
 it('10(b) at the guard: a restructure move that keeps the queue is permitted; one that names another queue for a ticket in the RG queue stays refused', function () {
     $s = rgDoorScene();
     $operator = grantAllPermissions(ticketActor([]));
-    $ticket = heldTicket($s, 'flagged');
+    $ticket = earlierHeldTicket($s);
 
     app(App\Domain\Tickets\Transfer\TransferTicket::class)->transfer($ticket, $s['deposits'], $operator, $s['rg'], Move::Restructure);
     expect(whereItSits($ticket))->toMatchArray(['queue_id' => $s['rg'], 'department_id' => $s['deposits']]);
@@ -133,8 +146,8 @@ it('10(a): deleting the RG department moves EVERY ticket lying in its RG queue t
     $operator = grantAllPermissions(ticketActor([]));
     $worker = guardActor(WIZARD_RG_STAFF, 'Wizard RG Worker');
     $own = heldTicket($s, 'flagged', departmentId: $s['rgDepartment']);
-    $foreignWaiting = heldTicket($s, 'flagged');   // department Payments — routing wrote only the queue
-    $foreignAssigned = heldTicket($s, 'flagged');
+    $foreignWaiting = earlierHeldTicket($s);   // department Payments
+    $foreignAssigned = earlierHeldTicket($s);
     app(AssignTicket::class)->assign($foreignAssigned, $worker, $worker);
     expect(whereItSits($foreignWaiting)['department_id'])->toBe($s['payments'], 'precondition: the ticket carries ANOTHER department');
 

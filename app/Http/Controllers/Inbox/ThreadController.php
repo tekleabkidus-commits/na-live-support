@@ -7,6 +7,7 @@ namespace App\Http\Controllers\Inbox;
 use App\Domain\Conversations\Revisions\HistoryReader;
 use App\Domain\Customers\Profile\CustomerNames;
 use App\Domain\Inbox\ReadModels\ListReadModel;
+use App\Domain\Tickets\Placement\PlaceVisibility;
 use App\Http\Controllers\Controller;
 use App\Models\Conversation;
 use App\Models\Message;
@@ -41,6 +42,7 @@ final class ThreadController extends Controller
     public function __construct(
         private readonly ScopeSets $scopes,
         private readonly HistoryReader $history,
+        private readonly PlaceVisibility $places,
     ) {}
 
     public function show(Request $request, string $conversationId): JsonResponse
@@ -229,9 +231,12 @@ final class ThreadController extends Controller
                 return $data;
             })->all(),
             'prev_cursor' => $hasMore ? $oldest : null,
-            'tickets' => array_map(function (object $ticket) use ($assigneeNames, $reopenDays, $conversationMessageCount, $conversationLinkedWork): array {
+            'tickets' => array_map(function (object $ticket) use ($assigneeNames, $reopenDays, $conversationMessageCount, $conversationLinkedWork, $user): array {
                 /** @var array<string, mixed> $row */
                 $row = (array) $ticket;
+                if (is_string($ticket->department_id) && ! $this->places->mayNameDepartment($user, $ticket->department_id)) {
+                    $row['department_id'] = null;
+                }
                 $row['tags'] = is_string($ticket->tags ?? null)
                     ? array_values(array_filter(explode(',', trim((string) $ticket->tags, '{}'))))
                     : [];

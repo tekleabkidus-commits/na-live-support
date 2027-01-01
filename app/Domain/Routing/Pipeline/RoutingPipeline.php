@@ -179,7 +179,7 @@ final class RoutingPipeline
         }
 
         // ── Placement (Doc 06's door) ───────────────────────────────────────────
-        // Department changes ride Doc 06's transfer door; routing places the QUEUE (the one queue_id writer).
+        // Routing places the QUEUE (the one queue_id writer); the ticket takes that queue's department with it.
         if ($ticket->getAttribute('queue_id') !== $queueId) {
             $ticket = $this->placement->place($ticket, $queueId, null, 'routing:'.$record->trigger, Move::RoutingRun);
         }
