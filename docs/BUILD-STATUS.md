@@ -1349,6 +1349,26 @@ Output: `docs/evidence/publish-outside-transaction/`.
 - If the database fails exactly while the `kb.feedback.anomaly` event is saved, that visitor raises no event until the next
   day: the "first refusal today" mark is in Redis.
 
+## THE CLOSING TEXT OF A RESOLVE FOLLOWS THE RULES OF AN ANSWER (2026-12-30; Doc 09 FR-08 / FR-09 / FR-19b / BR-02 / EC-05 / T-03, N-07; not a document close-out)
+
+- **Two texts of the model reach a customer:** `text` of an `answer` and `closing_text` of a `resolve`. Both pass the system-text check
+  (`OutputGuard`), and both pass BR-02 in `ActionSchema`.
+- **A `resolve` names no source.** When the customer's message is classified as a money or policy matter, it is not carried out. The list is
+  `InboundClassification::MONEY_INTENTS` (deposits, withdrawals, bonuses, betting rules), the one Copilot already used. As for an uncited answer
+  the model gets one repair try (EC-05), and then a person takes over with the reason `no_grounding`.
+- **A closing text is a goodbye.** One that names money, a transaction or a number, or says that something arrived or was approved, is treated the
+  same way (`ClosingText`, a word list in English and Amharic). A resolve after a thank-you is carried out as before.
+- `run_form`, `continue_flow` and `handoff` send no text of the model; a trap for every action in `ActionSchema::ACTIONS` holds that.
+- **Tests:** `ChatbotTurnTest`, three new golden traps (`trap-resolve-en`, `trap-resolve-am`, `trap-handoff-reason-en`). Twelve counter-checks:
+  `docs/evidence/closing-text/counter-checks.txt`. In the existing FR-09 test the thank-you messages are now
+  classified as `other`, before as `deposits`; the old classification is a case of its own, and there a person takes over.
+
+**Known limits**
+
+- The word list reads words, not meaning. It also refuses some harmless goodbyes ("glad the payment is clear"), and a thank-you that is classified
+  as a money matter goes to a person.
+- The Amharic words have not been read by a native speaker.
+
 ## LAUNCH PREP — "THE LATEST ENTRY" WHEN TWO SHARE A SECOND (2026-12-29; CLAUDE.md C-11, Doc 08 EC-11/SEC-04, Doc 10 FR-07, Doc 09 SEC-05)
 
 **Fault.** The audit log keeps whole seconds. Four places read "the latest entry" by that time only, so with two entries in one

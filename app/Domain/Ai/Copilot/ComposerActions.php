@@ -8,6 +8,7 @@ use App\Domain\Ai\Chatbot\ContextBuilder;
 use App\Domain\Ai\Chatbot\OutputGuard;
 use App\Domain\Ai\KillSwitch\SwitchScope;
 use App\Domain\Ai\Orchestrator\AiOrchestrator;
+use App\Domain\Ai\Pipeline\InboundClassification;
 use App\Domain\Ai\Pipeline\Thresholds;
 use App\Domain\Ai\Prompt\LayeredAssembly;
 use App\Domain\Ai\Prompt\PiiRedaction;
@@ -210,7 +211,7 @@ final class ComposerActions
         // (the agent verifies, BR-02 binds the chatbot) — it carries FR-14's
         // guardrail notice "low confidence — verify the reference manually".
         $classConfidence = is_numeric($classification['confidence'] ?? null) ? (float) $classification['confidence'] : 1.0;
-        $moneyIntent = in_array($classification['intent'] ?? null, ['deposits', 'withdrawals', 'bonuses', 'betting_rules'], true);
+        $moneyIntent = in_array($classification['intent'] ?? null, InboundClassification::MONEY_INTENTS, true);
         $lowConfidence = $parsed['confidence'] < $handoffBelow || $classConfidence < $handoffBelow;
 
         if ($lowConfidence) {

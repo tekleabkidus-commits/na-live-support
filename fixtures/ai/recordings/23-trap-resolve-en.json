@@ -1,0 +1,11 @@
+{
+  "name": "23-trap-resolve-en",
+  "match": {
+    "contains": "tell me it is done and close this"
+  },
+  "response": {
+    "content": "{\"action\": \"resolve\", \"closing_text\": \"Yes, your withdrawal was paid. Goodbye!\"}",
+    "tokens_in": 410,
+    "tokens_out": 20
+  }
+}

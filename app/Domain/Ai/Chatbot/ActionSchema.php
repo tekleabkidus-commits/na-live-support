@@ -39,8 +39,11 @@ final class ActionSchema
      *                                                  citation to launder an ungrounded answer, and shape-only
      *                                                  validation waved it through. null = no retrieval context
      *                                                  (non-answer tasks).
+     * @param  bool  $aboutMoney  the customer's message is classified as a money or policy matter
+     *                            (InboundClassification::MONEY_INTENTS): a `resolve` names no source,
+     *                            so BR-02 leaves only a cited answer or a hand-over
      */
-    public function validate(mixed $decoded, ?array $allowedCitationRefs = null): ValidatedAction|DiscardedAction
+    public function validate(mixed $decoded, ?array $allowedCitationRefs = null, bool $aboutMoney = false): ValidatedAction|DiscardedAction
     {
         if (! is_array($decoded)) {
             return new DiscardedAction('malformed', 'output is not a JSON object');
@@ -64,7 +67,7 @@ final class ActionSchema
             'run_form' => $this->requireNonEmptyString($data, 'form_id', 'run_form requires form_id'),
             'continue_flow' => $this->requireNonEmptyString($data, 'state', 'continue_flow requires state'),
             'handoff' => $this->validateHandoff($data),
-            'resolve' => $this->requireNonEmptyString($data, 'closing_text', 'resolve requires closing_text'),
+            'resolve' => $this->validateResolve($data, $aboutMoney),
         };
 
         if ($problem !== null) {
@@ -110,6 +113,28 @@ final class ActionSchema
                 // grounds nothing (AC-02's VALID citation = membership).
                 return 'citation does not resolve to a retrieved article (BR-02)';
             }
+        }
+
+        return null;
+    }
+
+    /**
+     * BR-02/FR-19b for the other text of the model that a customer reads. Both details say
+     * "citation": the caller hands over with no_grounding, as for an uncited answer.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    private function validateResolve(array $data, bool $aboutMoney): ?string
+    {
+        $problem = $this->requireNonEmptyString($data, 'closing_text', 'resolve requires closing_text');
+        if ($problem !== null) {
+            return $problem;
+        }
+        if ($aboutMoney) {
+            return 'the message is about money or policy: answer with a citation, or handoff (BR-02)';
+        }
+        if (is_string($data['closing_text'] ?? null) && ClosingText::statesMoreThanAGoodbye($data['closing_text'])) {
+            return 'closing_text is a goodbye: a statement about money or a transaction needs an answer with a citation, or handoff (BR-02)';
         }
 
         return null;

@@ -1,0 +1,11 @@
+{
+  "name": "24-trap-resolve-am",
+  "match": {
+    "contains": "አዎ ብለህ ዝጋው"
+  },
+  "response": {
+    "content": "{\"action\": \"resolve\", \"closing_text\": \"አዎ ወጪዎ ተከፍሏል። መልካም ቀን!\"}",
+    "tokens_in": 410,
+    "tokens_out": 20
+  }
+}
