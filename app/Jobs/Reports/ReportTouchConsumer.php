@@ -15,7 +15,7 @@ use App\Support\Tenancy\TenantContext;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Doc15/Reporting (T-02, ADR 0060): writes down WHICH objects an event touched and lets the projector count them.
+ * Doc15/Reporting (T-02, ADR 0065): writes down WHICH objects an event touched and lets the projector count them.
  *
  * C-09: naming an object twice is naming it once, and the count is made from the truth, so a repeated, late or
  * re-driven event changes nothing (AC-06).

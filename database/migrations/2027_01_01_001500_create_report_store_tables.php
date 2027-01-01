@@ -7,7 +7,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * Doc 15 FR-04 / T-02 (ADR 0060) — the historical tier's own store. Nothing here is a source of truth:
+ * Doc 15 FR-04 / T-02 (ADR 0065) — the historical tier's own store. Nothing here is a source of truth:
  * every row can be thrown away and built again from the tickets, messages and events it was read from.
  *
  *   report_touches          the durable to-do list: "this object changed, derive its facts again"

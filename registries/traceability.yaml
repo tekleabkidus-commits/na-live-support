@@ -2964,3 +2964,103 @@ entries:
     status: covered
     justification: >-
       S14 close (steps 3/4/5): the credential write-only round-trip (stored as a vault://sms/ ref only — never on the row, in the audit, the mapping or any response; replace = a new ref with the predecessor retired; the write-only line proven in-browser at step 13), phone masking across the pipeline's logs and events (SmsPhoneMaskingTest — the B4-S08 drawn form byte-exact; OutboxPayloadMinimizationTest) and the {{link}} restriction (TemplateValidationTest: an arbitrary URL never publishes, SEC-05 — the sabotage k control, RED capture on file).
+  - ac_ref: "Doc15 AC-01"
+    suite_path: tests/Contract/Reports/FourSurfacesTest.php
+    type: automated
+    tier: contract
+    cadence: every-push
+    environment: ci
+    owner: platform-engineering
+    status: covered
+    justification: >-
+      S15: every number of the dictionary over a hand-worked week is the same on the page, a dashboard, a file, the API and paper; MetricFixturesTest holds the exact values, SharedCorporaTest runs the shared fixtures of Docs 06, 10, 12 and 14.
+  - ac_ref: "Doc15 AC-02"
+    suite_path: tests/Security/ReportRgAbsenceTest.php
+    type: automated
+    tier: security
+    cadence: every-push
+    environment: ci
+    owner: platform-engineering
+    status: covered
+    justification: >-
+      S15: spam, sandbox and responsible-gaming rows leave every number and come back exactly (also IntegrityTest); no filter brings them back.
+  - ac_ref: "Doc15 AC-03"
+    suite_path: tests/Feature/Reports/ScopeDualityTest.php
+    type: automated
+    tier: integration
+    cadence: every-push
+    environment: ci
+    owner: platform-engineering
+    status: covered
+    justification: >-
+      S15: one shared dashboard, page, file, list and API answer each give All, Department, Team and Own their own part, and the parts add up.
+  - ac_ref: "Doc15 AC-04"
+    suite_path: tests/Feature/Reports/PersonalNumbersTest.php
+    type: automated
+    tier: integration
+    cadence: every-push
+    environment: ci
+    owner: platform-engineering
+    status: covered
+    justification: >-
+      S15: without reports.agents.individual no single person shows on any of the seven surfaces.
+  - ac_ref: "Doc15 AC-05"
+    suite_path: tests/Feature/Reports/TierAndTriadTest.php
+    type: automated
+    tier: integration
+    cadence: every-push
+    environment: ci
+    owner: platform-engineering
+    status: covered
+    justification: >-
+      S15: no panel mixes live and historical numbers, and no file carries a live number as history.
+  - ac_ref: "Doc15 AC-06"
+    suite_path: tests/Feature/Reports/IntegrityTest.php
+    type: automated
+    tier: integration
+    cadence: every-push
+    environment: ci
+    owner: platform-engineering
+    status: covered
+    justification: >-
+      S15: events twice, late and in any order end in the same numbers.
+  - ac_ref: "Doc15 AC-07"
+    suite_path: tests/Performance/ReportLiveBudgetsTest.php
+    type: automated
+    tier: integration
+    cadence: every-push
+    environment: ci
+    owner: platform-engineering
+    status: partial
+    justification: >-
+      S15: event to tile 1.15 s p95 in process, and LiveInterventionsTest walks every step. Waits for Doc 19: fifty real browsers, the relay and the socket (L2).
+  - ac_ref: "Doc15 AC-08"
+    suite_path: tests/Feature/Reports/TierAndTriadTest.php
+    type: automated
+    tier: integration
+    cadence: every-push
+    environment: ci
+    owner: platform-engineering
+    status: covered
+    justification: >-
+      S15: the AI resolution rate is not built, stored, exported or answered without its two companions.
+  - ac_ref: "Doc15 AC-09"
+    suite_path: tests/Performance/ReportExportBudgetsTest.php
+    type: automated
+    tier: integration
+    cadence: every-push
+    environment: ci
+    owner: platform-engineering
+    status: covered
+    justification: >-
+      S15: 100,000 rows in 9.3 s with constant memory; ExportFilesTest proves stamp, filters and watermark in each format; ScheduleTest the owner's frozen view.
+  - ac_ref: "Doc15 AC-10"
+    suite_path: tests/Feature/Reports/IntegrityTest.php
+    type: automated
+    tier: integration
+    cadence: every-push
+    environment: ci
+    owner: platform-engineering
+    status: partial
+    justification: >-
+      S15: a month spoiled on purpose is rebuilt to the truth, and the nightly check finds one wrong row. Waits for seven days without drift on staging.

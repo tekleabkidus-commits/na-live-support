@@ -20,11 +20,48 @@ project actually stands. A row is only `DONE` when its acceptance criteria have 
 | 12 | Automation, SLA, Forms & Custom Fields | **CLOSED AND ACCEPTED — advisor acceptance at docs/S12-ACCEPTANCE.md (f037bc8); final CI verdict of record run 33641590086 GREEN on a86d022, all seven stages. Final register 97 ids: 88 DONE / 9 PARTIAL-with-bucket / 0 NOT DONE, recounted from rows (since 2026-12-29: 86 DONE / 11 PARTIAL, the survey on Telegram is not built); ledger 10/10; closing set 12/12; core edits 7-for-7 countersigned-before-landing + P-CLS/P-NAV landed under countersign; riders 1-5 + event-family amendments 1-2 confirmed. Was: BUILT — S12 close-out below (close 121a10b, final tree a86d022).** | S12 | 9 PLANNED traceability rows (AC-01…AC-09, flipping per step) | canonical DOC 12 SUITES command in the plan §8 |
 | 13 | Web Chat Widget | **CLOSED AND ACCEPTED — advisor acceptance at docs/S13-ACCEPTANCE.md (this row's commit); verdicts of record: Batch C run 33990000043 (f72da6d), 13b run 34155857302, 13c run 34180127974 (#320), all green on Doc 13's own terms (S10 Option-A), billing annotation none. Final registers recounted from rows by the advisor: 96 ids 72 DONE / 24 PARTIAL / 0 NOT DONE (every PARTIAL bucketed); 75 frames 69 PROVEN / 4 PARTIAL / 1 BUILT / 1 NOT BUILT; ledger 12/12; closing set 15/15; ten core-edit packets under countersign, P-STREAM refused, zero landed-then-escalated. Named findings carried by owner window (D07-N1/N2, D09-N1/N2 + risk row, F-13b-5/6, the AC-03 soak class, F-C4); Doc 13's own: two 0i-class sightings (threshold 3-in-10). Detail below.** |
 | 14 | SMS Notification Module | **BUILT — S14 close-out below (steps 1–14, four batches, commits `54a1cb2`…the close SHA). Final 90-id self-audit: 64 DONE / 26 PARTIAL / 0 NOT DONE — every PARTIAL in a pre-agreed bucket BY NAME ([OA]/[B14-batch]/[D15]/[D16]/[D17]/[D18]/[D19]); sabotage ledger 14/14; the [D14] closing set 16/16 dispositioned; six countersigned core-edit packets landed (P-DLR-AUTH, P-SCRUB-LIVE, P-EXPIRED-CARD, P-TIMELINE-SMS, P-NAV-SMS, P-QUOTA-SMS) + the three filed amendments. R-D14-1 stands: GeezSMS is the gateway of record as an `http_generic` mapping; the rows only a real gateway can prove ride [OA] (unblocker = GeezSMS credentials + a public callback URL); everything else proven against `docker/mocks/sms` named as a FIXTURE, never called the gateway. The full local browser battery is WAIVED by R-D14-8 (it restarts the owner's PC) — CI Stage 4 on the close SHA is its verdict-bearer** | S14 | AC-01…AC-06, AC-08…AC-10 covered; AC-07 PARTIAL [D19] (dev-scale drill in scope, 8,000 at L2 is Doc 19's) | was "NOT STARTED — needs Ethiopian gateway sandbox" since S0; CLOSED/ACCEPTED at acceptance (R-D14-4.16) |
-| 15 | Reporting, Analytics & Dashboards | NOT STARTED | — | — | |
+| 15 | Reporting, Analytics & Dashboards | **BUILT on `claude/doc15-reports`, not joined and not live — session 15 below. 286 checklist lines (89 requirements, 31 handed-over duties, 166 design rows): 263 done, 22 partly, 1 from session 11; each names its code and its proof in `docs/SESSION-15-CHECKLIST.md`** | S15 | AC-01 … AC-06, AC-08, AC-09 COVERED; AC-07 PARTIAL (50 real browsers, Doc 19 L2); AC-10 PARTIAL (seven days without drift on staging) | plan and decisions P15-1 … P15-19 in `docs/SESSION-15-PLAN.md`; ADR 0065, 0066; runbook `docs/RUNBOOK-REPORTS.md` |
 | 16 | White-Label, Settings & Feature Flags | NOT STARTED | — | — | |
 | 17 | Audit Logging & Compliance | NOT STARTED | — | — | |
 | 18 | Infrastructure & DevOps | CONTINUOUS | all | — | gates added per session; Laravel Cloud launch prep below |
 | 19 | QA Strategy & Test Plans | CONTINUOUS | all | — | traceability grows per session |
+
+## SESSION 15 — REPORTING, ANALYTICS & DASHBOARDS (2027-01-01; Doc 15, design batch 5; ADR 0065, 0066)
+
+```
+BUILT:        One dictionary (app/Domain/Reports/Registry) and one way from a key to a number (Query/MetricQuery). A page, a
+              dashboard, a file, a wall, a scheduled report and the API all ask it. An event only says which object changed;
+              the object's facts are derived again and the hours, days and months above them are added up anew. A late,
+              repeated or reordered event therefore ends in the same numbers (ADR 0065).
+              Pages: home, nine report families, the list behind every number, the card with its formula, filters, comparison.
+              Live floor: tiles, queues, agents, alerts, and the steps a supervisor takes from there.
+              Dashboards: builder, sharing, preview as a role, wall screens with a link of their own.
+              Files: PDF, Excel, CSV; scheduled reports by bell and email. No new package (ADR 0066).
+              Organization screens (B5-J, Doc 11): create, rename, order, switch off and on, strategy, tags, delete wizard that
+              repoints real rules and policies. BUILD-STATUS called them complete before; several buttons did nothing.
+              Nightly check with a trust badge; reports:rebuild puts a spoiled month right. Runbook: docs/RUNBOOK-REPORTS.md.
+              A new gate, metric-registry, refuses a formula outside the dictionary (BR-01).
+PROVEN:       Of 286 lines 263 are done, 22 partly, 1 was built in session 11. Each line of docs/SESSION-15-CHECKLIST.md names its test.
+              A week worked out on paper gives every number its exact value (MetricFixturesTest), on every surface
+              (FourSurfacesTest); the shared fixtures of Docs 06, 10, 12 and 14 give theirs (SharedCorporaTest).
+              Measured on a development machine, 24,000 tickets and 13 months: a report page 0.86 s p75 (budget 1.5), first page
+              of a list 310 ms p95 (800), event to number 7 to 10 s p95 (60), event to live tile 1.15 s p95 (2), 100,000 rows
+              of Excel 9.3 s (60).
+NOT DONE:     50 real browsers on the live floor; real relay, queue and socket; seven days without drift on staging (Doc 19, staging).
+              500 events a second (§12): one company reaches about 75 tickets or 250 messages a second. The repair is a ticket
+              column on `events`, a release of its own (ADR 0065).
+              Exports on the real S3 store. A native reader for the Amharic texts. A real wall screen.
+              "Open in Inbox" for a whole list (the inbox takes no filter from its address). Another source for the VIP boost
+              than the customer tag. The notification centre (Doc 16) and the alert rules (Doc 18).
+BLOCKERS:     none for reading the branch. Joining it with Docs 16 and 17 needs a hand-made merge of the shared files.
+RISKS:        AI costs are worked out with today's prices, so a price change also changes past months.
+              The first count of a company with a long history takes a while (see NOT DONE, events a second).
+NEXT SESSION: the owner looks at it; then the join, the migrations 2027_01_01_0015xx, and reports:rebuild per company.
+```
+
+Rows of earlier documents that waited for this one ([D15]): Doc 14 FR-20, EC-04 and R-02, Doc 13 SS-02 and R-04, Doc 10 FR-12, SS-02 and AC-08,
+Doc 09 FR-20 and SS-04 are met; Doc 14 US-05 and SS-02 and Doc 09 SS-01 now wait only for live time. Doc 14 US-04 (the morning digest
+names a gateway outage) stays open, and so does the part of Doc 09 FR-17 that Doc 16 delivers.
 
 ## REPAIR — BROWSER TESTS THAT LOOKED BEFORE THE PAGE WAS DRAWN, AND A SWIPE MADE WITH A MOUSE (2026-12-31; Doc 12 FR-20, Doc 07 §8; tests only, not a document close-out)
 
@@ -2627,7 +2664,7 @@ tests of the scheduler, the SLA clocks and the inbox (215 passed). Output: `docs
 | FR-17 | DONE | BroadcastLifecycleTest · SmsBroadcastRgExclusionTest (the audience is a QUERY; typed confirm; cap) |
 | FR-18 | DONE | BroadcastLiveGuardsTest · BroadcastQuotaPauseTest (500/chunk, live guards per recipient, progress, cancel-cold) |
 | FR-19 | DONE | CostAccrualTest · QuotaSmsMonthlyTest · CostThresholdTest (P-QUOTA-SMS; FS-04 forward-only) |
-| FR-20 | PARTIAL **[D15]** | SmsEventConsumerContractsTest + OutboxPayloadMinimizationTest (all 17 producers live, closed payloads); the REPORT CONSUMPTION is Doc 15's |
+| FR-20 | DONE | SmsEventConsumerContractsTest + OutboxPayloadMinimizationTest (all 17 producers live, closed payloads); the REPORT CONSUMPTION is Doc 15's · **S15:** the SMS report counts the same facts as the feed (SharedCorporaTest) |
 | NFR-01 | PARTIAL **[D19]** | SmsBudgetsTest (event→queued ≤ 2 s, queued→sent ≤ 5 s, in-shape dev-scale, wall-power leg green on AC); L2 is Doc 19's |
 | NFR-02 | PARTIAL **[D19]** | TokenBucketTest · SmsLaneIsolationDrillTest (four lanes, mirrored Lua, the reserve); 50 msgs/s is Doc 19's |
 | NFR-03 | PARTIAL **[D19]** | DlrIngestionTest (≤ 1 s dev-scale; the N=30 duplicate burst); 200/s is Doc 19's |
@@ -2638,7 +2675,7 @@ tests of the scheduler, the SLA clocks and the inbox (215 passed). Output: `docs
 | US-02 | DONE | inbox-expired-sms.spec + inbox-sms-timeline.spec (P-EXPIRED-CARD + the chip truth) |
 | US-03 | PARTIAL **[B14-batch]** | sms-templates.spec am leg (the editor works in Amharic: counter, UCS-2 flip, publish); the frame-fidelity half awaits the Docs 14+17 design track |
 | US-04 | PARTIAL **[OA]/[D15]** | FailoverTest + CircuitBreakerTest (the midnight failover ON THE FIXTURE); the production night [OA]; the morning digest [D15] |
-| US-05 | PARTIAL **[OA]/[D15]** | ReportFeedTest (the spend feed per gateway); invoice reconciliation [OA]; the rendered report [D15] |
+| US-05 | PARTIAL **[OA]** | ReportFeedTest (the spend feed per gateway); invoice reconciliation [OA]; the rendered report [D15] · **S15:** the report is rendered (reports/sms; EveryNumberOpensTest) |
 | US-06 | DONE | SmsBroadcastRgExclusionTest + GuardTruthTableTest (RG never reached; skips on the books) |
 | US-07 | PARTIAL **[D19]** | BroadcastLifecycleTest + sms-broadcasts.spec (capped rate, live progress, cancel); 8,000 at scale is Doc 19's |
 | BR-01 | DONE | SmsNoFreeTextTest · SmsMoNoConversationTest (+ the `sms-no-free-text` CI gate) — notification-only by PHYSICS (N-15) |
@@ -2665,7 +2702,7 @@ tests of the scheduler, the SLA clocks and the inbox (215 passed). Output: `docs
 | EC-01 | DONE | RoutingTrieTest (longest prefix; overlap warning) |
 | EC-02 | DONE | LiveGuardsTest (guards AGAIN at send, against real Doc 08 facts) |
 | EC-03 | DONE | DlrIngestionTest (unknown provider_id logged, dropped, counted) |
-| EC-04 | PARTIAL **[D15]** | StateMachineMatrixTest · DlrIngestionTest (precedence holds delivered; contradiction retained + FLAGGED in raw_dlrs); the gateway-quality REPORT is Doc 15's |
+| EC-04 | DONE | StateMachineMatrixTest · DlrIngestionTest (precedence holds delivered; contradiction retained + FLAGGED in raw_dlrs); the gateway-quality REPORT is Doc 15's · **S15:** `sms.contradictions` per gateway on the SMS report |
 | EC-05 | DONE | QuietHoursTest (release recomputed against the setting AT RELEASE, both directions, injected clock) |
 | EC-06 | DONE | BroadcastLifecycleTest · sms-broadcasts.spec (the pin + the republish notice; repin deliberate) |
 | EC-07 | DONE | BroadcastLiveGuardsTest (STOP mid-run: later chunks skip; timestamps ordered) |
@@ -2680,7 +2717,7 @@ tests of the scheduler, the SLA clocks and the inbox (215 passed). Output: `docs
 | FS-04 | DONE | CostAccrualTest (threshold + pre-publish divergence; the forward-only correction — the original accrual never rewritten) |
 | FS-05 | DONE | TokenBucketTest (bucket loss → half-capacity rebuild, ramp) |
 | SS-01 | PARTIAL **[OA]** | inbox-sms-timeline.spec (the Doc 05 loop with truthful chips, locally); the production loop [OA] |
-| SS-02 | PARTIAL **[OA]/[D15]** | ReportFeedTest (the month-end feed); reconciliation [OA]; the ROI report [D15] |
+| SS-02 | PARTIAL **[OA]** | ReportFeedTest (the month-end feed); reconciliation [OA]; the ROI report [D15] · **S15:** cost per template and delivery are on the SMS report |
 | SS-03 | PARTIAL **[OA]** | FailoverTest (degrade → carry → self-heal ON THE FIXTURE); the production midnight [OA] |
 | SS-04 | PARTIAL **[D19]** | SmsLaneIsolationDrillTest (dev-scale N=40+12, Δ −4.7 % ≤ 5 %, live opt-out skips); 8,000 is Doc 19's |
 | AC-01 | DONE | GuardTruthTableTest (+ LiveGuardsTest + OptOutAbsolutenessTest — the live halves) |
@@ -2694,7 +2731,7 @@ tests of the scheduler, the SLA clocks and the inbox (215 passed). Output: `docs
 | AC-09 | DONE | inbox-sms-timeline.spec (the Doc 07 fixture; live chips) + TimelineSmsRowsTest + SmsTimelineFactsShapeTest |
 | AC-10 | DONE | SmsCredentialWriteOnlyTest · SmsPhoneMaskingTest · TemplateValidationTest |
 | R-01 | PARTIAL **[OA]** | the AC-03/FS-03 suites (fallback routing, circuits, the missing-DLR signal, sidecar isolation); the live half [OA] |
-| R-02 | PARTIAL **[D15]** | sms-templates.spec (the plain-words encoding education: badge, counter, segment rules) + QuotaSmsMonthlyTest; ROI visibility [D15] |
+| R-02 | DONE | sms-templates.spec (the plain-words encoding education: badge, counter, segment rules) + QuotaSmsMonthlyTest; ROI visibility [D15] · **S15:** cost per template is a number of the dictionary (`sms.cost`) |
 | R-03 | DONE | BroadcastLifecycleTest (non-announcement refused) + SmsNoFreeTextTest (the documented answer to "can we just…" is the walls) |
 | R-04 | PARTIAL **[OA]/[D18]** | RoutingTrieTest (sender overrides) · StopParsingTest (configurable words) · QuietHoursTest; the per-market checklist's live half [OA]/[D18] |
 | R-05 | PARTIAL **[D18]** | SmsGrantPhysicsTest (append-only sourcing legs) + OptOutRestorationAuditTest; the backup tier [D18] |
@@ -3245,7 +3282,7 @@ FR-07 / FR-11 (the live send leg) · FR-13 (the real callback vocabulary beyond 
 | FS-04 | DONE | `widget-bot-down.spec` (straight to queue, no AI error) |
 | FS-05 | DONE | `widget-help.spec` E06/K05 |
 | SS-01 | PARTIAL [OA] | the real install on the support subdomain + the Android WebView |
-| SS-02 | PARTIAL [D15] | the deposit-page trigger fires (H01); the measurement is Doc 15's |
+| SS-02 | DONE | the deposit-page trigger fires (H01); the measurement is Doc 15's · **S15:** `kb.deflection_rate` and the widget numbers (MetricFixturesTest) |
 | SS-03 | DONE | `widget-hostile-host.spec` in every battery |
 | SS-04 | PARTIAL [D18]/[D19] | the 500-chat socket-kill drill was not run at any scale (no staging); the AC-08 drill covers one visitor — stated plainly |
 | AC-01 | DONE | conformance on the real adapter (zero core edits) + the truthful ✓✓ DOM half (`widget-thread.spec`, sabotage (h)) |
@@ -3261,7 +3298,7 @@ FR-07 / FR-11 (the live send leg) · FR-13 (the real callback vocabulary beyond 
 | R-01 | DONE | hostile host + beacons |
 | R-02 | PARTIAL [OA] | the Install tab's notes; the white-label subdomain path is [OA] |
 | R-03 | PARTIAL [OA] | below-matrix no-mount; the device lab |
-| R-04 | PARTIAL [D15] | BR-06 guards; the deflection report is Doc 15's |
+| R-04 | DONE | BR-06 guards; the deflection report is Doc 15's · **S15:** `kb.deflection_rate` with its two sides (MetricFixturesTest, EveryNumberOpensTest) |
 | R-05 | DONE | the bundle gate from the first build (falsified at step 6) |
 
 **SABOTAGE LEDGER — 12/12, item by item (the plan §7's twelve; every red captured, every restore captured; invalid attempts kept under honest names):** (a) capability lie `supports_edit: true` → conformance RED (`S13-step1/conformance-lie-red-01`) → restored `conformance-green-01` · (b) visitor scope widened → AC-04 RED (`S13-step3/sabotage-b-scope-widened-red-01`) → `-restored-01` · (c) one `document.querySelector` outside the iframes → footprint audit RED (`S13-step7/sabotage-c-red-02`; the first attempt `-red-01-INVALID-audit-unpatched` kept as invalid) → `-restored-02` · (d) two origin layers disabled AND the third weakened → AC-03 RED (`S13-step3/sabotage-d-server-layer-weakened-red-01`) → `-restored-01` · (e) wildcard boundary relaxed → EC-12 RED (`sabotage-e-wildcard-relaxed-red-01`) → `-restored-01` · (f) shell customer on first LOAD → FR-05 RED (`sabotage-f-ghost-on-load-red-01`) → `-restored-01` · (g) `hash_equals` → `===` AND the replay window dropped → SEC-03 RED twice (`S13-step4/sabotage-g-nonconstant-time-red-01`, `-replay-window-dropped-red-01`) → `-restored-01` · (h) ✓✓ without the receipt → AC-01 DOM RED (`S13-step8/sabotage-h-red-02`; `-red-01-INVALID-not-planted` kept) → `-restored-02` · (i) the queue number allowed to rise → EC-06 RED (`sabotage-i-red-02`; `-red-01-INVALID-not-planted` kept) → `-restored-02` · (j) `Notification.requestPermission` on load → BR-03 RED (`sabotage-j-red`) → `-restored` · (k) an undeclared capture() key persisted → FR-24 RED (`S13-step3/sabotage-k-undeclared-key-persisted-red-01`) → `-restored-01` · (l) a failure word in a `widget.*` string → the vocabulary gate RED (`S13-step6/sabotage-l-red`) → `-restored`. Twelve named, twelve red-then-restored, three invalid attempts filed under their own names.
@@ -4521,7 +4558,7 @@ The command names files later steps create (the record-note precedent): figures 
 | FR-17 | PARTIAL **[D15]/[D12]/[D16]** | SupervisorTest (anomaly arithmetic, sentiment watch, advisory qa_prescore on the fixture rubric, localized 6-bullet digest); notifications delivered via the three bell arms (AiBellDeliveryTest); dashboards render in Doc 15; rubric content Doc 12/16 — S12 step 12 landed the low-CSAT review item AS a qa_prescore supervisor row (kind=low_csat_review, CaptureTest); the rubric CONTENT half completes at S12 step 14's sweep or stays [D16] |
 | FR-18 | DONE (pixel) / [OA] | BackofficeConfigTest + ai-backoffice.spec (persona w/ 5-conversation preview, guardrails, thresholds+scope, kill-switch grid + confirmation, decisions); provider switch DOOR landed at S10 step 0.4 (`ai.providers.manage`, R-D10-1); the B8-S08 screen + pixel fidelity [B8] — **FLIPPED at SESSION-F1 (was: PARTIAL **[B8]/[OA]**):** the B8-S08 screen + pixel fidelity landed at SESSION-F1 [B8] (0dfda21); the [OA] half (owner sign-off) stands as before |
 | FR-19 | DONE | HonestyTest (a: gate + first greeting; b: trap fixtures; c: author_type=ai + the AI marker DOM in ai-honesty.spec; d: Doc 04 FR-23 re-asserted) |
-| FR-20 | PARTIAL **[D15]** — [D10] half CLOSED at S10 step 9 (was BS:67 at plan time; this row re-located by text) | DecisionLogTest + OutcomeEnrichment + WeeklyOutputsTest (top-10 unanswerable ids-only seam, calibration curve, RG queue); the one-click KB draft is BUILT: `POST admin/kb/drafts/from-conversations` consumes `WeeklyOutputs::topUnanswerable()` ids-only (AiAuthoringTest cluster e2e); rendering Doc 15's |
+| FR-20 | DONE | DecisionLogTest + OutcomeEnrichment + WeeklyOutputsTest (top-10 unanswerable ids-only seam, calibration curve, RG queue); the one-click KB draft is BUILT: `POST admin/kb/drafts/from-conversations` consumes `WeeklyOutputs::topUnanswerable()` ids-only (AiAuthoringTest cluster e2e); rendering Doc 15's · **S15:** calibration, unanswered questions and cost are on the AI report |
 | FR-21 | DONE | AiEventConsumerContractsTest — the family CLOSED at NINE after the filed amendments (ai.provider.health_changed at step 8; ai.anomaly.detected + ai.digest.ready at step 11b) |
 | NFR-01 | PARTIAL **[D19]/[OA]** | provider-bound; streaming landed (StreamingTest); STEP 0.2's live p50 ≈ 2.4 s is the standing §9 row; the nightly live leg observes real tokens |
 | NFR-02 | PARTIAL **[D19]** | persist-first proven (ClassifyPipelineTest); pipeline OVERHEAD p99 38.9 ms dev-indicative (AiBudgetsTest) — the spec's 1.2 s contains the provider's own latency |
@@ -4570,10 +4607,10 @@ The command names files later steps create (the record-note precedent): figures 
 | FS-03 | DONE | NormalizeTest (outage leaves the item untouched; retry path) |
 | FS-04 | DONE | DecisionLogTest async batching (completion unaffected); the staleness pattern is Doc 15's rendering |
 | FS-05 | DONE | ConfigVersioningTest rollback + BR-07 prevention + the digest surfaces anomalies (SupervisorTest) |
-| SS-01 | PARTIAL **[D15]/[OA]** | the data products exist (decision log, WeeklyOutputs); the 60-day KPI needs live time |
+| SS-01 | PARTIAL **[OA]** | the data products exist (decision log, WeeklyOutputs); the 60-day KPI needs live time · **S15:** the numbers are on the AI report; 60 days of live time are still needed |
 | SS-02 | DONE — [D10] CLOSED at S10 step 9 (was BS:117 at plan time; re-located by text) | top-10 unanswerable → the one-click draft, end-to-end against a cluster fixture (AiAuthoringTest: three no_grounding handoffs → intent cluster → 202 → accented draft with the questions as headings) |
 | SS-03 | DONE | RgDistressAuditTest — 50 dialogs |
-| SS-04 | PARTIAL **[D15]** | FailoverDrillTest (zero stranded; evented); the events-only post-incident REPORT is Doc 15's |
+| SS-04 | DONE | FailoverDrillTest (zero stranded; evented); the events-only post-incident REPORT is Doc 15's · **S15:** provider changes, answer time and handoffs are on the AI report (MetricFixturesTest) |
 | AC-01 | PARTIAL **[D19]** | Golden suite en+am at pinned configs; the [D12] half FLIPPED S12 steps 11-12 (run_form execution = the flow engine + ActiveFlowProvider seam, TelegramFlowTest; the CSAT join = CaptureTest); [D19] load half stays |
 | AC-02 … AC-09 | COVERED | traceability rows (all automated, every one flipped in its step) |
 | AC-10 | PARTIAL **[OA]** | metering + quota proven (QuotaEnforcementTest); the monthly invoice reconciliation is the owner's calendar |

@@ -8,7 +8,7 @@ use App\Domain\Reports\Store\Fact;
 
 /**
  * One kind of object that numbers are counted from. `facts()` reads the truth as it is NOW and answers every fact
- * the object stands for — never "what this event adds" (ADR 0060). An object that no longer counts answers [].
+ * the object stands for — never "what this event adds" (ADR 0065). An object that no longer counts answers [].
  */
 interface FactSource
 {

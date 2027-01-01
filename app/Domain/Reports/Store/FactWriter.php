@@ -9,7 +9,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 /**
- * Replaces the facts of one source object with the ones just derived (ADR 0060). Rows that did not change stay, so
+ * Replaces the facts of one source object with the ones just derived (ADR 0065). Rows that did not change stay, so
  * a repeated event writes nothing. Answers which (fact, hour) buckets are no longer right.
  *
  * Facts older than the event history cannot be derived again (Doc 01 NFR-07: events live 13 months), so

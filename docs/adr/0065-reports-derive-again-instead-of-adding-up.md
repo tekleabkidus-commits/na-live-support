@@ -1,4 +1,4 @@
-# 0060 — The reports derive an object again instead of adding events up
+# 0065 — The reports derive an object again instead of adding events up
 
 ## Status
 Accepted — decided in session 15 (P15-1 to P15-6), 2027-01-01. Departs from the letter of Doc 15 T-02, keeps what it asks for.

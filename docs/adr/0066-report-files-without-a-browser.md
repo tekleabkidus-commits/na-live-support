@@ -1,4 +1,4 @@
-# 0061 — Report files without a browser and without a spreadsheet package
+# 0066 — Report files without a browser and without a spreadsheet package
 
 ## Status
 Accepted — decided in session 15 (P15-15), 2027-01-01. Departs from the letter of Doc 15 T-05. Adds no dependency. Builds on ADR 0009.

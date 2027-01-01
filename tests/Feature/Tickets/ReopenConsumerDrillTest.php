@@ -69,7 +69,7 @@ test('ADR 0011: the dispatch map is a registry, and message.received maps to exa
         // Doc 13 (S13 step 5): PreChat lands form answers that rode the message's envelope
         // (fixture doc13.json) — the pin moves WITH the registry change, the routine line.
         App\Jobs\Webchat\PreChatConsumer::class,
-        // Doc 15 (S15): ReportTouchConsumer joins DELIBERATELY and LAST (FR-04, ADR 0060; fixture doc15.json): it notes which
+        // Doc 15 (S15): ReportTouchConsumer joins DELIBERATELY and LAST (FR-04, ADR 0065; fixture doc15.json): it notes which
         // numbers are to be counted again, after every consumer a customer waits for.
         App\Jobs\Reports\ReportTouchConsumer::class,
     ])

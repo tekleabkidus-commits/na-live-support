@@ -247,7 +247,7 @@ final class ConsumerRegistry
     public static function map(): array
     {
         $map = self::MAP;
-        // Doc 15 T-02 (ADR 0060): the reports listen to whatever can change a number, about ninety events. That list is
+        // Doc 15 T-02 (ADR 0065): the reports listen to whatever can change a number, about ninety events. That list is
         // theirs and stands where the facts are made; it joins the map here, last, so that a report never delays a reply.
         foreach (ReportTouchConsumer::events() as $eventName) {
             $map[$eventName][] = ReportTouchConsumer::class;

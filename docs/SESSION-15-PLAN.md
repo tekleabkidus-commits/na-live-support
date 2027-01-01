@@ -24,7 +24,7 @@ Order of work (§21): registry and three golden metrics (first reply, SLA attain
 
 | No | Decision | Why |
 |---|---|---|
-| P15-1 | **Re-derive instead of accumulate** (deviation from T-02's “ON CONFLICT accumulate with event-id dedupe sets”). An event only names the object that changed; the projector replaces all facts of that object. | Repeated, late and disordered events, spam marks and unmarks, merges and edits all converge to the same rows, with no dedupe set to lose. It is the pattern of `RollupConsumer` and `ListProjector` in this repository. ADR 0060. |
+| P15-1 | **Re-derive instead of accumulate** (deviation from T-02's “ON CONFLICT accumulate with event-id dedupe sets”). An event only names the object that changed; the projector replaces all facts of that object. | Repeated, late and disordered events, spam marks and unmarks, merges and edits all converge to the same rows, with no dedupe set to lose. It is the pattern of `RollupConsumer` and `ListProjector` in this repository. ADR 0065. |
 | P15-2 | Two tables: `report_facts` (what drill-down lists, 13 months) and `reports_aggregates` (what numbers are read from, for ever). | BR-06: a number and its list come from the same rows, so they cannot disagree. |
 | P15-3 | Median and p90 come from a value→count map kept in each bucket, so they are exact over any range. Median is the mean of the two middle values, p90 the nearest rank. | A median of medians would be a wrong number. |
 | P15-4 | Buckets start on the full hour of the company's time zone and are stored as UTC instants. For whole-hour zones this is the UTC hour of EC-01. Days and closed months are rolled up from them. | A zone like +05:30 would otherwise cut every day in the wrong place. A 25-hour day has 25 buckets. |
@@ -38,7 +38,7 @@ Order of work (§21): registry and three golden metrics (first reply, SLA attain
 | P15-12 | **Active conversations** is given per day (average and peak). | Hours cannot be added for a distinct count, and an approximate number would break the one-truth rule. |
 | P15-13 | Numbers with no department (widget loads, SMS campaigns, article views) are shown to people with the scope All only. Others read that the number is company-wide. | A narrower scope must not see what it cannot attribute. |
 | P15-14 | Responsible-gaming rows carry a mark and are left out for people without `customers.rg_flag.view`. | Doc 08 BR-03: absent, not hidden. |
-| P15-15 | PDF with the dompdf already in the lock file; Excel written as a stream with PHP's own Zip and XML writers. No Browsershot and no Laravel Excel. | Both would be new packages (one with a browser). ADR 0009 already chose dompdf and its Ethiopic fonts. ADR 0061. |
+| P15-15 | PDF with the dompdf already in the lock file; Excel written as a stream with PHP's own Zip and XML writers. No Browsershot and no Laravel Excel. | Both would be new packages (one with a browser). ADR 0009 already chose dompdf and its Ethiopic fonts. ADR 0066. |
 | P15-16 | The live floor is rebuilt from the truth at most once a second per company after an event, kept in Redis with an end time, and announced on `tenant.{id}.supervisor` with a version number only. Each screen then fetches what its viewer may see. | T-03 asks for counters with truth-syncs. Rebuilding is a truth-sync each time, so a counter cannot drift; and no name crosses the channel (SEC-05). |
 | P15-17 | A shared dashboard is computed for each viewer. “As role X” in the preview uses that role's scopes with the previewer's own teams, and never shows more than the previewer may see. | FR-15 without giving rights away. |
 | P15-18 | A TV screen opens with a link that holds a one-dashboard display token. It can read that dashboard only, as its creator's scope, without personal numbers. It ends when it is revoked, when it expires, or when its creator loses the right. | SEC-04, US-05. |
@@ -46,7 +46,7 @@ Order of work (§21): registry and three golden metrics (first reply, SLA attain
 
 ## 3. Where the three sessions meet (Documents 15, 16, 17)
 
-Shared files are touched with small, separate blocks: `registries/*.php`, `routes/web.php`, `routes/api.php`, `routes/channels.php`, `routes/console.php`, `ConsumerRegistry`, `EventCatalog`, `lang/*`, the Backoffice menu. Migrations carry the date 2027-01-01 with the numbers 0015xx. ADR numbers start at 0060.
+Shared files are touched with small, separate blocks: `registries/*.php`, `routes/web.php`, `routes/api.php`, `routes/channels.php`, `routes/console.php`, `ConsumerRegistry`, `EventCatalog`, `lang/*`, the Backoffice menu. Migrations carry the date 2027-01-01 with the numbers 0015xx. ADR numbers are 0065 and 0066 (Document 16 uses 0060 to 0063, Document 17 uses 0071 and 0072).
 
 - Document 16 delivers notifications: Doc 15 calls one class (`ReportDelivery`) and nothing else.
 - Document 17 reads the audit log: Doc 15 writes through the existing `AuditLogger` and adds keys to `registries/audit-coverage.php`.
