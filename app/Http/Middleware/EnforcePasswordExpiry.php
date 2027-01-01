@@ -4,12 +4,10 @@ declare(strict_types=1);
 
 namespace App\Http\Middleware;
 
+use App\Domain\Auth\Password\PasswordExpiry;
 use App\Models\User;
 use App\Support\Problem\ErrorCode;
 use App\Support\Problem\ProblemDetails;
-use App\Support\Settings\SettingsRepository;
-use App\Support\Tenancy\RunsWithinTenant;
-use App\Support\Tenancy\TenantContext;
 use Carbon\CarbonImmutable;
 use Closure;
 use Illuminate\Http\Request;
@@ -34,17 +32,11 @@ use Symfony\Component\HttpFoundation\Response;
  * and PasswordPolicyTest's sabotage clause is "unwire it and two tests go
  * red", not a re-proof of date arithmetic.
  *
- * THE COMPARISON READS password_changed_at — the column FR-15 says an
- * admin-forced expiry can move independently of password_set_at. A user with
- * NO password_changed_at (pre-lifecycle accounts) is treated as not expired:
- * max-age is an operator policy over changes the platform has seen, not a
- * retroactive lockout of every account older than the feature.
+ * The comparison itself is PasswordExpiry's, shared with the Security page.
  * ─────────────────────────────────────────────────────────────────────────────
  */
 final class EnforcePasswordExpiry
 {
-    use RunsWithinTenant;
-
     /**
      * Route names an expired-password principal may still reach.
      */
@@ -54,10 +46,7 @@ final class EnforcePasswordExpiry
         'auth.logout',
     ];
 
-    public function __construct(
-        private readonly SettingsRepository $settings,
-        private readonly TenantContext $context,
-    ) {}
+    public function __construct(private readonly PasswordExpiry $expiry) {}
 
     /**
      * @param  Closure(Request): Response  $next
@@ -70,35 +59,8 @@ final class EnforcePasswordExpiry
             return $next($request); // guests have no password to expire
         }
 
-        // READ UNDER THE USER'S OWN TENANT, explicitly. On the staff API this
-        // middleware runs after `tenant:staff_session` and the bind is a
-        // no-op; on the WEB group no tenant middleware exists, and an unbound
-        // SettingsRepository::get() throws — which 500'd every authenticated
-        // page the moment this middleware was first wired. Caught by the
-        // browser suite only: the pest suite cannot render the one
-        // authenticated web page (no Vite manifest in stage 3), which is
-        // exactly why the browser stage exists.
-        $maxAgeDays = $this->withinTenant(
-            $user->tenantId(),
-            fn (): int => $this->maxAgeDays(),
-            $this->context,
-        );
-
-        if ($maxAgeDays <= 0) {
-            return $next($request); // 0 = disabled, the spec default
-        }
-
-        $changedAt = $user->getAttribute('password_changed_at');
-
-        if (! $changedAt instanceof \DateTimeInterface) {
-            return $next($request);
-        }
-
-        $expired = CarbonImmutable::instance($changedAt)
-            ->addDays($maxAgeDays)
-            ->lessThanOrEqualTo(CarbonImmutable::now());
-
-        if (! $expired || in_array($request->route()?->getName(), self::ALLOWED_ROUTES, true)) {
+        if (in_array($request->route()?->getName(), self::ALLOWED_ROUTES, true)
+            || ! $this->expiry->hasExpired($user, CarbonImmutable::now())) {
             return $next($request);
         }
 
@@ -110,13 +72,6 @@ final class EnforcePasswordExpiry
             );
         }
 
-        return redirect()->route('auth.security.page')->with('status', 'password_expired');
-    }
-
-    private function maxAgeDays(): int
-    {
-        $value = $this->settings->get('auth.password.max_age_days');
-
-        return is_numeric($value) ? (int) $value : 0;
+        return redirect()->route('auth.security.page');
     }
 }

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Jobs\Webchat;
 
+use App\Domain\Foundation\Tenancy\OutboundGate;
 use App\Domain\Routing\Estimator\Estimator;
 use App\Domain\Routing\Waiting\WaitingSets;
 use App\Domain\Webchat\Realtime\WebchatPusher;
@@ -43,6 +44,10 @@ final class QueuePositionPush extends OutboxConsumer
     /** @return int frames pushed (the fan-out figure; tests read it) */
     public function handle(Estimator $estimator, WaitingSets $waiting, WebchatPusher $pusher, TenantCache $cache): int
     {
+        if (! app(OutboundGate::class)->isOpen()) {
+            return 0; // Doc 01 FR-05: nobody is serving this line now, so no number may move on the visitor's screen
+        }
+
         /** @var object{name: string, payload: string}|null $event */
         $event = DB::table('events')->where('id', $this->eventId)->first(['name', 'payload']);
         if ($event === null) {

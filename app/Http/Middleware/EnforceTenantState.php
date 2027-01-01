@@ -4,13 +4,16 @@ declare(strict_types=1);
 
 namespace App\Http\Middleware;
 
+use App\Domain\Foundation\Tenancy\ReadOnlyDoors;
 use App\Domain\Foundation\Tenancy\TenantState;
 use App\Models\Tenant;
 use App\Support\Problem\ErrorCode;
 use App\Support\Problem\ProblemDetails;
 use App\Support\Tenancy\TenantContext;
 use Closure;
+use Illuminate\Auth\SessionGuard;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cookie;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -34,14 +37,18 @@ use Symfony\Component\HttpFoundation\Response;
  */
 final class EnforceTenantState
 {
-    public function __construct(private readonly TenantContext $context) {}
+    /** In the fresh session of somebody who was just signed out: why (read by ShareStanding). */
+    public const CLOSED_STATE = 'auth.tenant_closed';
+
+    public function __construct(private readonly TenantContext $context, private readonly ReadOnlyDoors $doors) {}
 
     /**
      * @param  Closure(Request): Response  $next
      */
     public function handle(Request $request, Closure $next, string $surface): Response
     {
-        $state = $this->state();
+        $tenant = $this->tenant();
+        $state = $tenant->state();
 
         $permitted = match ($surface) {
             'staff' => $state->allowsStaffLogin(),
@@ -55,10 +62,19 @@ final class EnforceTenantState
         };
 
         if (! $permitted) {
+            if ($surface === 'staff') {
+                $this->endSession($request, $state);
+
+                // EC-03: a page shows the sign-in card with the banner, not a problem document.
+                if (! $request->expectsJson() && ! $request->is('api/*')) {
+                    return redirect('/login');
+                }
+            }
+
             return ProblemDetails::response(
                 code: ErrorCode::TenantStateForbidden,
                 status: 403,
-                detail: __('foundation.tenant.state_forbidden', ['state' => $state->value]),
+                detail: __('foundation.tenant.state_forbidden', ['state' => __('foundation.tenant.state_name.'.$state->value)]),
                 extra: [
                     // §8/§9: a suspended tenant shows a non-dismissable banner. The
                     // API contract carries the i18n key so every surface renders the
@@ -70,17 +86,46 @@ final class EnforceTenantState
             );
         }
 
+        // FS-03. Both surfaces a company itself acts on: its staff, and its machines with their keys.
+        if ($surface !== 'inbound') {
+            $readOnly = $tenant->getAttribute('read_only_since') !== null;
+            $request->attributes->set(ReadOnlyDoors::HEADER, $readOnly);
+
+            if ($readOnly && $this->doors->refuses($request)) {
+                // In the reader's language: on the staff API that is applied only after this middleware.
+                return app(ApplyUserLocale::class)->handle($request, fn (): Response => $this->doors->answer());
+            }
+        }
+
         return $next($request);
     }
 
-    private function state(): TenantState
+    /**
+     * EC-03: "session invalidated, banner login screen". "Remember me" goes too, or the sign-in
+     * page would let the browser straight back in and the two pages would send it in a circle.
+     */
+    private function endSession(Request $request, TenantState $state): void
+    {
+        $guard = auth('staff');
+
+        if (! $request->hasSession() || ! $guard instanceof SessionGuard) {
+            return;
+        }
+
+        $guard->forgetUser(); // not logout(): that saves the person's row (see EnforceSessionLifetime)
+        $request->cookies->remove($guard->getRecallerName());
+        Cookie::queue(Cookie::forget($guard->getRecallerName()));
+        $request->session()->invalidate();
+        $request->session()->regenerateToken();
+        $request->session()->put(self::CLOSED_STATE, $state->value);
+    }
+
+    private function tenant(): Tenant
     {
         // The context is bound by ResolveTenant, which ran first and already knows
         // the state — but re-reading it here means a suspension that lands between
         // resolution and this check still takes effect, and EC-03's "next request"
         // guarantee does not depend on ordering luck.
-        $tenant = Tenant::query()->findOrFail($this->context->tenantId());
-
-        return $tenant->state();
+        return Tenant::query()->findOrFail($this->context->tenantId());
     }
 }

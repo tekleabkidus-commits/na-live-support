@@ -13,6 +13,7 @@ use App\Domain\Conversations\Adapters\SendResult;
 use App\Domain\Conversations\Adapters\SendState;
 use App\Domain\Conversations\Storage\MessageRepository;
 use App\Domain\Customers\Blocking\CustomerSendGuard;
+use App\Domain\Foundation\Tenancy\OutboundGate;
 use App\Models\Conversation;
 use App\Models\Message;
 use App\Support\Audit\AuditActor;
@@ -81,6 +82,7 @@ final class LaneWorker
         private readonly ChannelHealthTracker $health,
         private readonly CustomerSendGuard $customerGuard,
         private readonly LaneRepair $repair,
+        private readonly OutboundGate $gate,
     ) {}
 
     /**
@@ -99,6 +101,11 @@ final class LaneWorker
 
         foreach ($this->lanes->activeLanes() as $conversationId) {
             if ($beforeEachLane !== null && ! $beforeEachLane()) {
+                break;
+            }
+            // Doc 01 FR-05: the company was suspended meanwhile. Its replies stay in their lanes, in order,
+            // and go when it is active again. Asked before each chat, because one round can take long.
+            if (! $this->gate->isOpen()) {
                 break;
             }
             $attempts += $this->processLane($conversationId, $now, $clock ?? static fn (): CarbonImmutable => $now) ? 1 : 0;

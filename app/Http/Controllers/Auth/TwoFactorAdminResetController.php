@@ -22,9 +22,8 @@ use Illuminate\Http\Request;
  * request must carry the target's exact name, so a mis-clicked row in the
  * admin UI cannot silently strip someone's second factor. High-visibility
  * audit (`auth.2fa.reset_by_admin`, admin recorded as actor) is the §4.8
- * counterweight to how much power this route holds; the permission
- * `admin.2fa.reset` is DECLARED here and enforced when Doc 03's resolver
- * lands (RequirePermission's documented seam).
+ * counterweight to how much power this route holds, and it needs its own
+ * permission, `admin.2fa.reset`.
  *
  * The target's sessions are ALL revoked — including whatever session a phone
  * thief might be holding, which is half the reason the reset exists. The
@@ -50,7 +49,10 @@ final class TwoFactorAdminResetController extends Controller
             throw new \LogicException('Admin 2FA reset requires the staff guard; no principal is present.');
         }
 
-        $validated = $request->validate(['confirm_name' => ['required', 'string', 'max:255']]);
+        $validated = $request->validate(
+            ['confirm_name' => ['required', 'string', 'max:255']],
+            ['confirm_name' => (string) __('auth.2fa.confirm_name_mismatch')], // C-08: the framework's own text is English only
+        );
         $input = is_array($validated) ? $validated : [];
         $confirmName = is_string($input['confirm_name'] ?? null) ? $input['confirm_name'] : '';
 

@@ -26,8 +26,8 @@ use Symfony\Component\HttpFoundation\Response;
 /**
  * The Staff screen (owner ruling, ADR 0022): list, add, resend an invitation.
  *
- * Unlock, disable and role change are NOT here. They already exist
- * (AdminUsersController, RbacRolesController) with their own keys, audits and rails, and
+ * Unlock, disable, role change and clearing two-step sign-in are NOT here. They already exist
+ * (AdminUsersController, RbacRolesController, TwoFactorAdminResetController) with their own keys, audits and rails, and
  * the page calls those doors as they are.
  */
 final class StaffController extends Controller
@@ -56,6 +56,8 @@ final class StaffController extends Controller
             ];
         }
 
+        $can = $this->capabilities->for($actor, 'Admin/Staff/Staff');
+
         // C-05: cursor pagination. UUIDv7 ids order by creation, newest person first.
         $page = User::query()->whereNull('service_account_at')->orderByDesc('id')->cursorPaginate(self::PER_PAGE);
 
@@ -70,11 +72,13 @@ final class StaffController extends Controller
                 'role' => is_string($roleId) ? ($roles[$roleId] ?? null) : null,
                 'status' => $this->status($user, $now),
                 'is_self' => $user->identifier() === $actor->identifier(),
+                // FR-08, and only for who may act on it: whose password stands alone is not news for everyone.
+                'can_clear_two_factor' => $can['admin.2fa.reset'] && $user->hasTwoFactorEnabled() && $user->identifier() !== $actor->identifier(),
             ];
         }
 
         return Inertia::render('Admin/Staff/Staff', [
-            'can' => $this->capabilities->for($actor, 'Admin/Staff/Staff'),
+            'can' => $can,
             'copy' => __('staff.ui'),
             'chrome' => __('rbac.ui.shell'),
             'initials' => $this->initials($actor),
