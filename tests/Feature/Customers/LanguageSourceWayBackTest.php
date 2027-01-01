@@ -9,9 +9,10 @@ it('the update for "the customer chose the language" can be taken back with rows
     $ids = [];
     foreach (['a', 'b'] as $company) {
         bindTenant(createTenant());
-        $ids[] = (string) App\Models\Customer::query()->create(['display_name' => 'Fixture '.$company, 'is_shell' => true, 'created_source' => 'staff', 'language' => 'am', 'language_source' => 'customer'])->getKey();
+        $ids[] = (string) App\Models\Customer::query()->create(['display_name' => 'Fixture '.$company, 'is_shell' => true, 'created_source' => 'staff'])->getKey();
     }
     commitFixtures();
+    DB::connection('pgsql_platform')->table('customers')->whereIn('id', $ids)->update(['language' => 'am', 'language_source' => 'customer']);
     $migration = require database_path('migrations/2027_01_01_020000_customer_may_choose_the_language.php');
     $asMigrator = static function (Closure $run): void {
         $usual = DB::getDefaultConnection();
