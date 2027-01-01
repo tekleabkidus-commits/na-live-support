@@ -43,6 +43,11 @@ final class AiDecisionFacts implements FactSource
 
     public function facts(string $sourceId): array
     {
+        // The month first: with it PostgreSQL plans for one partition instead of thirteen, which takes longer than the reading itself.
+        $at = DB::scalar('SELECT created_at::text FROM ai_decisions WHERE id = ?', [$sourceId]);
+        if (! is_string($at)) {
+            return [];
+        }
         // The copilot writes for the agent on the ticket of that moment, and its log names only the conversation.
         $writtenFor = '(SELECT w.id FROM tickets w WHERE w.conversation_id = d.conversation_id AND w.origin_ticket_id IS NULL AND w.created_at <= d.created_at ORDER BY w.created_at DESC LIMIT 1)';
         $included = $this->exclusion->includedSql("coalesce(t.status, 'open')", 'd.conversation_id');
@@ -55,7 +60,7 @@ final class AiDecisionFacts implements FactSource
                LEFT JOIN customers cu ON cu.id = c.customer_id
                LEFT JOIN tickets t ON t.id = coalesce(d.ticket_id, CASE WHEN d.surface = 'copilot' THEN {$writtenFor} END)
                LEFT JOIN messages m ON m.id = (d.outcome_meta->>'message_id')::uuid AND m.conversation_id = d.conversation_id
-              WHERE d.id = ? AND (d.conversation_id IS NULL OR {$included})", [$sourceId]);
+              WHERE d.id = ? AND d.created_at = ? AND (d.conversation_id IS NULL OR {$included})", [$sourceId, $at]);
         if ($row === null) {
             return [];
         }

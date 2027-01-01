@@ -18,6 +18,7 @@ use App\Support\Tenancy\TenantContext;
 use DateTimeInterface;
 use Generator;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 /**
  * FR-08 / BR-06: the things a number was counted from. It reads the facts with the SAME conditions as MetricQuery — range,
@@ -32,6 +33,9 @@ final class DrillDown
     public const CAP = 10_000;
 
     public const PAGE = 50;
+
+    /** The year 2100 in microseconds: a made-up cursor beyond it would overflow the database's clock. */
+    private const LAST_US = 4_102_444_800_000_000;
 
     public function __construct(
         private readonly TenantContext $context,
@@ -133,8 +137,13 @@ final class DrillDown
         }
         if ($running) {
             // Open at the end of the range: it came in and nothing later of the same thing, under the same conditions, took it out.
-            $sql->add(' AND f.value > 0 AND NOT EXISTS (SELECT 1 FROM report_facts g WHERE g.tenant_id = f.tenant_id AND g.source_type = f.source_type AND g.source_id = f.source_id AND g.fact = f.fact AND g.value < 0 AND g.occurred_at >= f.occurred_at AND g.occurred_at < ?::timestamptz
-                         AND g.team_ids = f.team_ids AND g.agent_id IS NOT DISTINCT FROM f.agent_id AND g.queue_id IS NOT DISTINCT FROM f.queue_id AND g.department_id IS NOT DISTINCT FROM f.department_id AND g.priority IS NOT DISTINCT FROM f.priority)', $range->end->format(DateTimeInterface::ATOM));
+            // Whatever has left as often as it came is out first, in one pass: thirteen months of finished work are not asked one by one (NFR-04).
+            $end = $range->end->format(DateTimeInterface::ATOM);
+            $source = $this->facts->sourceOf($measure->fact);
+            $open = Cast::strings(array_column(DB::select('SELECT source_id FROM report_facts WHERE tenant_id = ? AND fact = ? AND occurred_at < ?::timestamptz GROUP BY source_id HAVING sum(value) > 0', [$this->context->tenantId(), $measure->fact, $end]), 'source_id'));
+            $sql->add(' AND f.source_type = ? AND f.source_id = ANY(?::text[])', $source, Cast::toPgArray($open))
+                ->add(' AND f.value > 0 AND NOT EXISTS (SELECT 1 FROM report_facts g WHERE g.tenant_id = f.tenant_id AND g.source_type = f.source_type AND g.source_id = f.source_id AND g.fact = f.fact AND g.value < 0 AND g.occurred_at >= f.occurred_at AND g.occurred_at < ?::timestamptz
+                         AND g.team_ids = f.team_ids AND g.agent_id IS NOT DISTINCT FROM f.agent_id AND g.queue_id IS NOT DISTINCT FROM f.queue_id AND g.department_id IS NOT DISTINCT FROM f.department_id AND g.priority IS NOT DISTINCT FROM f.priority)', $end);
         }
 
         return $sql;
@@ -325,7 +334,7 @@ final class DrillDown
     private function cursor(?string $cursor): array
     {
         $given = $cursor === null ? null : json_decode((string) base64_decode($cursor, true), true);
-        if (! is_array($given) || ! is_int($given[0] ?? null) || ! is_int($given[1] ?? null) || ! is_string($given[2] ?? null) || preg_match('/^[0-9a-f-]{36}$/', $given[2]) !== 1) {
+        if (! is_array($given) || ! is_int($given[0] ?? null) || ! is_int($given[1] ?? null) || ! is_string($given[2] ?? null) || ! Str::isUuid($given[2]) || abs($given[1]) > self::LAST_US) {
             return [0, null];
         }
 

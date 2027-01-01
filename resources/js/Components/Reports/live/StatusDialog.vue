@@ -101,7 +101,7 @@ async function run(): Promise<void> {
         </fieldset>
         <p class="lf-hintbox">
             {{ say('status.text', fill)
-            }}<template v-if="lost && agent.load > 0"> {{ say('status.text_lost') }}</template>
+            }}<template v-if="lost && agent.load > 0">{{ ' ' + say('status.text_lost') }}</template>
         </p>
         <p v-if="lost && chosen === 'online'" class="lf-warnbox">
             {{ say('status.online_lost', fill) }}

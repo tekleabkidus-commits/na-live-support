@@ -64,7 +64,7 @@ final readonly class ReportRange
     private static function date(?string $value, DateTimeZone $zone): DateTimeImmutable
     {
         $date = is_string($value) ? DateTimeImmutable::createFromFormat('!Y-m-d', $value, $zone) : false;
-        if ($date === false || $date->format('Y-m-d') !== $value) {
+        if ($date === false || $date->format('Y-m-d') !== $value || (int) $date->format('Y') < 2000) { // the year 0000 is a date to PHP and none to the database
             throw new InvalidArgumentException('a date is written as 2026-12-31');
         }
 

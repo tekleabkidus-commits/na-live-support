@@ -9,7 +9,7 @@ import type { Say } from '../shell/words';
 import ValueChoice from '../filters/ValueChoice.vue';
 import FormatChoice from './FormatChoice.vue';
 import RecipientPicker from './RecipientPicker.vue';
-import type { Format, Recipient, Schedule } from './exports';
+import { yourTime, type Format, type Recipient, type Schedule } from './exports';
 
 type Draft = { target: { kind: string; key: string }; ask: Ask; chosen: Chosen[] };
 type TargetChoice = { kind: string; key: string; title: string };
@@ -19,6 +19,7 @@ const props = defineProps<{
     draft: Draft | null;
     targets: TargetChoice[];
     zone: string;
+    offset: string;
     scope: string;
     presets: string[];
     dimensions: string[];
@@ -87,6 +88,9 @@ const chipText = (dimension: string, values: Chosen[]): string =>
     `${dimName(dimension)}: ${values.map((one) => one.label).join(', ')}`;
 const seesLess = computed(() => recipients.value.filter((one) => one.sees));
 const moment = computed(() => `${time.value} ${props.zone}`);
+const mine = computed(() =>
+    yourTime(`${new Date().toISOString().slice(0, 10)}T${time.value}:00${props.offset}`, props.say),
+);
 
 function pickCadence(event: Event): void {
     cadence.value = (event.target as HTMLSelectElement).value as Schedule['cadence'];
@@ -465,7 +469,12 @@ async function save(): Promise<void> {
                             </p>
                         </div>
                         <p class="rx-note">
-                            {{ say('editor.zone', { zone }) }} {{ say('editor.mail') }}
+                            {{ say('editor.zone', { zone }) }}
+                            <template v-if="mine"
+                                ><span data-testid="schedule-your-time">{{ mine }}</span
+                                >.
+                            </template>
+                            {{ say('editor.mail') }}
                         </p>
                     </div>
                     <footer class="rx-foot">

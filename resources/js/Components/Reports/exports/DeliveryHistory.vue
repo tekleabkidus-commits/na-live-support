@@ -134,7 +134,7 @@ onBeforeUnmount(() => clearTimeout(timer));
                 </div>
                 <footer class="rx-runs-n">
                     {{ say('history.note')
-                    }}<template v-if="answer?.more"> {{ say('history.more') }}</template>
+                    }}<template v-if="answer?.more">{{ ' ' + say('history.more') }}</template>
                 </footer>
             </div>
         </div>

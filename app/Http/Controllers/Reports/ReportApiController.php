@@ -12,7 +12,9 @@ use App\Domain\Reports\Registry\MetricRegistry;
 use App\Domain\Reports\Store\ReportHealth;
 use App\Domain\Reports\Support\Cast;
 use App\Http\Controllers\Controller;
+use App\Models\PersonalAccessToken;
 use App\Models\User;
+use App\Support\Auth\Tokens\TokenScopeGate;
 use App\Support\Problem\ErrorCode;
 use App\Support\Problem\ProblemDetails;
 use App\Support\Quota\Quota;
@@ -30,7 +32,7 @@ use InvalidArgumentException;
  */
 final class ReportApiController extends Controller
 {
-    public function show(Request $request, string $key, MetricRegistry $registry, PanelReader $panels, QuotaMeter $quota): JsonResponse
+    public function show(Request $request, string $key, MetricRegistry $registry, PanelReader $panels, QuotaMeter $quota, TokenScopeGate $gate): JsonResponse
     {
         try {
             $quota->allow(Quota::ApiRequestsPerMinute); // Doc 01 NFR-06, SEC-05: before any work; 429 names the quota
@@ -62,7 +64,7 @@ final class ReportApiController extends Controller
         }
         /** @var User $user */
         $user = $request->user();
-        $answer = $panels->read($spec, $ask->range, $ask->filters, ReportViewer::of($user), app()->getLocale(), $ask->compare);
+        $answer = $panels->read($spec, $ask->range, $ask->filters, $this->viewer($user, $gate), app()->getLocale(), $ask->compare);
         $state = Cast::str($answer['state'] ?? null) ?? 'error';
         if (! in_array($state, ['ok', 'empty'], true)) {
             [$code, $status] = match ($state) {
@@ -75,5 +77,14 @@ final class ReportApiController extends Controller
         }
 
         return response()->json(['key' => $key, 'ask' => $ask->toArray(), 'health' => app(ReportHealth::class)->now()['state']] + $answer);
+    }
+
+    /** The person behind the key, with no right that was not given to the key as well (Doc 02 T-05: abilities ∩ the owner's rights). */
+    private function viewer(User $user, TokenScopeGate $gate): ReportViewer
+    {
+        $token = $user->currentAccessToken();
+        $has = static fn (string $right): bool => $token instanceof PersonalAccessToken && $gate->allows($token, $user, $right);
+
+        return ReportViewer::of($user)->atMost(people: $has('reports.agents.individual'), rg: $has('customers.rg_flag.view'));
     }
 }

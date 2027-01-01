@@ -4,9 +4,11 @@ import type { ReportNav } from './nav';
 
 defineProps<{ groups: NonNullable<ReportNav['groups']>; active: string }>();
 
-// B5-S04 draws a glyph before the five supervision rows; the families have none.
+// B5-S04 draws a glyph before the supervision rows; the families have none.
 const GLYPHS: Record<string, string> = {
     live: '◉',
+    rescue: '⚑',
+    organization: '⌗',
     home: '▤',
     dashboards: '◫',
     exports: '⇩',

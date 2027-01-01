@@ -9,7 +9,7 @@ import { sayer, type Copy } from '../../Components/Reports/shell/words';
 import type { Ask, Chosen } from '../../Components/Reports/shell/ask';
 import DeliveryHistory from '../../Components/Reports/exports/DeliveryHistory.vue';
 import ScheduleEditor from '../../Components/Reports/exports/ScheduleEditor.vue';
-import type { Schedule } from '../../Components/Reports/exports/exports';
+import { yourTime, type Schedule } from '../../Components/Reports/exports/exports';
 
 const props = defineProps<{
     copy: Copy;
@@ -18,6 +18,8 @@ const props = defineProps<{
     schedules: Schedule[];
     targets: { kind: string; key: string; title: string }[];
     zone: string;
+    /** the company's offset today: "+03:00" */
+    offset: string;
     scope: string;
     presets: string[];
     dimensions: string[];
@@ -166,7 +168,14 @@ const FIX: Record<string, string> = {
                             <span aria-hidden="true">▲</span> {{ say('schedules.last_failed') }}
                         </p>
                     </div>
-                    <span class="rx-mono rx-next">{{ one.next ?? '—' }}</span>
+                    <span class="rx-mono rx-next"
+                        >{{ one.next ?? '—'
+                        }}<small
+                            v-if="yourTime(one.next_at, say)"
+                            data-testid="schedule-your-time"
+                            >{{ yourTime(one.next_at, say) }}</small
+                        ></span
+                    >
                     <span>{{ say('dialog.format_name.' + one.format) }}</span>
                     <span
                         >{{ one.owner
@@ -254,6 +263,7 @@ const FIX: Record<string, string> = {
             :draft="editing === 'new' ? draft : null"
             :targets="targets"
             :zone="zone"
+            :offset="offset"
             :scope="scope"
             :presets="presets"
             :dimensions="dimensions"

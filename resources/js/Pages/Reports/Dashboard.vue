@@ -212,6 +212,8 @@ const dictionary = ref(new Map<string, Entry>());
 const offer = ref<Offer | null>(null);
 const offerFailed = ref(false);
 let question = 0;
+/** The last change, on its way to come back made sound: what is stored is the sound one. */
+let settling: Promise<void> = Promise.resolve();
 
 async function readDictionary(): Promise<boolean> {
     if (dictionary.value.size > 0) return true;
@@ -242,7 +244,7 @@ async function askOffer(made: boolean): Promise<void> {
     if (made) {
         const spec = answer.data.spec;
         widgets.value = widgets.value.map((one) =>
-            one.id === widget.id ? { ...one, spec: { ...spec, title: widget.spec.title } } : one,
+            one.id === widget.id ? { ...one, spec: { ...spec, title: one.spec.title } } : one,
         );
         widgets.value = grow(widgets.value, widget.id);
         load([widget.id]);
@@ -260,7 +262,7 @@ function changeSpec(of: string, spec: Spec): void {
     if (selected.value !== of) selected.value = of;
     const shows = (one?: Spec): string => JSON.stringify(plain({ ...one, title: null }));
     if (shows(old) === shows(spec)) return; // only its title
-    void nextTick(() => askOffer(true));
+    settling = nextTick(() => askOffer(true));
 }
 function remember(
     dimension: string,
@@ -432,6 +434,7 @@ const nameError = ref(false);
 const nameInput = ref<HTMLInputElement | null>(null);
 
 async function save(): Promise<boolean> {
+    if (saving.value) return false;
     nameError.value = name.value.trim() === '';
     if (nameError.value) {
         nameInput.value?.focus();
@@ -440,12 +443,15 @@ async function save(): Promise<boolean> {
     saving.value = true;
     saveError.value = null;
     wrong.value = {};
-    const body = {
-        name: name.value.trim(),
-        widgets: widgets.value,
-        ask: askBody(ask.value),
-        version: version.value,
+    await settling;
+    // What is sent is what will be stored: a change made while the answer is on its way stays a change.
+    const typed = name.value;
+    const sent = {
+        name: typed.trim(),
+        widgets: copyOf(widgets.value),
+        ask: { ...ask.value },
     };
+    const body = { ...sent, ask: askBody(sent.ask), version: version.value };
     const answer =
         id.value === null
             ? await call<{ id: string; version?: number }>('POST', '/reports/dashboards', body)
@@ -465,9 +471,9 @@ async function save(): Promise<boolean> {
     const isNew = id.value === null;
     id.value = answer.data.id;
     version.value = answer.data.version ?? 1;
-    saved.value = { name: name.value.trim(), widgets: copyOf(widgets.value) };
-    opening.value = { ...ask.value };
-    name.value = saved.value.name;
+    saved.value = { name: sent.name, widgets: sent.widgets };
+    opening.value = sent.ask;
+    if (name.value === typed) name.value = sent.name;
     status.value = say('page.saved');
     if (isNew) {
         // The address of what was just made, without drawing the page again.

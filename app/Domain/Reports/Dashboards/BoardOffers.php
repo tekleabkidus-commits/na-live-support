@@ -96,17 +96,18 @@ final class BoardOffers
      */
     private function ways(PanelSpec $spec, Metric $chosen): array
     {
-        $out = [];
-        foreach ($this->registry->working() as $metric) {
-            $keys = $spec->metrics;
-            $keys[0] = $metric->key;
-            if ($metric->base === $chosen->base && $this->sound($spec, array_values(array_unique($keys)))) {
-                $words = [__('reports_builder.how.'.$metric->aggregation), $metric->clock === null ? '' : __('reports_builder.clock.'.$metric->clock)];
-                $out[] = ['key' => $metric->key, 'how' => implode(' · ', array_filter($words, static fn (mixed $word): bool => is_string($word) && $word !== ''))];
-            }
+        $ways = array_filter($this->registry->working(), function (Metric $metric) use ($spec, $chosen): bool {
+            return $metric->base === $chosen->base && $this->sound($spec, array_values(array_unique([$metric->key, ...array_slice($spec->metrics, 1)])));
+        });
+        if (count($ways) < 2) {
+            return []; // one way is no choice, and most of those have no word for it here
         }
 
-        return count($out) > 1 ? $out : [];
+        return array_values(array_map(static function (Metric $metric): array {
+            $words = [__('reports_builder.how.'.$metric->aggregation), $metric->clock === null ? '' : __('reports_builder.clock.'.$metric->clock)];
+
+            return ['key' => $metric->key, 'how' => implode(' · ', array_filter($words, static fn (mixed $word): bool => is_string($word) && $word !== ''))];
+        }, $ways));
     }
 
     private function canLead(PanelSpec $spec, Metric $metric, ReportViewer $viewer): bool

@@ -78,7 +78,7 @@ final class AiContactFacts implements FactSource
         $rg = $this->scope->rgAbsent('d');
         /** @var list<object{id: string, action: ?string, intent: ?string, us: int|string, rg: bool, reason: ?string, ticket_id: ?string}> $turns */
         $turns = DB::select('SELECT d.id, d.action, d.intent, '.EventTime::us('d.created_at').' AS us, NOT '.$rg." AS rg, d.ticket_id,
-                    coalesce((SELECT e.payload->>'reason' FROM events e WHERE e.tenant_id = d.tenant_id AND e.name = 'ai.handoff.created' AND coalesce(e.payload->>'ticket_id', e.payload->>'source_ticket_id') = d.ticket_id::text AND e.payload->>'decision_id' = d.id::text LIMIT 1),
+                    coalesce((SELECT e.payload->>'reason' FROM events e WHERE e.tenant_id = d.tenant_id AND e.name = 'ai.handoff.created' AND e.occurred_at BETWEEN d.created_at - interval '1 day' AND d.created_at + interval '1 day' AND coalesce(e.payload->>'ticket_id', e.payload->>'source_ticket_id') = d.ticket_id::text AND e.payload->>'decision_id' = d.id::text LIMIT 1),
                              d.response_payload->>'handoff_reason') AS reason
                FROM ai_decisions d
               WHERE d.conversation_id = ? AND d.surface = 'chatbot' AND (d.task = 'chatbot_turn' OR d.action = 'handoff')

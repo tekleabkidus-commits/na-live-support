@@ -109,8 +109,9 @@ final class ScheduleRunner
         $rows = DB::select('SELECT '.ScheduleRow::COLUMNS." FROM report_schedules s WHERE s.tenant_id = ? AND s.state = 'active' AND s.deleted_at IS NULL AND s.filters->>'zone' IS DISTINCT FROM ? AND s.next_run_at > clock_timestamp() LIMIT 200", [$this->context->tenantId(), $zone]);
         foreach ($rows as $row) {
             $schedule = ScheduleRow::from($row);
-            DB::update("UPDATE report_schedules SET next_run_at = ?, filters = filters || jsonb_build_object('zone', ?::text) WHERE tenant_id = ? AND id = ?",
-                [$schedule->cadence->after($this->store->now(), new DateTimeZone($zone))->format('Y-m-d H:i:sP'), $zone, $this->context->tenantId(), $schedule->id]);
+            // Somebody who saves it in this moment has the new zone already, and maybe another hour: theirs stands.
+            DB::update("UPDATE report_schedules SET next_run_at = ?, filters = filters || jsonb_build_object('zone', ?::text) WHERE tenant_id = ? AND id = ? AND filters->>'zone' IS DISTINCT FROM ?",
+                [$schedule->cadence->after($this->store->now(), new DateTimeZone($zone))->format('Y-m-d H:i:sP'), $zone, $this->context->tenantId(), $schedule->id, $zone]);
         }
     }
 

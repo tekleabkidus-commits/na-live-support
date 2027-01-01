@@ -462,7 +462,7 @@ FR-22/FR-13: a 30-day undo executed â€” pre-merge pointers restored byte-identic
 - **Schema version:** 1
 - **Payload:** `tenant_id`, `survivor_id`, `restored_id`, `snapshot_id`
 - **Producers:** Doc08/UnmergeCustomer
-- **Consumers:** Doc07/ListProjector, Doc08/SearchIndexer, Doc08/Rollups, Doc17/Audit
+- **Consumers:** Doc07/ListProjector, Doc08/SearchIndexer, Doc08/Rollups, Doc17/Audit, Doc15/Reporting
 
 ## `customer.updated`
 
@@ -471,7 +471,7 @@ FR-22/FR-01: profile attributes changed (display_name, language, country, tagsâ€
 - **Schema version:** 1
 - **Payload:** `tenant_id`, `customer_id`, `changed`
 - **Producers:** Doc08/CustomerProfile
-- **Consumers:** Doc08/SearchIndexer, Doc07/ListProjector, Doc17/Audit
+- **Consumers:** Doc08/SearchIndexer, Doc07/ListProjector, Doc17/Audit, Doc15/Reporting
 
 ## `field.changed`
 

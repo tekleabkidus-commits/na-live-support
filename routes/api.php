@@ -421,7 +421,7 @@ Route::group([], function (): void {
             Route::get('token/context', [IngressProbeController::class, 'show'])->name('auth.token.context');
             // Doc 15 FR-18: one number of the dictionary by its key. The first product door on this stack.
             Route::get('reports/{key}', [App\Http\Controllers\Reports\ReportApiController::class, 'show'])
-                ->middleware('permission:reports.view')->name('reports.api.show');
+                ->middleware(['permission:reports.view', App\Http\Middleware\RefuseUnreadableText::class])->name('reports.api.show');
         });
 
     /*

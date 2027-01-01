@@ -1,4 +1,5 @@
 // The builder's one way to the server. A refusal comes back as problem details (C-04) and is shown where the person is.
+import { statusOf } from '../shell/doors';
 
 export interface Refusal {
     status: number;
@@ -45,7 +46,7 @@ export async function call<T>(
     return {
         ok: false,
         refusal: {
-            status: response.status,
+            status: statusOf(response),
             text: problem.detail ?? '',
             reason: problem.reason,
             version: problem.version,

@@ -14,6 +14,7 @@ declare(strict_types=1);
 
 return [
     'not_found' => 'There is no such number, list or report.',
+    'unreadable' => 'There is a character in it that cannot be read. Type it again instead of pasting it.',
 
     'metric' => [
         // ── Agent ───────────────────────────────────────────────────────────
@@ -243,6 +244,11 @@ return [
             'label' => 'Article views',
             'formula' => 'Times an article was opened.',
             'counts' => 'Every opening, in every place where articles can be read.',
+        ],
+        'kb_inserts' => [
+            'label' => 'Articles put into replies',
+            'formula' => 'Times a person put an article into a reply.',
+            'counts' => 'Every time, on the day it was done.',
         ],
         'kb_helpful_rate' => [
             'label' => 'Found helpful',
@@ -605,7 +611,7 @@ return [
         'sla_pause_time' => [
             'label' => 'Paused time by reason',
             'formula' => 'The time in which SLA clocks stood still, added up.',
-            'counts' => 'Every pause, on the day it ended.',
+            'counts' => 'Every pause, on the day it ended. Where two reasons hold the same clock, the time belongs to the one that came first.',
         ],
 
         // ── Platform ────────────────────────────────────────────────────────

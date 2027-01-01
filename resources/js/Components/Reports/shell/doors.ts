@@ -18,6 +18,12 @@ function xsrf(): string {
     return match?.[1] ? decodeURIComponent(match[1]) : '';
 }
 
+/** An ended session is answered with the way to the sign-in page, which a fetch follows by itself: that is a 401 to us. */
+export function statusOf(response: Response): number {
+    if (response.redirected && new URL(response.url).pathname === '/login') return 401;
+    return response.status;
+}
+
 export async function knock<T>(
     url: string,
     options: { method?: string; body?: unknown; signal?: AbortSignal; keepalive?: boolean } = {},
@@ -36,10 +42,8 @@ export async function knock<T>(
     const json: unknown = await response.json().catch(() => null);
     if (!response.ok || json === null) {
         const detail = (json as { detail?: unknown } | null)?.detail;
-        throw new DoorError(
-            response.ok ? 502 : response.status,
-            typeof detail === 'string' ? detail : '',
-        );
+        const status = statusOf(response);
+        throw new DoorError(status < 400 ? 502 : status, typeof detail === 'string' ? detail : '');
     }
     return json as T;
 }

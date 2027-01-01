@@ -372,6 +372,25 @@ test.describe('the builder', () => {
         await expect(page.locator('[data-widget]')).toHaveCount(0);
     });
 
+    test('what is changed while a save is on its way is still a change (B5-H13)', async ({
+        page,
+    }) => {
+        await login(page, BOSS);
+        await open(page, 'Empty board', true);
+        let arrive = (): void => {};
+        const held = new Promise<void>((resolve) => (arrive = resolve));
+        await page.route('**/reports/dashboards/*', async (route) => {
+            if (route.request().method() === 'PUT') await held;
+            await route.continue();
+        });
+        await page.getByTestId('board-name').fill('Empty board, named');
+        await page.getByTestId('board-save').click();
+        await page.getByTestId('add-first').click();
+        arrive();
+        await expect(page.getByTestId('board-save')).toBeEnabled();
+        await expect(page.getByTestId('board-dirty')).toBeVisible();
+    });
+
     test('two editors: the second is told, and can keep the work as a copy', async ({
         page,
         context,

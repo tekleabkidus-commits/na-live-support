@@ -186,6 +186,7 @@ return [
         'paused' => 'ቆሟል',
         'last_failed' => 'የመጨረሻው ሩጫ ፋይል የለውም',
         'you' => 'እርስዎ',
+        'your_time' => 'በእርስዎ ሰዓት :time',
         'edit' => 'አርትዕ',
         'pause' => 'አቁም',
         'delete' => 'ሰርዝ',

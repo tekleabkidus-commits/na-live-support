@@ -60,7 +60,7 @@ final class ReportBook
                 'satisfaction' => ['type' => 'bar', 'metrics' => ['csat.distribution'], 'by' => ['score'], 'role' => 'extra', 'options' => ['draw' => 'steps']],
                 'created' => ['type' => 'line', 'metrics' => ['tickets.created', 'tickets.closed'], 'role' => 'extra'],
                 'sources' => ['type' => 'pie', 'metrics' => ['tickets.created'], 'by' => ['source'], 'role' => 'extra'],
-                'articles' => ['type' => 'table', 'metrics' => ['kb.views', 'kb.deflected', 'kb.deflection_rate', 'kb.helpful_rate', 'kb.vote_anomalies'], 'by' => ['article'], 'role' => 'extra', 'options' => ['limit' => 20]],
+                'articles' => ['type' => 'table', 'metrics' => ['kb.views', 'kb.inserts', 'kb.deflected', 'kb.deflection_rate', 'kb.helpful_rate', 'kb.vote_anomalies'], 'by' => ['article'], 'role' => 'extra', 'options' => ['limit' => 20]],
                 'answers' => ['type' => 'kpi_card', 'metrics' => ['csat.answer_rate', 'customers.new', 'customers.merged', 'customers.repeats'], 'role' => 'extra'],
             ],
         ],

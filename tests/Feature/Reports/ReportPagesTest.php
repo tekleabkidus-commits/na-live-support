@@ -172,7 +172,7 @@ test('an address opens the same view; a broken or outdated one still opens the r
     expect((array) $old['ask']['filters'])->toBe(['queue' => [$gone]])->and($old['chosen'][0]['deleted'])->toBeTrue()->and($old['chosen'][0]['label'])->not->toBe('');
 });
 
-test('the menu holds the links a person may use, and no others', function (): void {
+test('the menu holds the links a person may use, and no others (B5-S04)', function (): void {
     $tenant = createTenant();
     [$viewer, $lead, $boss, $none] = asTenant($tenant, fn (): array => [
         pagesPerson('Own', ['reports.view', 'tickets.view']),
@@ -192,7 +192,10 @@ test('the menu holds the links a person may use, and no others', function (): vo
     expect(pagesMenu($props))->toBe(['supervision' => ['live', 'home', 'dashboards', 'exports'], 'families' => $families])
         ->and($props['report_nav']['back'])->toBeNull();
 
-    expect(pagesMenu(pagesProps($tenant, $boss, '/reports')))->toBe(['supervision' => ['live', 'home', 'dashboards', 'exports', 'schedules'], 'families' => ReportBook::families()]);
+    // B5-S04: Rescue stands under the live floor and opens the view of the inbox; the structure of the company comes last.
+    $props = pagesProps($tenant, $boss, '/reports');
+    expect(pagesMenu($props))->toBe(['supervision' => ['live', 'rescue', 'home', 'dashboards', 'exports', 'schedules', 'organization'], 'families' => ReportBook::families()])
+        ->and(array_column($props['report_nav']['groups'][0]['links'], 'href', 'key'))->toMatchArray(['rescue' => '/inbox?view=rescue', 'organization' => '/admin/organization']);
 
     // the way in, from the pages around the reports
     $entry = ['entry' => ['href' => '/reports', 'label' => 'Reports']];

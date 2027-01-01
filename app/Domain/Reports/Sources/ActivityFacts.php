@@ -58,24 +58,25 @@ final class ActivityFacts implements FactSource
                 SELECT m.created_at AS acted_at FROM messages m WHERE m.tenant_id = ? AND m.author_type = 'agent' AND m.author_id = ? AND m.created_at >= to_timestamp(?) AND m.created_at < to_timestamp(?) AND {$this->countable->chatSql('m.conversation_id')}
                 UNION ALL
                 SELECT e.occurred_at FROM events e WHERE e.tenant_id = ? AND e.occurred_at >= to_timestamp(?) AND e.occurred_at < to_timestamp(?) AND e.name LIKE 'ticket.%' AND coalesce(e.payload->>'actor_type', 'staff') = 'staff'
-                   AND NOT EXISTS (SELECT 1 FROM tickets t WHERE t.id::text = e.payload->>'ticket_id' AND NOT ({$this->countable->chatSql('t.conversation_id')}))
+                   AND NOT EXISTS (SELECT 1 FROM tickets t WHERE t.id = (e.payload->>'ticket_id')::uuid AND NOT ({$this->countable->chatSql('t.conversation_id')}))
                    AND coalesce(e.payload->>'actor_id', e.payload->>'by') = ?) acts ORDER BY 1",
             [self::SLOT_SECONDS, $this->context->tenantId(), $userId, $from, $from + 3600, $this->context->tenantId(), $from, $from + 3600, $userId]);
 
         $facts = [];
         foreach ($slots as $slot) {
             $us = (int) $slot->slot * self::SLOT_SECONDS * 1_000_000;
-            $facts[] = new Fact('agent.active', $us, (float) self::SLOT_SECONDS, departmentId: $this->departmentOf($userId), teamIds: $this->time->teamsOf($userId, $us), agentId: $userId, refType: 'activity', refId: $userId);
+            $facts[] = new Fact('agent.active', $us, (float) self::SLOT_SECONDS, departmentId: $this->departmentOf($userId, $us), teamIds: $this->time->teamsOf($userId, $us), agentId: $userId, refType: 'activity', refId: $userId);
         }
 
         return $facts;
     }
 
-    /** A person's own department, so that a department lead's scope finds their team's work. */
-    private function departmentOf(string $userId): ?string
+    /** The person's own department at that time (EC-04), so that a department lead's scope finds their team's work. */
+    private function departmentOf(string $userId, int $atUs): ?string
     {
         /** @var object{department_id: string}|null $row */
-        $row = DB::selectOne("SELECT department_id FROM user_departments WHERE tenant_id = ? AND user_id = ? AND ended_at IS NULL ORDER BY (kind = 'direct') DESC, created_at LIMIT 1", [$this->context->tenantId(), $userId]);
+        $row = DB::selectOne("SELECT department_id FROM user_departments WHERE tenant_id = ? AND user_id = ? AND created_at <= 'epoch'::timestamptz + ? * interval '1 microsecond' AND (ended_at IS NULL OR ended_at > 'epoch'::timestamptz + ? * interval '1 microsecond')
+              ORDER BY (kind = 'direct') DESC, created_at, id LIMIT 1", [$this->context->tenantId(), $userId, $atUs, $atUs]);
 
         return $row?->department_id;
     }

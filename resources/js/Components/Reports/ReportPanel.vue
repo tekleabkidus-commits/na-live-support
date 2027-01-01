@@ -209,6 +209,21 @@ const twice = computed(() => {
         hourb: `${hour}b`,
     });
 });
+/** The hour that the clock left out in spring: the axis goes on without it, and this says why (B5-K08). */
+const skipped = computed(() => {
+    const buckets = props.panel?.grain === 'hour' ? (props.panel.buckets ?? []) : [];
+    const hour = (at: string): number =>
+        Number(formatTick({ at }, 'hour', props.timezone, props.copy.locale).slice(0, 2));
+    const before = buckets.find((one, i) => {
+        const next = buckets[i + 1];
+        return next !== undefined && (hour(next.at) - hour(one.at) + 24) % 24 === 2;
+    });
+    if (!drawn.value || !before) return '';
+    return say(props.copy.hour_missing, {
+        day: formatBucket({ at: before.at }, 'day', props.timezone, props.copy.locale),
+        hour: String((hour(before.at) + 1) % 24).padStart(2, '0'),
+    });
+});
 const money = computed(() =>
     card.value
         ? ''
@@ -532,11 +547,12 @@ const said = computed(() =>
 
         <component
             :is="pictured ? 'figcaption' : 'div'"
-            v-if="said || stripSummary || twice || money"
+            v-if="said || stripSummary || twice || skipped || money"
             class="caption"
         >
             <p v-if="said || stripSummary">{{ said || stripSummary }}</p>
             <p v-if="twice" class="quiet">{{ twice }}</p>
+            <p v-if="skipped" class="quiet">{{ skipped }}</p>
             <p v-if="money" class="quiet">{{ say(copy.other_currency, { amount: money }) }}</p>
         </component>
 

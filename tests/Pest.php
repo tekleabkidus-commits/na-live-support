@@ -263,6 +263,9 @@ function cleanupTenants(array $tenantIds): void
     // queues/departments — detach before the Doc 11 tables go (the same null-out shape as the default queue).
     $platform->table('tickets')->whereIn('tenant_id', $tenantIds)->update(['queue_id' => null, 'department_id' => null]);
 
+    // Doc 12: a calendar can belong to a department.
+    $platform->table('business_calendars')->whereIn('tenant_id', $tenantIds)->whereNotNull('department_id')->update(['department_id' => null]);
+
     // Two Telegram/SMS pairs point at each other (current published version): detach first.
     $platform->table('telegram_menus')->whereIn('tenant_id', $tenantIds)->update(['active_version_id' => null]);
     $platform->table('sms_templates')->whereIn('tenant_id', $tenantIds)->update(['live_version_id' => null]);
@@ -316,7 +319,7 @@ function cleanupTenants(array $tenantIds): void
         'customer_marketing_suppressions', 'customer_merge_snapshots', 'customer_notes', 'rg_flag_history',
         'customer_identities', 'customers',
         'events', 'outbox', 'audit_log', 'tenant_settings', 'tenant_sequences',
-        'tenant_provisioning_steps', 'tenant_quota_usage', 'widget_health_counters', 'widgets', 'webhook_credentials', 'business_calendars',
+        'tenant_provisioning_steps', 'tenant_quota_usage', 'widget_health_counters', 'widgets', 'webhook_credentials', 'business_calendar_holidays', 'business_calendars',
         'tenant_keys', 'devices', 'auth_action_tokens', 'user_recovery_codes',
         'user_password_history', 'personal_access_tokens',
         // Doc 03: grant rows reference users AND roles, users.role_id

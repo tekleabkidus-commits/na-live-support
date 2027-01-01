@@ -120,6 +120,24 @@ it('B5-C13: tickets that went back already ask nothing of anybody', function () 
         ->and($back['over'])->toBeTrue()->and($back['link'])->toBeNull();
 });
 
+it('B5-C12, Doc 11 FR-16: a line that takes no messages is one alert for its open chats, and says that auto-return does not apply', function () {
+    ['scene' => $s, 'boss' => $boss] = liveScene();
+    app(SettingsRepository::class)->set('routing.rescue.auto', true);
+    DB::connection('pgsql_platform')->table('tickets')->whereIn('id', [$s->tickets['E']->id, $s->tickets['F']->id])->update(['channel_unreachable' => true]);
+
+    $seen = floorSeenBy($boss)['alerts'];
+    $alerts = array_values(array_filter($seen, fn (array $one): bool => $one['kind'] === 'channel_unreachable'));
+    expect($alerts)->toHaveCount(1)
+        ->and($alerts[0]['title'])->toBe('Rescue: channel unreachable')
+        ->and($alerts[0]['text'])->toContain('2 conversations in Payments cannot be answered.')
+        ->and($alerts[0]['note'])->toBe('Auto-return does not apply here: the tickets stay with their agents until the line is back.')
+        ->and($alerts[0]['auto_return'])->toBeFalse()
+        ->and($alerts[0]['link'])->not->toBeNull();
+
+    DB::connection('pgsql_platform')->table('tickets')->where('tenant_id', $s->tenantId)->update(['channel_unreachable' => false]);
+    expect(array_column(floorSeenBy($boss)['alerts'], 'kind'))->not->toContain('channel_unreachable');
+});
+
 it('Doc 11 EC-03: tickets whose queue is gone are one alert that leads to the place where they are placed', function () {
     ['scene' => $s, 'boss' => $boss] = liveScene();
     DB::connection('pgsql_platform')->table('tickets')->whereIn('id', [$s->tickets['A']->id, $s->tickets['B']->id])->update(['queue_id' => null, 'department_id' => $s->payments]);

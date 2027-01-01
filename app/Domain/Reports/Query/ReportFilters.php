@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Domain\Reports\Query;
 
 use App\Domain\Reports\Registry\Dimensions;
+use DateTimeImmutable;
 use InvalidArgumentException;
 
 /** The filter bar's choices: dimension → the values any of which may match. An unknown dimension is refused, never ignored. */
@@ -50,7 +51,7 @@ final readonly class ReportFilters
                     }
                 }
             }
-            if (in_array($dimension, Dimensions::CLOCK, true) && preg_grep(self::CLOCK[$dimension], $list, PREG_GREP_INVERT) !== []) {
+            if (in_array($dimension, Dimensions::CLOCK, true) && (preg_grep(self::CLOCK[$dimension], $list, PREG_GREP_INVERT) !== [] || ($dimension === 'moment' && ! array_all($list, self::isInstant(...))))) {
                 throw new InvalidArgumentException(sprintf('"%s" takes weekdays 1 to 7, hours 0 to 23 or an instant', $dimension));
             }
             if ($list !== []) {
@@ -60,6 +61,14 @@ final readonly class ReportFilters
         ksort($chosen);
 
         return new self($chosen);
+    }
+
+    /** "2026-02-31T25:00:00Z" has the right shape and is no instant: PHP would roll it over, the database would refuse it. */
+    private static function isInstant(string $value): bool
+    {
+        $at = DateTimeImmutable::createFromFormat('Y-m-d\TH:i:sP', $value);
+
+        return $at !== false && $at->format('Y-m-d\TH:i:s') === substr($value, 0, 19) && (int) $at->format('Y') >= 1 && abs($at->getOffset()) < 15 * 3600;
     }
 
     /**

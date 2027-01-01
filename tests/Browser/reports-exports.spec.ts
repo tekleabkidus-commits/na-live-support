@@ -220,3 +220,26 @@ test.describe('the schedules', () => {
         await expect(board).toContainText('Marta Gebre (you)');
     });
 });
+
+test.describe('a reader in another country', () => {
+    test.use({ timezoneId: 'Europe/London', contextOptions: { reducedMotion: 'reduce' } });
+
+    test('sees the company’s time and, beside it, what that is on their own clock (Doc 15 §14, FR-17)', async ({
+        page,
+    }) => {
+        await login(page, BOSS);
+        await page.goto('/reports/schedules');
+        const next = page
+            .locator('.rx-next')
+            .filter({ has: page.getByTestId('schedule-your-time') });
+        const [company, mine] = (await next.first().innerText())
+            .match(/\d\d:\d\d/g)!
+            .map((time) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3)));
+        // Addis Ababa is three hours before London in winter and two in summer
+        expect([120, 180]).toContain((company! - mine! + 1440) % 1440);
+        await page.getByTestId('schedule-new').click();
+        await expect(
+            page.getByTestId('schedule-editor').getByTestId('schedule-your-time'),
+        ).toBeVisible();
+    });
+});

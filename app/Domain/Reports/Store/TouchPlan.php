@@ -16,7 +16,9 @@ use App\Domain\Reports\Sources\MessageFacts;
 use App\Domain\Reports\Sources\SmsFactSource;
 use App\Domain\Reports\Sources\SurveyFacts;
 use App\Domain\Reports\Sources\TicketFacts;
+use App\Domain\Reports\Sources\WidgetDayFacts;
 use App\Domain\Reports\Support\Cast;
+use App\Support\Events\EventCatalog;
 use App\Support\Tenancy\TenantContext;
 use DateTimeImmutable;
 use DateTimeZone;
@@ -38,7 +40,16 @@ final class TouchPlan
     /** After these the ticket counts differently for EVERYTHING that hangs on it: its messages, chats, ratings and AI decisions. */
     private const WHOLE_CASE = ['ticket.spam_marked', 'ticket.spam_unmarked', 'ticket.tagged', 'ticket.untagged', 'ticket.merged', 'ticket.unmerged'];
 
+    /** Settings some facts are worked out with. A new value makes all of them other facts, the old ones too. */
+    private const SETTINGS = [
+        'ai.rate_card' => [AiDecisionFacts::TYPE, 'SELECT id::text FROM ai_decisions WHERE tenant_id = ? AND tokens_in + tokens_out > 0'],
+        'tickets.reopen.days' => [AiContactFacts::TYPE, "SELECT DISTINCT conversation_id::text FROM ai_decisions WHERE tenant_id = ? AND surface = 'chatbot' AND action = 'resolve'"],
+        'routing.estimator.band_thresholds_minutes' => [TicketFacts::TYPE, 'SELECT DISTINCT ticket_id::text FROM report_wait_estimates WHERE tenant_id = ?'],
+    ];
+
     private const MESSAGE = ['message.received', 'message.queued', 'message.sent', 'message.delivered', 'message.failed', 'message.canceled', 'message.deleted', 'media.stored'];
+
+    private const ARTICLE = ['kb.article.viewed', 'kb.article.cited_by_ai'];
 
     private const SMS = ['sms.queued', 'sms.held', 'sms.sent', 'sms.delivered', 'sms.undelivered', 'sms.failed', 'sms.skipped', 'sms.expired'];
 
@@ -51,7 +62,7 @@ final class TouchPlan
     {
         $all = [
             ...self::TICKET, ...self::WHOLE_CASE, ...self::MESSAGE, ...self::SMS, ...self::LINE, ...array_keys(EventFacts::MAP),
-            'note.added', 'ai.decision.logged', 'ai.handoff.created', 'ai.resolved', 'csat.sent', 'csat.received', 'csat.expired', 'kb.feedback.received', 'hours.calendar.updated', 'tenant.setting_changed', 'org.queue.updated',
+            'note.added', 'ai.decision.logged', 'ai.handoff.created', 'ai.resolved', 'csat.sent', 'csat.received', 'csat.expired', 'kb.feedback.received', 'customer.updated', 'customer.unmerged', 'hours.calendar.updated', 'tenant.setting_changed', 'org.queue.updated',
         ];
         $all = array_values(array_unique($all));
         sort($all);
@@ -100,7 +111,7 @@ final class TouchPlan
                 $out[] = [AiContactFacts::TYPE, $conversationId];
             }
         }
-        if (in_array($name, ['kb.article.viewed', 'kb.article.cited_by_ai'], true) && $conversationId !== null) {
+        if (in_array($name, self::ARTICLE, true) && $conversationId !== null) {
             $out[] = [AiContactFacts::TYPE, $conversationId];
         }
         if (str_starts_with($name, 'csat.') && ($survey = Cast::str($payload['survey_id'] ?? null)) !== null) {
@@ -127,6 +138,18 @@ final class TouchPlan
         }
         if ($name === 'ticket.waiting' && $ticketId !== null && $this->time->rgQueue(Cast::str($payload['queue'] ?? null))) {
             $this->wholeCase($ticketId); // from now on it is a responsible-gaming case, and so is what was counted before (P15-14)
+        }
+        if ($name === 'customer.updated' && in_array('language', Cast::strings($payload['changed'] ?? []), true)) {
+            $this->wholeCustomer(Cast::str($payload['customer_id'] ?? null)); // the language is the customer's, as the tags are the ticket's: today's stands on all of it
+        }
+        if ($name === 'customer.merged' || $name === 'customer.unmerged') {
+            foreach (['survivor_id', 'restored_id'] as $key) { // whose tickets are whose decides who came again (P15-7)
+                $this->wholeCustomer(Cast::str($payload[$key] ?? null));
+            }
+        }
+        $setting = $name === 'tenant.setting_changed' ? (self::SETTINGS[Cast::str($payload['key'] ?? null) ?? ''] ?? null) : null;
+        if ($setting !== null) {
+            $this->touches->addWhere($setting[0], $setting[1], [$this->context->tenantId()]);
         }
         if ($name === 'org.queue.updated' && in_array('is_rg', Cast::strings($payload['changed'] ?? []), true)) {
             /** @var object{id: ?string} $row */
@@ -167,18 +190,44 @@ final class TouchPlan
     /** Everything that hangs on one ticket's chat. */
     private function wholeCase(string $ticketId): void
     {
+        $this->chats('SELECT conversation_id FROM tickets WHERE id = ?', $ticketId);
+        // A ticket that does not count makes the customer's next one no repeat, in whichever chat it is (P15-7).
+        $this->touches->addWhere(TicketFacts::TYPE, 'SELECT id::text FROM tickets WHERE tenant_id = ? AND conversation_id IN (SELECT id FROM conversations WHERE customer_id = (SELECT customer_id FROM tickets WHERE id = ?))', [$this->context->tenantId(), $ticketId]);
+    }
+
+    private function wholeCustomer(?string $customerId): void
+    {
+        if ($customerId !== null) {
+            $this->chats('SELECT id FROM conversations WHERE customer_id = ?', $customerId);
+        }
+    }
+
+    /** A widget that was a trial, or became one (BR-02): its chats and its own counters, from the first day on. */
+    public function wholeWidget(string $widgetId): void
+    {
+        $this->chats('SELECT id FROM conversations WHERE channel_ref_id = ?', $widgetId);
+        $this->touches->addWhere(WidgetDayFacts::TYPE, "SELECT widget_id::text || '@' || day::text FROM widget_health_counters WHERE tenant_id = ? AND widget_id = ?", [$this->context->tenantId(), $widgetId]);
+    }
+
+    /** Everything that was said, decided and done in some chats. `$which` is a query with one value that yields their ids. */
+    private function chats(string $which, string $value): void
+    {
         $tenantId = $this->context->tenantId();
-        $chat = '(SELECT conversation_id FROM tickets WHERE id = ?)';
-        $this->touches->addWhere(TicketFacts::TYPE, "SELECT id::text FROM tickets WHERE tenant_id = ? AND conversation_id = {$chat}", [$tenantId, $ticketId]);
-        $this->touches->addWhere(MessageFacts::TYPE, "SELECT id::text FROM messages WHERE tenant_id = ? AND conversation_id = {$chat}", [$tenantId, $ticketId]);
-        $this->touches->addWhere(ChatDayFacts::TYPE, "SELECT DISTINCT conversation_id::text || '@' || (created_at AT TIME ZONE ?)::date::text FROM messages WHERE tenant_id = ? AND conversation_id = {$chat}", [$this->clock->timezone(), $tenantId, $ticketId]);
-        $this->touches->addWhere(AiDecisionFacts::TYPE, "SELECT id::text FROM ai_decisions WHERE tenant_id = ? AND conversation_id = {$chat}", [$tenantId, $ticketId]);
-        $this->touches->addWhere(AiContactFacts::TYPE, 'SELECT conversation_id::text FROM tickets WHERE tenant_id = ? AND id = ?', [$tenantId, $ticketId]);
-        $this->touches->addWhere(ActivityFacts::TYPE, "SELECT DISTINCT author_id::text || '@' || (extract(epoch from date_trunc('hour', created_at)))::bigint FROM messages WHERE tenant_id = ? AND author_type = 'agent' AND author_id IS NOT NULL AND conversation_id = {$chat}
-                UNION SELECT DISTINCT payload->>'actor_id' || '@' || (extract(epoch from date_trunc('hour', occurred_at)))::bigint FROM events WHERE tenant_id = ? AND name LIKE 'ticket.%' AND payload->>'ticket_id' = ? AND payload->>'actor_type' = 'staff' AND payload->>'actor_id' IS NOT NULL",
-            [$tenantId, $ticketId, $tenantId, $ticketId]);
-        $this->touches->addWhere(SurveyFacts::TYPE, "SELECT id::text FROM surveys WHERE tenant_id = ? AND (ticket_id = ? OR conversation_id = {$chat})", [$tenantId, $ticketId, $ticketId]);
-        $this->touches->addWhere(EventFacts::TYPE, "SELECT id::text FROM events WHERE tenant_id = ? AND name IN ('".implode("', '", array_keys(EventFacts::MAP))."') AND payload->>'conversation_id' = {$chat}::text", [$tenantId, $ticketId]);
+        $this->touches->addWhere(TicketFacts::TYPE, "SELECT id::text FROM tickets WHERE tenant_id = ? AND conversation_id IN ({$which})", [$tenantId, $value]);
+        $this->touches->addWhere(MessageFacts::TYPE, "SELECT id::text FROM messages WHERE tenant_id = ? AND conversation_id IN ({$which})", [$tenantId, $value]);
+        $this->touches->addWhere(ChatDayFacts::TYPE, "SELECT DISTINCT conversation_id::text || '@' || (created_at AT TIME ZONE ?)::date::text FROM messages WHERE tenant_id = ? AND conversation_id IN ({$which})", [$this->clock->timezone(), $tenantId, $value]);
+        $this->touches->addWhere(AiDecisionFacts::TYPE, "SELECT id::text FROM ai_decisions WHERE tenant_id = ? AND conversation_id IN ({$which})", [$tenantId, $value]);
+        $this->touches->addWhere(AiContactFacts::TYPE, "SELECT id::text FROM conversations WHERE tenant_id = ? AND id IN ({$which})", [$tenantId, $value]);
+        $this->touches->addWhere(SurveyFacts::TYPE, "SELECT id::text FROM surveys WHERE tenant_id = ? AND customer_id IN (SELECT customer_id FROM conversations WHERE id IN ({$which}))", [$tenantId, $value]);
+        $this->touches->addWhere(ActivityFacts::TYPE, "SELECT DISTINCT author_id::text || '@' || (extract(epoch from date_trunc('hour', created_at)))::bigint FROM messages WHERE tenant_id = ? AND author_type = 'agent' AND author_id IS NOT NULL AND conversation_id IN ({$which})
+                UNION SELECT DISTINCT e.payload->>'actor_id' || '@' || (extract(epoch from date_trunc('hour', e.occurred_at)))::bigint FROM tickets t JOIN events e ON coalesce(e.payload->>'ticket_id', e.payload->>'source_ticket_id') = t.id::text
+                       WHERE t.conversation_id IN ({$which}) AND e.tenant_id = ? AND e.name LIKE 'ticket.%' AND e.payload->>'actor_type' = 'staff' AND e.payload->>'actor_id' IS NOT NULL",
+            [$tenantId, $value, $value, $tenantId]);
+        // The article events have an index on the chat (events_article_chat); of the others only few names know a chat at all.
+        $ofChats = array_filter(array_keys(EventFacts::MAP), static fn (string $name): bool => in_array('conversation_id', EventCatalog::definition($name)['payload'], true));
+        foreach ([array_intersect($ofChats, self::ARTICLE), array_diff($ofChats, self::ARTICLE)] as $names) {
+            $this->touches->addWhere(EventFacts::TYPE, "SELECT id::text FROM events WHERE tenant_id = ? AND name IN ('".implode("', '", $names)."') AND payload->>'conversation_id' IN (SELECT w.id::text FROM ({$which}) w(id))", [$tenantId, $value]);
+        }
     }
 
     /**

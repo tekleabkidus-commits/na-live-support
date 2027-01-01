@@ -43,6 +43,8 @@ final class FormulaCard
     public function of(Metric $metric, ?ReportRange $range = null, ?ReportRange $before = null): array
     {
         $events = [];
+        // EC-04: wherever a number can be cut by team, its disclosure says whose team that is.
+        $notes = $metric->live() || ! $metric->allows('team') ? $metric->notes : array_unique([...$metric->notes, 'event_team']);
         foreach ($metric->live() ? [] : $metric->facts() as $fact) {
             $events = [...$events, ...$this->facts->eventsOf($fact)];
         }
@@ -61,7 +63,7 @@ final class FormulaCard
             'calendars' => $metric->clock === 'business' && $range !== null ? $this->calendars($range, $before) : null,
             'other_clock' => $metric->otherClock === null ? null : ['key' => $metric->otherClock, 'label' => $this->text($metric->clock === 'business' ? 'clock.calendar' : 'clock.business')],
             'excluded' => $this->text('excluded'),
-            'notes' => array_values(array_filter(array_map(fn (string $note): ?string => $this->text('note.'.$note), $metric->notes))),
+            'notes' => array_values(array_filter(array_map(fn (string $note): ?string => $this->text('note.'.$note), $notes))),
             'tier' => $metric->tier,
             'tier_text' => $this->text('tier.'.$metric->tier),
             'per_agent' => $metric->privacy === 'per_agent',
@@ -91,7 +93,7 @@ final class FormulaCard
         if ($differ) {
             foreach ($now as $new) {
                 foreach ($then as $old) {
-                    if ($new['calendar'] === $old['calendar'] && $new['id'] !== $old['id']) {
+                    if ($new['calendar'] === $old['calendar'] && $new['hours'] !== $old['hours']) {
                         $changed = ['name' => $new['name'], 'at' => $new['began'], 'from' => $old['hours'], 'to' => $new['hours']];
                     }
                 }
@@ -107,17 +109,17 @@ final class FormulaCard
      */
     private function named(array $calendars): array
     {
-        return array_map(static fn (array $one): array => ['name' => $one['name'], 'hours' => $one['hours']], $calendars);
+        return array_values(array_unique(array_map(static fn (array $one): array => ['name' => $one['name'], 'hours' => $one['hours']], $calendars), SORT_REGULAR));
     }
 
     /** @return list<array{id: string, calendar: string, name: string, hours: string, began: string}> */
     private function inForce(ReportRange $range): array
     {
         /** @var list<object{id: string, calendar_id: string, name: string, snapshot: string, began_at: string}> $rows */
-        $rows = DB::select('SELECT r.id, r.calendar_id, r.name, r.snapshot, r.began_at FROM report_calendars r JOIN business_calendars b ON b.id = r.calendar_id AND b.active AND (b.is_tenant_default OR b.department_id IS NOT NULL)
-              WHERE r.tenant_id = ? AND r.began_at < ?::timestamptz
+        $rows = DB::select("SELECT r.id, r.calendar_id, r.name, r.snapshot, r.began_at FROM report_calendars r
+              WHERE r.tenant_id = ? AND r.began_at < ?::timestamptz AND (r.snapshot->'serves'->>'active')::boolean AND ((r.snapshot->'serves'->>'company')::boolean OR r.snapshot->'serves'->>'department' IS NOT NULL)
                 AND NOT EXISTS (SELECT 1 FROM report_calendars n WHERE n.tenant_id = r.tenant_id AND n.calendar_id = r.calendar_id AND n.began_at > r.began_at AND n.began_at <= ?::timestamptz)
-              ORDER BY b.is_tenant_default DESC, r.name, r.began_at LIMIT 4',
+              ORDER BY (r.snapshot->'serves'->>'company')::boolean DESC, r.name, r.began_at LIMIT 4",
             [$this->context->tenantId(), $range->end->format(DateTimeInterface::ATOM), $range->start->format(DateTimeInterface::ATOM)]);
 
         return array_map(fn (object $row): array => ['id' => $row->id, 'calendar' => $row->calendar_id, 'name' => $row->name, 'hours' => $this->hours(Cast::map($row->snapshot)), 'began' => (new \DateTimeImmutable($row->began_at))->setTimezone($range->zone)->format('Y-m-d')], $rows);

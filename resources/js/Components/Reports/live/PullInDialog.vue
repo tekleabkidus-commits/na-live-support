@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // B5-C03 … C05: bring somebody into a queue for a while. The end is offered from the business hours; the third time in a
 // week the dialog asks whether this should be for good, and changes nothing by itself (Doc 11 BR-07).
-import { computed, inject, ref, watch } from 'vue';
+import { computed, inject, onBeforeUnmount, ref, watch } from 'vue';
 import { knock } from '../shell/doors';
 import ConfirmPopup from './ConfirmPopup.vue';
 import { FLOOR } from './floor';
@@ -12,7 +12,7 @@ import type { Done, QueueRow } from './types';
 import { useWords } from './words';
 
 const props = defineProps<{ queue: QueueRow | null }>();
-const emit = defineEmits<{ close: []; done: [done: Done] }>();
+const emit = defineEmits<{ close: []; done: [done: Done]; changed: [] }>();
 const { say, time, clock } = useWords();
 const board = inject(FLOOR)!;
 
@@ -77,6 +77,9 @@ let typing: ReturnType<typeof setTimeout> | null = null;
 watch(words, () => {
     if (typing !== null) clearTimeout(typing);
     typing = setTimeout(() => void load(), 250);
+});
+onBeforeUnmount(() => {
+    if (typing !== null) clearTimeout(typing);
 });
 
 const people = computed<Person[]>(() =>
@@ -153,6 +156,7 @@ async function run(): Promise<void> {
         if (made.hint !== null && board.can['org.queues.manage']) {
             asking.value = false;
             again.value = { id: who.id, name: who.name, text };
+            emit('changed'); // the visit has begun: the board behind the question shows it
         } else finish(text, who.id);
     } catch (problem) {
         error.value = say('failed', { why: whyNot(problem, say('failed_plain')) });

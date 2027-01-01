@@ -164,7 +164,10 @@ function accountCopy(key: string, row: BellRow): string {
 
 function reportCopy(row: BellRow): string {
     const kind = row.category.replace('notify.reports.', '');
-    const key = kind === 'schedule_stopped' ? `row_report_${String(row.payload.kind)}` : `row_report_${kind}`;
+    const key =
+        kind === 'schedule_stopped'
+            ? `row_report_${String(row.payload.kind)}`
+            : `row_report_${kind}`;
     return (props.t[key] ?? '').replace(':name', row.report_name ?? '');
 }
 

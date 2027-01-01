@@ -574,7 +574,7 @@ svg {
         clip-path: inset(-10px 0 -10px 0);
     }
 }
-@media (prefers-reduced-motion: reduce) {
+@media (prefers-reduced-motion: reduce), print {
     .ink {
         animation: none;
     }

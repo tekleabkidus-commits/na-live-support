@@ -26,6 +26,9 @@ final class Dimensions
 
     public const TICKET = ['department', 'queue', 'team', 'agent', 'channel', 'language', 'tag', 'priority'];
 
+    /** The same for work that nobody holds yet. By person or team it would say 0 for everybody, which reads like an answer. */
+    public const WAITING = ['department', 'queue', 'channel', 'language', 'tag', 'priority'];
+
     public const NAMED = ['department', 'queue', 'team', 'agent'];
 
     /**

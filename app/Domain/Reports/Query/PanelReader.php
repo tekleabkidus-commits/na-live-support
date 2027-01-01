@@ -231,7 +231,7 @@ final class PanelReader
         if ($spec->by !== ['opened']) {
             return $this->query->breakdown($metric->key, $range, $spec->by, $filters, $viewer);
         }
-        $rows = $this->query->breakdown($metric->key, $range, ['opened'], $filters, $viewer, PHP_INT_MAX);
+        $rows = $this->query->breakdown($metric->key, $range, ['opened'], $filters, $viewer);
         if ($rows === []) {
             return [];
         }

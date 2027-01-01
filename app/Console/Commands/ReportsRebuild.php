@@ -64,11 +64,17 @@ final class ReportsRebuild extends Command
             $begun = microtime(true);
             $objects = app(Filler::class)->rebuild($metric === 'all' ? null : $metric, ...$stretch);
             $this->info(sprintf('%d objects to look at again', $objects));
-            do {
-                app(Projector::class)->drain(20);
+            while (true) {
+                $done = app(Projector::class)->drain(20);
                 $left = app(Touches::class)->ready();
                 $this->line(sprintf('  %d left', $left));
-            } while ($left > 0);
+                if ($left === 0) {
+                    break;
+                }
+                if ($done === 0) {
+                    sleep(1); // another run is counting at this moment: it has our objects too
+                }
+            }
             app(Projector::class)->drain(1); // the run that finds nothing left ends the rebuild
             $this->info(sprintf('Done in %.1f seconds. The badge on the pages comes back with the next check: reports:check --tenant=…', microtime(true) - $begun));
 

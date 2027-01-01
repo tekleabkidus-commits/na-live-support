@@ -7,6 +7,8 @@ namespace App\Domain\Reports\Exports;
 use App\Domain\Reports\Schedules\ReportDelivery;
 use App\Domain\Reports\Store\ReportClock;
 use App\Models\User;
+use Closure;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use RuntimeException;
 use Throwable;
@@ -65,16 +67,10 @@ final class ExportMaker
             $this->rights->atRun(User::query()->find($export->requestedBy), $export->viewer, $target);
             $path = $this->files->keep($id, $export->format, $file);
             $name = ExportFiles::name($content->title, $ask->range->firstDay(), $ask->range->lastDay(), $export->format);
-            if (! $this->store->done($id, $path, $name, (int) filesize($file), $rows, $content->skipped)) {
-                return 'ended';
-            }
-            $this->tell($id);
 
-            return 'done';
+            return $this->end($id, fn (): bool => $this->store->done($id, $path, $name, (int) filesize($file), $rows, $content->skipped)) ? 'done' : 'ended';
         } catch (ExportRefused $e) {
-            if ($this->store->refused($export, $e->reason)) {
-                $this->tell($id);
-            }
+            $this->end($id, fn (): bool => $this->store->refused($export, $e->reason));
 
             return 'ended';
         } catch (Throwable $e) {
@@ -97,17 +93,27 @@ final class ExportMaker
 
     public function giveUp(ExportRow $export): void
     {
-        if ($this->store->failed($export, 'not_made')) {
-            $this->tell($export->id);
-        }
+        $this->end($export->id, fn (): bool => $this->store->failed($export, 'not_made'));
     }
 
-    /** The one who asked hears of it; for a scheduled file its recipients do, or its owner when there is none. */
-    private function tell(string $id): void
+    /**
+     * The end and the word about it are one step, or a file would lie there that nobody was told of. The one who asked hears
+     * of it; for a scheduled file its recipients do, or its owner when there is none.
+     *
+     * @param  Closure(): bool  $mark  false when it had ended already
+     */
+    private function end(string $id, Closure $mark): bool
     {
-        $export = $this->store->find($id);
-        if ($export !== null) {
-            $this->delivery->exportEnded($export);
-        }
+        return DB::transaction(function () use ($id, $mark): bool {
+            if (! $mark()) {
+                return false;
+            }
+            $export = $this->store->find($id);
+            if ($export !== null) {
+                $this->delivery->exportEnded($export);
+            }
+
+            return true;
+        });
     }
 }

@@ -103,7 +103,7 @@ path {
     }
 }
 /* B5-L10: without motion the line is there at once. */
-@media (prefers-reduced-motion: reduce) {
+@media (prefers-reduced-motion: reduce), print {
     .spark {
         animation: none;
     }

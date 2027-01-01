@@ -28,7 +28,7 @@ Route::withoutMiddleware('web')->middleware([App\Http\Middleware\SecurityHeaders
     Route::get('{token}/numbers', [TvController::class, 'numbers'])->name('reports.tv.numbers');
 });
 
-Route::middleware(['auth:staff', 'tenant:staff_session', 'tenant.state:staff', App\Http\Middleware\ApplyUserLocale::class])->prefix('reports')->group(function (): void {
+Route::middleware(['auth:staff', 'tenant:staff_session', 'tenant.state:staff', App\Http\Middleware\ApplyUserLocale::class, App\Http\Middleware\RefuseUnreadableText::class])->prefix('reports')->group(function (): void {
     // ── the live floor (FR-10, FR-11) ─────────────────────────────────────
     // [live] Reads only. What a supervisor does goes through the doors of Doc 07 and Doc 11 in web.php.
     Route::controller(LiveFloorController::class)->prefix('live')->name('reports.live')->group(function (): void {

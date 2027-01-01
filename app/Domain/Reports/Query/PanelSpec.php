@@ -32,6 +32,9 @@ final readonly class PanelSpec
     /** The fault of a number whose own class fails: an error of ours, never a reason to change the panel (FS-05). */
     public const BROKEN = 'metric_broken';
 
+    /** More bands than this nobody can tell apart on one bar. */
+    private const BANDS = 10;
+
     /** Other ways to draw the same data: a strip of states per day, steps from low to high. */
     public const DRAW = ['strip', 'steps'];
 
@@ -61,7 +64,7 @@ final readonly class PanelSpec
         $compare = Cast::str($input['compare'] ?? null) ?? 'none';
         $options = Cast::map($input['options'] ?? null);
         $targets = [];
-        foreach (is_array($options['targets'] ?? null) ? $options['targets'] : [] as $band) {
+        foreach (array_slice(is_array($options['targets'] ?? null) ? $options['targets'] : [], 0, self::BANDS) as $band) {
             $band = Cast::map($band);
             $targets[] = ['upto' => isset($band['upto']) ? Cast::number($band['upto']) : null, 'tone' => Cast::str($band['tone'] ?? null) ?? 'neutral', 'text' => mb_substr(Cast::str($band['text'] ?? null) ?? '', 0, 80)];
         }

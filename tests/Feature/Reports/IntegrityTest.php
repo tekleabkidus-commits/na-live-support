@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Domain\Reports\Query\MetricQuery;
 use App\Domain\Reports\Query\ReportFilters;
+use App\Domain\Reports\Store\Aggregator;
 use App\Domain\Reports\Store\Filler;
 use App\Domain\Reports\Store\Projector;
 use App\Domain\Reports\Store\ReportHealth;
@@ -13,6 +14,8 @@ use App\Domain\Reports\Store\Sampler;
 use App\Domain\Reports\Store\Touches;
 use App\Jobs\Reports\ReportTouchConsumer;
 use Database\Seeders\Support\GoldenWeek;
+use Illuminate\Database\QueryException;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Tests\Support\GoldenScene;
@@ -140,10 +143,10 @@ it('sees one wrong row, takes the badge away, puts it right and gives the badge 
 it('raises the alarm with the exit code of the nightly command, and is silent when all is well', function (): void {
     GoldenScene::run(function (GoldenScene $scene): void {
         $id = $scene->tenant->identifier();
-        expect(Illuminate\Support\Facades\Artisan::call('reports:check', ['--tenant' => $id]))->toBe(0)
+        expect(Artisan::call('reports:check', ['--tenant' => $id]))->toBe(0)
             ->and(DB::table('report_checks')->count())->toBe(1);
         DB::table('reports_aggregates')->where('metric', 'ticket.created')->update(['n' => 99, 'total' => 99]);
-        expect(Illuminate\Support\Facades\Artisan::call('reports:check', ['--tenant' => $id]))->toBe(1)
+        expect(Artisan::call('reports:check', ['--tenant' => $id]))->toBe(1)
             ->and(DB::table('report_checks')->orderByDesc('ran_at')->value('drifted'))->toBeGreaterThan(0);
     });
 });
@@ -151,7 +154,7 @@ it('raises the alarm with the exit code of the nightly command, and is silent wh
 it('brings a month that was spoiled on purpose back to the truth (AC-10)', function (): void {
     GoldenScene::run(function (GoldenScene $scene): void {
         $id = $scene->tenant->identifier();
-        Illuminate\Support\Facades\Artisan::call('reports:check', ['--tenant' => $id]); // closes the month as well
+        Artisan::call('reports:check', ['--tenant' => $id]); // closes the month as well
         DB::table('reports_aggregates')->where('metric', 'ticket.first_reply_bh')->update(['n' => 40, 'total' => 1, 'dist' => '{"1": 40}']);
         DB::table('report_facts')->where('fact', 'ticket.first_reply_bh')->update(['value' => 1]);
         expect(array_keys(goldenDrift($scene)))->toBe(['tickets.frt_bh.median', 'tickets.frt_bh.p90', 'tickets.frt_bh.avg']);
@@ -159,7 +162,7 @@ it('brings a month that was spoiled on purpose back to the truth (AC-10)', funct
         $months = [$scene->week->world->day(0, ''), $scene->week->world->day(6, '')];
         foreach (array_unique(array_map(static fn (string $day): string => substr($day, 0, 7), $months)) as $month) {
             $begun = microtime(true);
-            expect(Illuminate\Support\Facades\Artisan::call('reports:rebuild', ['metric' => 'tickets.frt_bh.median', 'range' => $month, '--tenant' => $id]))->toBe(0)
+            expect(Artisan::call('reports:rebuild', ['metric' => 'tickets.frt_bh.median', 'range' => $month, '--tenant' => $id]))->toBe(0)
                 ->and(microtime(true) - $begun)->toBeLessThan(900); // §12: a month in 15 minutes
         }
         expect(goldenDrift($scene))->toBe([])
@@ -168,9 +171,40 @@ it('brings a month that was spoiled on purpose back to the truth (AC-10)', funct
     });
 });
 
+it('takes away a stored month that nothing stands behind (AC-10)', function (): void {
+    GoldenScene::run(function (GoldenScene $scene): void {
+        app(Aggregator::class)->closeMonths();
+        $zone = new DateTimeZone($scene->week->world->zone);
+        $month = (new DateTimeImmutable($scene->week->world->day(0, ''), $zone))->modify('first day of -2 months')->setTime(0, 0);
+        $ghost = ['id' => (string) Str::uuid7(), 'grain' => 'month', 'bucket' => $month->format(DATE_ATOM)] + (array) DB::table('reports_aggregates')->where('metric', 'ticket.created')->where('grain', 'day')->first();
+        DB::table('reports_aggregates')->insert($ghost);
+
+        expect(Artisan::call('reports:rebuild', ['metric' => 'tickets.created', 'range' => $month->format('Y-m'), '--tenant' => $scene->tenant->identifier()]))->toBe(0)
+            ->and(DB::table('reports_aggregates')->where('id', $ghost['id'])->exists())->toBeFalse()->and(goldenDrift($scene))->toBe([]);
+    });
+});
+
+it('closes the months only in its turn, so that no late event falls between the day and the month (FR-04, R-02)', function (): void {
+    GoldenScene::run(function (GoldenScene $scene): void {
+        $lock = ["hashtextextended('reports:' || ?, 0)", [$scene->tenant->identifier()]];
+        $other = DB::connection('pgsql_platform'); // the projector, counting at this moment
+        $other->select("SELECT pg_advisory_lock({$lock[0]})", $lock[1]);
+        try {
+            expect(static fn () => DB::transaction(static function (): void {
+                DB::statement("SET LOCAL lock_timeout = '300ms'");
+                app(Aggregator::class)->closeMonths();
+            }))->toThrow(QueryException::class, 'lock timeout')->and(app(ReportState::class)->get('months'))->toBe([]);
+        } finally {
+            $other->select("SELECT pg_advisory_unlock({$lock[0]})", $lock[1]);
+        }
+        app(Aggregator::class)->closeMonths();
+        expect(app(ReportState::class)->get('months'))->toHaveKey('closed_until');
+    });
+});
+
 it('refuses a number or a range it does not know, and touches nothing', function (string $metric, string $range): void {
     GoldenScene::run(function (GoldenScene $scene) use ($metric, $range): void {
-        expect(Illuminate\Support\Facades\Artisan::call('reports:rebuild', ['metric' => $metric, 'range' => $range, '--tenant' => $scene->tenant->identifier()]))->toBe(2)
+        expect(Artisan::call('reports:rebuild', ['metric' => $metric, 'range' => $range, '--tenant' => $scene->tenant->identifier()]))->toBe(2)
             ->and(DB::table('report_touches')->count())->toBe(0);
     });
 })->with([['tickets.nothing', '2026-12'], ['live.waiting', '2026-12'], ['tickets.created', '2026-13'], ['tickets.created', 'last week'], ['tickets.created', '2026-12-31..2026-12-01']]);

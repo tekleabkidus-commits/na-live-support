@@ -29,8 +29,8 @@ final class GoldenScene
 {
     private function __construct(public readonly Tenant $tenant, public readonly User $boss, public readonly GoldenWeek $week) {}
 
-    /** @param Closure(self): void $test */
-    public static function run(Closure $test, bool $counted = true): void
+    /** @param Closure(self): void $test  with `lived: false` the same company with nothing in its past */
+    public static function run(Closure $test, bool $counted = true, bool $lived = true): void
     {
         $tenant = createTenant(['created_at' => now()->subDays(200)]);
         activateTenant($tenant);
@@ -42,13 +42,15 @@ final class GoldenScene
         app(SettingsRepository::class)->set('ai.rate_card', GoldenWeek::RATE_CARD, tenantSurface: false);
         commitFixtures();
         try {
-            $week = (new GoldenWeek(new ReportWorld($tenant->identifier()), $abeba->identifier(), $biruk->identifier()))->live();
+            $week = new GoldenWeek(new ReportWorld($tenant->identifier()), $abeba->identifier(), $biruk->identifier());
+            if ($lived) {
+                $week->live();
+            }
             bindTenant($tenant);
             app(TenantCache::class)->put('metrics:rbac_denied:'.$week->deniedOn(), 7, 3600, 'fixture');
             $scene = new self($tenant, $boss, $week);
             if ($counted) {
-                app(Filler::class)->fill();
-                $scene->count();
+                $scene->fillAndCount();
             }
             $test($scene);
         } finally {
@@ -56,10 +58,14 @@ final class GoldenScene
         }
     }
 
-    /** An API key of the boss that may read reports, as the settings page makes one. */
-    public function apiKey(?User $user = null): string
+    /**
+     * An API key of the boss that may read reports, as the settings page makes one.
+     *
+     * @param  list<string>  $abilities  by default every right that changes a number: the key then sees what its owner sees
+     */
+    public function apiKey(?User $user = null, array $abilities = ['reports.view', 'reports.agents.individual', 'customers.rg_flag.view']): string
     {
-        $key = test()->actingAs($user ?? $this->boss, 'staff')->postJson('https://localhost/api/staff/security/tokens', ['name' => 'Golden key', 'abilities' => ['reports.view'], 'expiry' => '90'])->assertCreated()->json('plaintext');
+        $key = test()->actingAs($user ?? $this->boss, 'staff')->postJson('https://localhost/api/staff/security/tokens', ['name' => 'Golden key', 'abilities' => $abilities, 'expiry' => '90'])->assertCreated()->json('plaintext');
 
         return is_string($key) ? $key : '';
     }
@@ -103,6 +109,13 @@ final class GoldenScene
         }
 
         return $out;
+    }
+
+    public function fillAndCount(): void
+    {
+        bindTenant($this->tenant);
+        app(Filler::class)->fill();
+        $this->count();
     }
 
     public function count(): void

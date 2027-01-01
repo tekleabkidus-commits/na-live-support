@@ -44,10 +44,12 @@ final class ReportNav
 
         $links = [
             ['live', '/reports/live', $map->allows('reports.supervisor.live')],
+            ['rescue', '/inbox?view=rescue', $map->allows('reports.supervisor.live') && $map->allows('tickets.view')], // the view itself is the inbox's (Batch 1)
             ['home', '/reports', true],
             ['dashboards', '/reports/dashboards', true],
             ['exports', '/reports/exports', true], // a scheduled file reaches people who may not make one themselves
             ['schedules', '/reports/schedules', $map->allows('reports.schedule')],
+            ['organization', '/admin/organization', $map->allows('org.queues.manage')],
         ];
         $families = array_filter(ReportBook::families(), static fn (string $family): bool => $family !== 'platform' || $map->scopeFor('reports') === 'All');
 

@@ -106,12 +106,14 @@ final class ExportStore
 
     public function cancel(ExportRow $export, User $by): bool
     {
-        $done = DB::update("UPDATE report_exports SET state = 'canceled', finished_at = clock_timestamp() WHERE tenant_id = ? AND id = ? AND state IN ('queued', 'running')", [$this->context->tenantId(), $export->id]) === 1;
-        if ($done) {
-            $this->audit->record('report.export.canceled', 'report_export', $export->id, AuditActor::Staff, ['target' => $export->target, 'reference' => $export->reference], actorId: $by->identifier());
-        }
+        return DB::transaction(function () use ($export, $by): bool {
+            $done = DB::update("UPDATE report_exports SET state = 'canceled', finished_at = clock_timestamp() WHERE tenant_id = ? AND id = ? AND state IN ('queued', 'running')", [$this->context->tenantId(), $export->id]) === 1;
+            if ($done) {
+                $this->audit->record('report.export.canceled', 'report_export', $export->id, AuditActor::Staff, ['target' => $export->target, 'reference' => $export->reference], actorId: $by->identifier());
+            }
 
-        return $done;
+            return $done;
+        });
     }
 
     public function downloaded(ExportRow $export, User $by): void

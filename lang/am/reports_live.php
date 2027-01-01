@@ -264,7 +264,7 @@ return [
             'heartbeat_lost_over' => 'የአንድ ወኪል ግንኙነት ጠፍቷል — :count ትኬቶች ወደ ወረፋ ተመልሰዋል', 'heartbeat_lost_over_one' => 'የአንድ ወኪል ግንኙነት ጠፍቷል — 1 ትኬት ወደ ወረፋ ተመልሷል',
             'channel_unreachable' => 'አንድ የ:channel መስመር መልእክት አይቀበልም። :count ውይይቶች ምላሽ ሊያገኙ አይችሉም።', 'channel_unreachable_one' => 'አንድ የ:channel መስመር መልእክት አይቀበልም። 1 ውይይት ምላሽ ሊያገኝ አይችልም።',
         ],
-        'open' => ['ticket' => 'ትኬቱን ክፈት', 'queue' => 'ወረፋውን ክፈት', 'rescue' => 'መታደጊያውን ክፈት', 'place' => 'ለእነዚህ ትኬቶች ቦታ ስጥ', 'lines' => 'የግንኙነት ጤና', 'gateways' => 'የSMS ጤናን ክፈት', 'report' => 'ሪፖርቱን ክፈት'],
+        'open' => ['ticket' => 'ትኬቱን ክፈት', 'queue' => 'ወረፋውን ክፈት', 'rescue' => '«ማዳን»ን ክፈት', 'place' => 'ለእነዚህ ትኬቶች ቦታ ስጥ', 'lines' => 'የግንኙነት ጤና', 'gateways' => 'የSMS ጤናን ክፈት', 'report' => 'ሪፖርቱን ክፈት'],
     ],
     'channel' => ['telegram_business' => 'ቴሌግራም', 'telegram_direct' => 'ቴሌግራም', 'telegram' => 'ቴሌግራም', 'webchat' => 'የቀጥታ ውይይት', 'sms' => 'SMS', 'fake' => 'የሙከራ መስመር'],
 

@@ -12,8 +12,8 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 
 /**
- * Counts what was touched, a few seconds after the first touch, so a burst of events is one run (NFR-03: the report is at
- * most five minutes behind; `reports:project` runs every minute for whatever a lost job left).
+ * Counts what was touched, a few seconds after the first touch, so a burst of events is one run (NFR-03: an event
+ * is in the numbers within a minute; `reports:project` runs every minute for whatever a lost job left).
  */
 final class ProjectReports implements ShouldQueue
 {

@@ -73,7 +73,8 @@ final class Filler
         }
         $tenantId = $this->context->tenantId();
         DB::transaction(function () use ($tenantId): void {
-            $this->turn->wait();
+            $this->turn->take();
+            $this->state->forget('renewing'); // first: a zone that is chosen while we work asks for another run, and must not be forgotten with this one
             $zone = $this->clock->timezone();
             // The first whole month, in the new zone, whose facts are all there. The months themselves are summed again from the days.
             /** @var object{at: string} $first */
@@ -81,14 +82,15 @@ final class Filler
             $this->state->forget('months');
             DB::delete("DELETE FROM reports_aggregates WHERE tenant_id = ? AND (grain = 'month' OR bucket >= ?::timestamptz)", [$tenantId, $first->at]);
             DB::update("UPDATE report_facts SET bucket = date_trunc('hour', occurred_at, ?) WHERE tenant_id = ? AND occurred_at >= ?::timestamptz AND bucket <> date_trunc('hour', occurred_at, ?)", [$zone, $tenantId, $first->at, $zone]);
-            /** @var list<object{fact: string, bucket: string}> $hours */
-            $hours = DB::select('SELECT DISTINCT fact, bucket::text AS bucket FROM report_facts WHERE tenant_id = ? AND occurred_at >= ?::timestamptz', [$tenantId, $first->at]);
-            $this->aggregator->refresh(array_map(static fn (object $row): array => ['fact' => $row->fact, 'bucket' => $row->bucket], $hours));
+            foreach ($this->catalog->all() as $fact) { // one after the other: thirteen months of hours are too many to hold at once
+                /** @var list<object{bucket: string}> $hours */
+                $hours = DB::select('SELECT DISTINCT bucket::text AS bucket FROM report_facts WHERE tenant_id = ? AND fact = ? AND occurred_at >= ?::timestamptz', [$tenantId, $fact, $first->at]);
+                $this->aggregator->refresh(array_map(static fn (object $row): array => ['fact' => $fact, 'bucket' => $row->bucket], $hours));
+            }
             foreach ([ChatDayFacts::TYPE, WidgetDayFacts::TYPE] as $type) {
                 $this->touches->addWhere($type, 'SELECT q.i AS id FROM ('.$this->sources->get($type)->allIdsSql().') AS q(i)', [$tenantId]);
                 $this->touches->addWhere($type, 'SELECT DISTINCT source_id AS id FROM report_facts WHERE tenant_id = ? AND source_type = ?', [$tenantId, $type]);
             }
-            $this->state->forget('renewing');
         });
     }
 
@@ -108,6 +110,11 @@ final class Filler
             ? array_keys(FactSources::MAP)
             : array_values(array_unique(array_map(fn (string $fact): string => $this->catalog->sourceOf($fact), $this->registry->get($metric)->facts())));
         $bounds = [$until->format(DateTimeInterface::ATOM), $from->format(DateTimeInterface::ATOM)];
+        // Every stored row of the range is taken for wrong until it has been derived again, whatever it says of itself. Before the
+        // objects are named: the projector may take one at once, and would find nothing to correct.
+        $facts = $metric === null ? $this->catalog->all() : $this->registry->get($metric)->facts();
+        DB::update("UPDATE report_facts SET row_hash = '' WHERE tenant_id = ? AND fact = ANY(?::text[]) AND occurred_at < ?::timestamptz AND occurred_at >= ?::timestamptz", [$this->context->tenantId(), '{'.implode(',', $facts).'}', ...$bounds]);
+
         $count = 0;
         foreach ($types as $type) {
             $source = $this->sources->get($type);
@@ -115,10 +122,6 @@ final class Filler
             // what is stored in the range although its object is gone
             $count += $this->touches->addWhere($type, 'SELECT DISTINCT source_id AS id FROM report_facts WHERE tenant_id = ? AND source_type = ? AND occurred_at < ?::timestamptz AND occurred_at >= ?::timestamptz', [$this->context->tenantId(), $type, ...$bounds]);
         }
-
-        // Every stored row of the range is taken for wrong until it has been derived again, whatever it says of itself.
-        $facts = $metric === null ? $this->catalog->all() : $this->registry->get($metric)->facts();
-        DB::update("UPDATE report_facts SET row_hash = '' WHERE tenant_id = ? AND fact = ANY(?::text[]) AND occurred_at < ?::timestamptz AND occurred_at >= ?::timestamptz", [$this->context->tenantId(), '{'.implode(',', $facts).'}', ...$bounds]);
         $this->buckets($facts, ...$bounds);
         $this->underWay($count);
 
@@ -134,7 +137,7 @@ final class Filler
     {
         foreach ($facts as $fact) {
             DB::transaction(function () use ($fact, $until, $from): void {
-                $this->turn->wait();
+                $this->turn->take();
                 $this->aggregator->anew($fact, $from, $until);
             });
         }

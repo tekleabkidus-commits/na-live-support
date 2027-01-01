@@ -108,7 +108,7 @@ test('a schedule is saved with the owner’s eyes of that moment, audited, and s
         expect($next->format('N H:i'))->toBe('1 08:00')->and($next > new DateTimeImmutable)->toBeTrue();
 
         $shown = scheduleDoor($scene, $scene->boss, 'GET', 'schedules/list')->json('schedules.0');
-        expect($shown['when'])->toBe('every Monday at 08:00 EAT')->and($shown['recipients_text'])->toBe('2 recipients')->and($shown['mine'])->toBeTrue()->and($shown['scope'])->toBe('all departments, individual agent figures included')->and($shown['what'])->toBe('Agent report · Payments · Last week');
+        expect($shown['when'])->toBe('every Monday at 08:00 EAT')->and($shown['recipients_text'])->toBe('2 recipients')->and($shown['next_at'])->toEndWith('T08:00:00+03:00')->and($shown['mine'])->toBeTrue()->and($shown['scope'])->toBe('all departments, individual agent figures included')->and($shown['what'])->toBe('Agent report · Payments · Last week');
 
         // The editor says who normally sees less.
         $people = collect(scheduleDoor($scene, $scene->boss, 'GET', 'schedules/people?q=')->json('choices'));
@@ -203,6 +203,27 @@ test('a run that fails stands in the history, the owner hears of it, and it can 
         scheduleDoor($scene, $scene->boss, 'POST', "schedules/{$id}/send", ['delivery' => $gap['id']])->assertStatus(202)->assertJsonPath('runs.0.outcome', 'running');
         $scene->finish((string) DB::table('report_exports')->where('schedule_id', $id)->where('state', 'queued')->value('id'));
         expect(array_column(deliveries($id), 0))->toBe(['failed', 'delivered'])->and(ExportScene::audits('report.schedule.sent_now'))->toHaveCount(1);
+    });
+});
+
+test('a file that was made but could not be handed over is handed over at the next try, and never lies there unsaid (FS-04, FR-17)', function (): void {
+    ExportScene::run(function (ExportScene $scene): void {
+        $id = makeSchedule($scene, $scene->boss);
+        fallsDue($id);
+        $breaks = true;
+        DB::listen(static function ($query) use (&$breaks): void {
+            if ($breaks && str_contains($query->sql, 'report_deliveries')) {
+                $breaks = false;
+                throw new RuntimeException('the connection is gone');
+            }
+        });
+        runAndMake($id);
+        expect($breaks)->toBeFalse()->and(deliveries($id))->toBe([]);
+
+        $export = (string) DB::table('report_exports')->where('schedule_id', $id)->value('id');
+        app(ExportMaker::class)->run($export); // the queue's second try
+        expect(deliveries($id))->toBe([['delivered', null]])->and(DB::table('report_exports')->where('id', $export)->value('state'))->toBe('done');
+        Mail::assertQueued(ReportReadyMail::class, 1);
     });
 });
 

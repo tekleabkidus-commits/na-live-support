@@ -636,7 +636,7 @@ final class DemoCompany
             }
             $department = $this->department($name, $amharic, $queues, $people);
             foreach ($people as $person) {
-                $w->insert('user_departments', ['user_id' => $person, 'department_id' => $department, 'kind' => 'direct']);
+                $w->insert('user_departments', ['user_id' => $person, 'department_id' => $department, 'kind' => 'direct', 'created_at' => $born]);
             }
         }
         $careful = array_slice($this->agents['verification'], 0, 2);

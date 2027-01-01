@@ -44,7 +44,7 @@ final class Sampler
     public function check(int $objects = self::OBJECTS, int $buckets = self::BUCKETS): array
     {
         return DB::transaction(function () use ($objects, $buckets): array {
-            $this->turn->wait(); // nobody writes while we compare
+            $this->turn->take(); // nobody writes while we compare
             $this->sources->forget();
             $checked = 0;
             $wrong = [];
@@ -100,7 +100,7 @@ final class Sampler
                           UNION (SELECT id FROM (SELECT DISTINCT source_id AS id FROM report_facts WHERE tenant_id = ? AND source_type = ? AND occurred_at >= 'epoch'::timestamptz + ? * interval '1 microsecond') s ORDER BY random() LIMIT {$half}))
               SELECT p.id FROM picked p WHERE NOT EXISTS (SELECT 1 FROM report_touches t WHERE t.tenant_id = ? AND t.source_type = ? AND t.source_id = p.id)
                  AND right(p.id, 10) NOT IN ((clock_timestamp() AT TIME ZONE 'UTC')::date::text, (clock_timestamp() AT TIME ZONE ?)::date::text)",
-            [$tenantId, 'infinity', gmdate('Y-m-d H:i:sP', max(intdiv($begins, 1_000_000), time() - 35 * 86_400)), $tenantId, $type, $begins, $tenantId, $type, $this->clock->timezone()]);
+            [$tenantId, 'infinity', gmdate('Y-m-d H:i:sP', max(intdiv($begins, 1_000_000), intdiv($this->clock->nowUs(), 1_000_000) - 35 * 86_400)), $tenantId, $type, $begins, $tenantId, $type, $this->clock->timezone()]);
 
         return array_map(static fn (object $row): string => $row->id, $rows);
     }

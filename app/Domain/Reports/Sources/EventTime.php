@@ -23,21 +23,18 @@ final class EventTime
     /** @var array<string, ?string> */
     private array $queueDepartments = [];
 
-    /** @var array<string, list<array{id: string, from: int, snapshot: CalendarSnapshot}>> */
-    private array $calendars = [];
+    /** @var list<array{id: string, calendar: string, from: int, department: ?string, company: bool, active: bool, snapshot: CalendarSnapshot}>|null */
+    private ?array $calendars = null;
 
     /** @var array{queues: array<string, true>, tickets: array<string, true>}|null */
     private ?array $rg = null;
-
-    /** @var array<string, ?string>|null department id ('' = the company) → calendar id */
-    private ?array $calendarOf = null;
 
     public function __construct(private readonly TenantContext $context, private readonly SlaClock $clock) {}
 
     public function forget(): void
     {
-        $this->teams = $this->queueDepartments = $this->calendars = [];
-        $this->calendarOf = null;
+        $this->teams = $this->queueDepartments = [];
+        $this->calendars = null;
         $this->rg = null;
     }
 
@@ -121,44 +118,44 @@ final class EventTime
         return ['seconds' => (int) round($us / 1_000_000), 'calendar' => $version['id'] ?? null];
     }
 
-    /** @return array{id: string, from: int, snapshot: CalendarSnapshot}|null */
+    /**
+     * Which calendar a department had changes too: one that gets its own today keeps the company's hours for yesterday.
+     *
+     * @return array{id: string, snapshot: CalendarSnapshot}|null
+     */
     private function calendarAt(?string $departmentId, int $atUs): ?array
     {
-        if ($this->calendarOf === null) {
-            $this->calendarOf = [];
-            /** @var list<object{id: string, department_id: ?string, is_tenant_default: bool}> $rows */
-            $rows = DB::select('SELECT id, department_id, is_tenant_default FROM business_calendars WHERE tenant_id = ? AND active', [$this->context->tenantId()]);
-            foreach ($rows as $row) {
-                if ($row->department_id !== null) {
-                    $this->calendarOf[$row->department_id] = $row->id;
-                }
-                if ($row->is_tenant_default) {
-                    $this->calendarOf[''] = $row->id;
-                }
-            }
-        }
-        $calendarId = $this->calendarOf[$departmentId ?? ''] ?? $this->calendarOf[''] ?? null;
-        if ($calendarId === null) {
-            return null;
-        }
-        if (! isset($this->calendars[$calendarId])) {
-            $this->calendars[$calendarId] = [];
-            /** @var list<object{id: string, snapshot: string, f: int|string}> $rows */
-            $rows = DB::select('SELECT id, snapshot, '.self::us('began_at').' AS f FROM report_calendars WHERE tenant_id = ? AND calendar_id = ? ORDER BY began_at', [$this->context->tenantId(), $calendarId]);
-            foreach ($rows as $row) {
-                /** @var array{timezone: string, weekdays: array<int|string, list<array{open: string, close: string}>>, holidays?: list<array{date: string, recurring: bool}>} $snapshot */
-                $snapshot = json_decode($row->snapshot, true, 16, JSON_THROW_ON_ERROR);
-                $this->calendars[$calendarId][] = ['id' => $row->id, 'from' => (int) $row->f, 'snapshot' => CalendarSnapshot::fromArray($snapshot)];
-            }
-        }
-        $found = $this->calendars[$calendarId][0] ?? null; // before the first record: the oldest version known
-        foreach ($this->calendars[$calendarId] as $version) {
+        $inForce = [];
+        foreach ($this->calendars ??= $this->calendarVersions() as $version) {
             if ($version['from'] <= $atUs) {
-                $found = $version;
+                $inForce[$version['calendar']] = $version;
             }
+        }
+        $company = null;
+        foreach ($inForce as $version) {
+            if ($version['active'] && $departmentId !== null && $version['department'] === $departmentId) {
+                return $version;
+            }
+            $company ??= $version['active'] && $version['company'] ? $version : null;
         }
 
-        return $found;
+        return $company; // none: no opening hours were set yet, and every hour counted
+    }
+
+    /** @return list<array{id: string, calendar: string, from: int, department: ?string, company: bool, active: bool, snapshot: CalendarSnapshot}> what Witness wrote down, oldest first */
+    private function calendarVersions(): array
+    {
+        $out = [];
+        /** @var object{id: string, calendar_id: string, snapshot: string, f: int|string} $row */
+        foreach (DB::select('SELECT id, calendar_id, snapshot, '.self::us('began_at').' AS f FROM report_calendars WHERE tenant_id = ? ORDER BY began_at, id', [$this->context->tenantId()]) as $row) {
+            /** @var array{timezone: string, weekdays: array<int|string, list<array{open: string, close: string}>>, holidays?: list<array{date: string, recurring: bool}>, serves?: array<string, mixed>} $snapshot */
+            $snapshot = json_decode($row->snapshot, true, 16, JSON_THROW_ON_ERROR);
+            $serves = $snapshot['serves'] ?? [];
+            $out[] = ['id' => $row->id, 'calendar' => $row->calendar_id, 'from' => (int) $row->f, 'department' => Cast::str($serves['department'] ?? null), 'company' => ($serves['company'] ?? false) === true,
+                'active' => ($serves['active'] ?? false) === true, 'snapshot' => CalendarSnapshot::fromArray($snapshot)];
+        }
+
+        return $out;
     }
 
     /**

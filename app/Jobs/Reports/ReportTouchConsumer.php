@@ -51,14 +51,10 @@ final class ReportTouchConsumer extends OutboxConsumer
                 $witness->calendar($calendar, $us);
             }
             if ($event->name === 'ticket.waiting' && ($ticket = Cast::str($payload['ticket_id'] ?? null)) !== null && ($queue = Cast::str($payload['queue'] ?? null)) !== null) {
-                $witness->wait($ticket, $queue, $us);
+                $witness->waitShown($ticket, $queue, $us);
             }
-            if ($event->name === 'tenant.setting_changed') {
-                if (($payload['key'] ?? null) === 'tenant.display_timezone') {
-                    $filler->moveClock(); // every day begins at another instant now
-                }
-
-                return;
+            if ($event->name === 'tenant.setting_changed' && ($payload['key'] ?? null) === 'tenant.display_timezone') {
+                $filler->moveClock(); // every day begins at another instant now
             }
             $plan->follow($this->eventId, $event->name, $payload, $us);
         });

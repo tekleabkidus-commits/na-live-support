@@ -16,7 +16,7 @@ use Tests\Support\ExportScene;
  | with the rows, because the job family has 256 MB.
  */
 
-test('NFR-05: the full list of 100,000 rows as Excel ≤ 60 s, every row there, flat memory', function (): void {
+test('NFR-05, AC-09: the full list of 100,000 rows as Excel ≤ 60 s, every row there, flat memory', function (): void {
     ExportScene::run(function (ExportScene $scene): void {
         DB::connection('pgsql_platform')->insert("INSERT INTO report_facts (id, tenant_id, fact, source_type, source_id, occurred_at, bucket, department_id, queue_id, agent_id, row_hash)
             SELECT gen_random_uuid(), ?, 'ticket.handled', 'fixture', n::text, ?::timestamptz + n * interval '3 seconds', date_trunc('hour', ?::timestamptz + n * interval '3 seconds'), ?, ?, ?, 'x' FROM generate_series(1, 99996) n",

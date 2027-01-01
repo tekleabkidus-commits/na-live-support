@@ -65,6 +65,9 @@ final class LiveFloorBrowserSeeder extends Seeder
         $platform->table('tickets')->where('tenant_id', $tenant)->whereBetween('number', [1001, 1004])->whereNotNull('assignee_id')->update(['assignee_id' => null, 'status' => 'new']); // A, B, C and D of the scene
         // Nobody was pulled in this week yet: the third time asks another question (Doc 11 BR-07). Abel's visit belongs to the scene.
         $platform->table('queue_members')->where('tenant_id', $tenant)->where('kind', 'temporary')->where('user_id', '!=', $people['abel']->identifier())->delete();
+        // A visit made permanent by an earlier run (B5-C05) is taken back too: Sara belongs to Deposits alone.
+        $platform->table('queue_members')->where('tenant_id', $tenant)->where('kind', 'direct')->where('user_id', $people['sara']->identifier())
+            ->whereNotIn('queue_id', $platform->table('queues')->where('tenant_id', $tenant)->where('name', 'Deposits')->select('id'))->delete();
         foreach (Cast::strings(DB::table('tickets')->pluck('id')->all()) as $ticket) {
             app(ListProjector::class)->recomputeTicket($ticket); // the inbox opens a ticket from its list row
         }

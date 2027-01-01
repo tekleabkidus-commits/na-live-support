@@ -47,7 +47,7 @@ final class SchedulesController extends Controller
 
         return Inertia::render('Reports/Schedules', [
             'copy' => __('reports_exports'), 'pages' => __('reports_pages'), 'can' => $capabilities->for($user, 'Reports/Schedules'),
-            'schedules' => $this->list->all($user, app()->getLocale()), 'targets' => $this->list->targets($user), 'zone' => $words->zone($now),
+            'schedules' => $this->list->all($user, app()->getLocale()), 'targets' => $this->list->targets($user), 'zone' => $words->zone($now), 'offset' => $now->format('P'),
             'scope' => $words->scope($viewer, app()->getLocale()),
             'presets' => array_values(array_diff(ReportRange::PRESETS, ['custom'])), // a report that comes every week needs a range that moves
             'dimensions' => array_values(array_filter(ReportBook::FILTERS, static fn (string $dimension): bool => $dimension !== 'agent' || $viewer->seesPeople)),

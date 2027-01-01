@@ -62,6 +62,7 @@ return [
     'n' => 'n=:count',
     'n_words' => 'ከ:count የተቆጠረ',
     'hour_twice' => 'በ:day ሰዓቱ ወደ ኋላ ተመልሷል፦ የ:hour ሰዓት ሁለት ጊዜ ይመጣል፤ :houra እና :hourb ተብሎ ተጽፏል።',
+    'hour_missing' => 'በ:day ሰዓቱ ወደ ፊት ሄዷል፦ የ:hour ሰዓት አልነበረም፤ መስመሩ ያለ እሱ ይቀጥላል።',
     'band_from' => 'ከ:value ጀምሮ',
     'band_upto' => 'እስከ :value',
     'band_range' => 'ከ:from እስከ :to',

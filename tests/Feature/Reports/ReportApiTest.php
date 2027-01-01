@@ -117,6 +117,28 @@ it('asks the person behind the key for the same rights as a screen does (FR-18, 
     });
 });
 
+it('gives a key no right that only its owner has (FR-18, BR-04, Doc 02 T-05)', function (): void {
+    GoldenScene::run(function (GoldenScene $scene): void {
+        $days = goldenDays($scene);
+        $by = $days + ['by' => 'agent'];
+        // The boss may see everybody's figures; a key that was made for reports alone may not.
+        $scene->api($scene->apiKey(), 'agent.resolved', $by)->assertOk();
+        $narrow = $scene->apiKey(abilities: ['reports.view']);
+        foreach (['by person' => ['agent.resolved', $by], 'always personal' => ['agent.active_time', $days], 'one person' => ['agent.resolved', $days + ['filters' => ['agent' => [$scene->week->abeba]]]]] as $case => [$metric, $ask]) {
+            expect(refusedWith($scene->api($narrow, $metric, $ask), 403, 'forbidden', $case)->json('reason'))->toBe('restricted');
+        }
+        $total = static fn (string $key): mixed => $scene->api($key, 'tickets.created', $days)->assertOk()->json('metrics.0.total.value');
+        expect($total($narrow))->toBe($total($scene->apiKey()));
+
+        // Responsible gaming is absent for the key as it is for a person without that right (Doc 08 BR-03).
+        bindTenant($scene->tenant);
+        DB::table('queues')->where('id', $scene->week->paymentsQueue)->update(['is_rg' => true]);
+        commitFixtures();
+        $scene->fillAndCount();
+        expect($total($narrow))->toBeLessThan($total($scene->apiKey()));
+    });
+});
+
 it('knows no key that is missing, made up, taken back or out of date (FR-18, Doc 02 FR-20)', function (): void {
     GoldenScene::run(function (GoldenScene $scene): void {
         $days = goldenDays($scene);

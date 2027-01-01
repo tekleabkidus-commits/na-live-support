@@ -38,11 +38,6 @@ final class MessageFacts implements FactSource
         return ' AND created_at < ?::timestamptz AND created_at >= ?::timestamptz';
     }
 
-    public function forget(): void
-    {
-        $this->lives = [];
-    }
-
     public function facts(string $sourceId): array
     {
         $included = $this->exclusion->includedSql("'open'", 'm.conversation_id');

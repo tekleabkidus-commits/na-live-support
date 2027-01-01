@@ -61,6 +61,7 @@ return [
     'n' => 'n=:count',
     'n_words' => 'counted from :count',
     'hour_twice' => 'On :day the clock went back: the hour :hour comes twice and is written :houra and :hourb.',
+    'hour_missing' => 'On :day the clock went forward: the hour :hour did not exist, and the line goes on without it.',
     'band_from' => 'from :value',
     'band_upto' => 'up to :value',
     'band_range' => ':from to :to',

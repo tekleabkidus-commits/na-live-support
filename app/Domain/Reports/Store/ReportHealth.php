@@ -17,8 +17,8 @@ use Illuminate\Support\Facades\DB;
  */
 final class ReportHealth
 {
-    /** Twice the budget of NFR-03: beyond this the numbers are called behind. */
-    private const LAG_SECONDS = 120;
+    /** Twice the budget of NFR-03: beyond this the numbers are called behind, on the pages and in the log. */
+    public const LAG_SECONDS = 120;
 
     /** The check runs every night; after a day and a half without one the badge goes. */
     private const CHECK_IS_OLD = 129_600;

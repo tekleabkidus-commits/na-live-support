@@ -133,6 +133,7 @@ final class ScheduleList
             'ask' => $ask + ['filters' => (object) []], 'chosen' => $chosen, 'format' => $row->format, 'cadence' => $row->cadence->kind, 'time' => $row->cadence->time, 'day' => $row->cadence->day,
             'when' => $this->when($row->cadence, $now->setTimezone(new DateTimeZone($zone))),
             'next' => $row->state === 'active' && $row->next !== null ? $this->next($row->next, $now, $language) : null,
+            'next_at' => $row->state === 'active' ? $row->next?->setTimezone(new DateTimeZone($zone))->format(DATE_ATOM) : null, // the reader's browser says what that is on their own clock (§14)
             'recipients' => [
                 ...array_map(static fn (string $id): array => ['kind' => 'role', 'id' => $id, 'name' => $roles[$id] ?? $id], array_values(array_filter($row->recipients['roles'], static fn (string $id): bool => isset($roles[$id])))),
                 ...array_map(static fn (string $id): array => ['kind' => 'user', 'id' => $id, 'name' => $people[$id] ?? $id], $row->recipients['users']),

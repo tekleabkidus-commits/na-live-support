@@ -135,6 +135,20 @@ const label = computed(() => {
     if (props.state?.side === 'per') return it.formula.per ?? it.label;
     return it.label;
 });
+/** How many there are in all, where the number that was pressed says it: "the first 10,000 of 34,812" (B5-F13). */
+const whole = computed<number | null>(() => {
+    const { state, panel } = props;
+    const page = main.value.page;
+    if (!state || !panel || !page?.capped || state.without.length > 0) return null;
+    const found = cellOf(state, panel);
+    const count =
+        state.side === 'of' || state.side === 'per'
+            ? found?.cell?.[state.side]
+            : found?.unit === 'count'
+              ? found.cell?.value
+              : found?.cell?.n;
+    return typeof count === 'number' && count > page.cap ? count : null;
+});
 const total = (page: ListPage): string => formatNumber(page.total) + (page.capped ? '+' : '');
 const counted = (page: ListPage): string =>
     page.total === 1
@@ -320,7 +334,10 @@ function sendOut(): void {
                         <div v-if="main.page.capped" class="rp-warn" data-testid="list-capped">
                             <p>
                                 <b>{{
-                                    say('drill.capped', { cap: formatNumber(main.page.cap) })
+                                    say(whole === null ? 'drill.capped' : 'drill.capped_of', {
+                                        cap: formatNumber(main.page.cap),
+                                        total: formatNumber(whole ?? 0),
+                                    })
                                 }}</b>
                                 {{ say('drill.capped_text') }}
                             </p>

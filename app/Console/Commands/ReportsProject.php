@@ -6,6 +6,7 @@ namespace App\Console\Commands;
 
 use App\Domain\Reports\Store\Filler;
 use App\Domain\Reports\Store\Projector;
+use App\Domain\Reports\Store\ReportHealth;
 use App\Domain\Reports\Store\Touches;
 use App\Support\Tenancy\TenantContext;
 use App\Support\Tenancy\VisitsActiveTenants;
@@ -24,8 +25,6 @@ final class ReportsProject extends Command
     private const RUN_SECONDS = 50;
 
     private const TENANT_SECONDS = 15;
-
-    private const BEHIND_SECONDS = 300;
 
     protected $signature = 'reports:project {--tenant= : one tenant id (default: every active tenant with work)}';
 
@@ -48,7 +47,7 @@ final class ReportsProject extends Command
             $filler->renew();
             $done += app(Projector::class)->drain(min($left, self::TENANT_SECONDS));
             $lag = app(Touches::class)->lagSeconds();
-            if ($lag > self::BEHIND_SECONDS) {
+            if ($lag > ReportHealth::LAG_SECONDS) {
                 Log::error('reports: the numbers are behind the events', ['metric' => 'reports.projection_lag', 'tenant_id' => $context->tenantId(), 'seconds' => $lag]);
             }
         };

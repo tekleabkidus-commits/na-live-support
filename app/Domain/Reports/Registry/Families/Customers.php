@@ -15,7 +15,7 @@ final class Customers
     {
         $by = Dimensions::TICKET;
 
-        $book->count('tickets.created', 'customer', 'ticket.created', [...$by, 'source'], splits: 'source', notes: ['merged_contact']);
+        $book->count('tickets.created', 'customer', 'ticket.created', [...Dimensions::WAITING, 'source'], splits: 'source', notes: ['merged_contact']);
         $book->count('tickets.closed', 'customer', 'ticket.closed', $by, notes: ['merged']);
         $book->count('tickets.resolved', 'customer', 'ticket.resolved', [...$by, 'by'], better: 'up', splits: 'by', notes: ['merged']);
         $book->rate('customers.repeat_rate', 'customer', new Measure('customer.repeat'), new Measure('ticket.resolved'), $by, 'down', notes: ['merged']);
@@ -27,6 +27,7 @@ final class Customers
         $book->rate('kb.deflection_rate', 'customer', new Measure('kb.self_service', where: ['ticket' => false]), new Measure('kb.self_service'), ['channel', 'language', 'article', 'how', 'endpoint'], 'up', notes: ['company_wide']);
         $book->count('kb.deflected', 'customer', 'kb.self_service', ['channel', 'language', 'article', 'how', 'endpoint'], ['ticket' => false], 'up', splits: 'article', notes: ['company_wide']);
         $book->count('kb.views', 'customer', 'kb.viewed', ['article', 'surface', 'channel'], splits: 'surface', notes: ['company_wide']);
+        $book->count('kb.inserts', 'customer', 'kb.inserted', ['article'], splits: 'article', notes: ['company_wide']);
         $book->rate('kb.helpful_rate', 'customer', new Measure('kb.vote', where: ['helpful' => true]), new Measure('kb.vote'), ['article', 'surface'], 'up', notes: ['company_wide']);
         $book->count('kb.vote_anomalies', 'customer', 'kb.vote_anomaly', ['article'], better: 'down', notes: ['company_wide']);
         $book->count('customers.new', 'customer', 'customer.created', ['source'], splits: 'source', notes: ['company_wide']);

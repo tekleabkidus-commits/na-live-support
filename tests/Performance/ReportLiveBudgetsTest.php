@@ -43,7 +43,7 @@ function floorTenant(string $tenant): void
     app(RlsSession::class)->set($tenant);
 }
 
-test('NFR-02: a ticket that begins to wait is on the tile ≤ 2 s later, on a floor where something happens all the time', function (): void {
+test('NFR-02, AC-07: a ticket that begins to wait is on the tile ≤ 2 s later, on a floor where something happens all the time', function (): void {
     ['scene' => $s, 'boss' => $boss, 'tenant' => $tenant] = liveScene();
     Event::fake([RealtimePush::class]);
     $door = fn (): array => knockAs($boss, 'GET', '/reports/live/data')->assertOk()->json();
@@ -183,4 +183,10 @@ test('NFR-02: the floor of fifty agents and five hundred waiting tickets is read
     $stats = ['p50' => $times[4], 'p99' => $times[7], 'max' => $times[7]];
     reportBudget('live floor, 500 waiting (NFR-02)', 500.0, $stats);
     assertBudget('live floor, 500 waiting (NFR-02)', $stats, 500.0);
+
+    // Doc 15 §12: at most 20 MB of Redis for a company's live window. The picture is the one thing kept there.
+    floorTenant($tenant);
+    $kept = strlen(serialize(app(App\Support\Cache\TenantCache::class)->get('reports:live:floor')));
+    fwrite(STDERR, sprintf("  [floor] the picture in Redis: %.0f kB\n", $kept / 1024));
+    expect($kept)->toBeGreaterThan(1_000)->toBeLessThan(20 * 1_048_576);
 });

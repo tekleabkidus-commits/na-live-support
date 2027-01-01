@@ -49,10 +49,12 @@ final class TicketTimeline
 
     private function read(): void
     {
+        // Nothing happened to a ticket before it was there. Said aloud, because row security keeps PostgreSQL from using an index on
+        // what a payload holds (`->>` is not leakproof): without the time every ticket would cost thirteen months of events (NFR-03).
         /** @var list<object{name: string, payload: string, us: int|string}> $rows */
         $rows = DB::select('SELECT name, payload, '.EventTime::us('occurred_at')." AS us FROM events
-             WHERE tenant_id = ? AND coalesce(payload->>'ticket_id', payload->>'source_ticket_id') = ? ORDER BY occurred_at, id",
-            [app(TenantContext::class)->tenantId(), $this->row->id]);
+             WHERE tenant_id = ? AND occurred_at >= 'epoch'::timestamptz + ? * interval '1 microsecond' - interval '1 hour' AND coalesce(payload->>'ticket_id', payload->>'source_ticket_id') = ? ORDER BY occurred_at, id",
+            [app(TenantContext::class)->tenantId(), (int) $this->row->created_us, $this->row->id]);
         foreach ($rows as $row) {
             $this->events[] = ['us' => (int) $row->us, 'name' => $row->name, 'payload' => Cast::map($row->payload)];
         }

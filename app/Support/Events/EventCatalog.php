@@ -953,7 +953,7 @@ final class EventCatalog
             // never values (Q7; EC-11's old/new pairs live in audit_log).
             'payload' => ['tenant_id', 'customer_id', 'changed'],
             'producers' => ['Doc08/CustomerProfile'],
-            'consumers' => ['Doc08/SearchIndexer', 'Doc07/ListProjector', 'Doc17/Audit'],
+            'consumers' => ['Doc08/SearchIndexer', 'Doc07/ListProjector', 'Doc17/Audit', 'Doc15/Reporting'],
             'description' => 'FR-22/FR-01: profile attributes changed (display_name, language, country, tags…). The name list rides the payload; values live in audit.',
         ],
         'customer.identity.linked' => [
@@ -983,7 +983,7 @@ final class EventCatalog
             'schema_version' => 1,
             'payload' => ['tenant_id', 'survivor_id', 'restored_id', 'snapshot_id'],
             'producers' => ['Doc08/UnmergeCustomer'],
-            'consumers' => ['Doc07/ListProjector', 'Doc08/SearchIndexer', 'Doc08/Rollups', 'Doc17/Audit'],
+            'consumers' => ['Doc07/ListProjector', 'Doc08/SearchIndexer', 'Doc08/Rollups', 'Doc17/Audit', 'Doc15/Reporting'],
             'description' => 'FR-22/FR-13: a 30-day undo executed — pre-merge pointers restored byte-identically (AC-03); post-merge objects stayed with the survivor.',
         ],
         'customer.blocked' => [

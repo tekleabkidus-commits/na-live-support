@@ -8,7 +8,9 @@ use App\Domain\Reports\Store\Fact;
 use App\Domain\Reports\Store\ReportClock;
 use App\Domain\Reports\Support\Cast;
 use App\Domain\Routing\Estimator\BandMapper;
+use App\Domain\Sla\Clock\IntervalSet;
 use App\Domain\Tickets\Transitions\TicketStatus;
+use App\Support\Tenancy\TenantContext;
 use DateTimeImmutable;
 use DateTimeZone;
 use Illuminate\Support\Facades\DB;
@@ -28,7 +30,7 @@ final class TicketFacts implements FactSource
     /** Doc 08's own window for "the same customer again". */
     public const REPEAT_DAYS = 30;
 
-    public function __construct(private readonly EventTime $time, private readonly ReportClock $clock, private readonly BandMapper $bands) {}
+    public function __construct(private readonly EventTime $time, private readonly ReportClock $clock, private readonly BandMapper $bands, private readonly TenantContext $context) {}
 
     public function type(): string
     {
@@ -215,7 +217,7 @@ final class TicketFacts implements FactSource
         return $facts;
     }
 
-    /** Did the wait stay within what the customer was told? "Over an hour" promises no end, so it cannot be broken. */
+    /** Was it true what the customer was told (B5-K10)? "Over an hour" is not true for somebody who was served sooner. */
     private function kept(?string $band, int $waitedUs): ?bool
     {
         $minutes = $this->bands->thresholds();
@@ -223,7 +225,7 @@ final class TicketFacts implements FactSource
         return match ($band) {
             'short' => $waitedUs <= $minutes['short'] * 60_000_000,
             'medium' => $waitedUs <= $minutes['medium'] * 60_000_000,
-            'long' => true,
+            'long' => $waitedUs > 3_600_000_000,
             default => null,
         };
     }
@@ -267,9 +269,10 @@ final class TicketFacts implements FactSource
         $created = (int) $life->row->created_us;
         $window = self::REPEAT_DAYS * 86_400_000_000;
         $before = DB::selectOne("SELECT 1 AS yes FROM tickets t JOIN events e ON e.tenant_id = t.tenant_id AND e.name = 'ticket.resolved' AND coalesce(e.payload->>'ticket_id', e.payload->>'source_ticket_id') = t.id::text
-             WHERE t.customer_id = ? AND t.id <> ? AND t.merged_into IS NULL AND t.status <> 'spam'
+             WHERE t.tenant_id = ? AND t.conversation_id IN (SELECT c.id FROM conversations c WHERE c.tenant_id = t.tenant_id AND c.customer_id = ?) -- tickets have no index on the customer, chats do
+               AND t.customer_id = ? AND t.id <> ? AND t.merged_into IS NULL AND t.status <> 'spam'
                AND e.occurred_at < 'epoch'::timestamptz + ? * interval '1 microsecond' AND e.occurred_at >= 'epoch'::timestamptz + ? * interval '1 microsecond' LIMIT 1",
-            [$life->row->customer_id, $life->row->id, $created, $created - $window]);
+            [$this->context->tenantId(), $life->row->customer_id, $life->row->customer_id, $life->row->id, $created, $created - $window]);
         if ($before !== null && $life->row->origin_ticket_id === null) {
             $facts[] = new Fact('customer.repeat', $created, ...$life->dims($created), dims: ['kind' => 'new_ticket']);
         }
@@ -317,26 +320,43 @@ final class TicketFacts implements FactSource
                     $facts[] = new Fact('sla.warning_ended', $us, ...$life->dims($us), dims: $dims + ['saved' => true]);
                 }
             }
-            $held = 0;
-            $pauses = json_decode($stage->pauses, true);
-            foreach (is_array($pauses) ? $pauses : [] as $pause) {
-                $from = $this->instant(is_array($pause) ? ($pause['from'] ?? null) : null);
-                $until = $this->instant(is_array($pause) ? ($pause['until'] ?? null) : null);
-                if ($from !== null && $until !== null && $until > $from) {
-                    $held += $until - $from;
-                    $facts[] = new Fact('sla.paused', $until, round(($until - $from) / 1_000_000), ...$life->dims($until), dims: $dims + ['reason' => Cast::str(is_array($pause) ? ($pause['reason'] ?? null) : null)]);
+            $held = new IntervalSet;
+            foreach ($this->pauses($stage->pauses) as $pause) {
+                // Two reasons can hold one clock at once; it stands still only once (Doc 12 EC-04). The first one has the time.
+                $own = (new IntervalSet([[$pause['from'], $pause['until']]]))->subtract($held);
+                if (! $own->isEmpty()) {
+                    $facts[] = new Fact('sla.paused', $pause['until'], round($own->totalMicroseconds() / 1_000_000), ...$life->dims($pause['until']), dims: $dims + ['reason' => $pause['reason']]);
                 }
+                $held = $held->union($own);
             }
             $ended = $stage->breached_us ?? $stage->cleared_us;
             if ($ended !== null && (int) $ended > (int) $stage->start_us) {
                 $us = (int) $ended;
                 $elapsed = $us - (int) $stage->start_us;
                 $facts[] = new Fact('sla.elapsed', $us, round($elapsed / 1_000_000), ...$life->dims($us), dims: $dims);
-                $facts[] = new Fact('sla.held', $us, round(min($held, $elapsed) / 1_000_000), ...$life->dims($us), dims: $dims);
+                $facts[] = new Fact('sla.held', $us, round($held->clip((int) $stage->start_us, $us)->totalMicroseconds() / 1_000_000), ...$life->dims($us), dims: $dims);
             }
         }
 
         return $facts;
+    }
+
+    /** @return list<array{from: int, until: int, reason: ?string}> the finished pauses of one stage, the earliest first */
+    private function pauses(string $json): array
+    {
+        $out = [];
+        $pauses = json_decode($json, true);
+        foreach (is_array($pauses) ? $pauses : [] as $pause) {
+            $pause = is_array($pause) ? $pause : [];
+            $from = $this->instant($pause['from'] ?? null);
+            $until = $this->instant($pause['until'] ?? null);
+            if ($from !== null && $until !== null && $until > $from) {
+                $out[] = ['from' => $from, 'until' => $until, 'reason' => Cast::str($pause['reason'] ?? null)];
+            }
+        }
+        usort($out, static fn (array $a, array $b): int => $a['from'] <=> $b['from']);
+
+        return $out;
     }
 
     private function instant(mixed $value): ?int

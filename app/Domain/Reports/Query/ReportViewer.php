@@ -102,13 +102,19 @@ final readonly class ReportViewer
     /** The same person without people's figures: a wall screen never ranks anybody (US-05, FR-12). */
     public function withoutPeople(): self
     {
-        return new self($this->userId, $this->scope, $this->departmentIds, $this->teamIds, false, false, $this->within);
+        return $this->atMost(people: false, rg: false);
     }
 
     /** The same person and part of the company, without the names: the file somebody may have after losing that right. */
     public function unnamed(): self
     {
-        return new self($this->userId, $this->scope, $this->departmentIds, $this->teamIds, false, $this->seesRg, $this->within);
+        return $this->atMost(people: false, rg: true);
+    }
+
+    /** The same person and part of the company, with no more than these two rights. */
+    public function atMost(bool $people, bool $rg): self
+    {
+        return new self($this->userId, $this->scope, $this->departmentIds, $this->teamIds, $this->seesPeople && $people, $this->seesRg && $rg, $this->within);
     }
 
     public function seesAll(): bool

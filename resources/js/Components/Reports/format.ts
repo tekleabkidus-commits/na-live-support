@@ -104,13 +104,13 @@ function money(value: number, lang: string, currency: string, exact: boolean): s
     return number(lang, { style: 'currency', currency, ...digits }).format(value);
 }
 
-/** Doc 15 §9: a number as a person reads it. No data is a dash, never a zero. */
 /** A time that is still running: minutes are enough, and seconds only below one minute. */
 export function wholeMinutes(seconds: number): number {
     const whole = Math.max(0, Math.floor(seconds));
     return whole < 60 ? whole : whole - (whole % 60);
 }
 
+/** Doc 15 §9: a number as a person reads it. No data is a dash, never a zero. */
 export function formatValue(
     value: number | null | undefined,
     unit: Unit,

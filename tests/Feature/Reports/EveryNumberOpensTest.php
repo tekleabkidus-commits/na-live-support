@@ -9,6 +9,7 @@ use App\Domain\Reports\Query\PanelSpec;
 use App\Domain\Reports\Query\ReportFilters;
 use App\Domain\Reports\Query\ReportRange;
 use App\Domain\Reports\Store\Filler;
+use Illuminate\Support\Facades\DB;
 use Tests\Support\GoldenScene;
 
 /*
@@ -112,6 +113,15 @@ test('the age of open work comes in five steps, the oldest always among them, an
         foreach ($panel['rows'] as $row) {
             expect(goldenList($scene, 'tickets.backlog_age', ['opened' => [$row['group'][0]['id']]])['total'])->toBe((int) $row['cells']['tickets.backlog_age']['value']);
         }
+    });
+});
+
+test('a table says how many rows there are in truth, also beyond five hundred (FR-14)', function (): void {
+    GoldenScene::run(function (GoldenScene $scene): void {
+        $tags = '{'.implode(',', array_map(static fn (int $i): string => 'tag'.$i, range(1, 620))).'}';
+        DB::table('reports_aggregates')->where('metric', 'ticket.created')->update(['tags' => $tags]);
+        $panel = goldenPanel($scene, ['type' => 'table', 'metrics' => ['tickets.created'], 'by' => ['tag']]);
+        expect($panel['count'])->toBe(620)->and($panel['rows'])->toHaveCount(100)->and($panel['more'])->toBe(520);
     });
 });
 

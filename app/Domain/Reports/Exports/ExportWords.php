@@ -16,6 +16,7 @@ use App\Domain\Reports\Support\Cast;
 use Carbon\CarbonImmutable;
 use DateTimeImmutable;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Lang;
 
 /** The sentences of a file, a dialog and a schedule about range, filters and scope: said the same way in all three. */
 final class ExportWords
@@ -173,7 +174,8 @@ final class ExportWords
     /** A word of the report pages, so that a file calls a thing what the page calls it. */
     public function page(string $key): ?string
     {
-        $text = __('reports_pages.'.$key);
+        // Asked without the chain of languages: a tile has no title of its own, and that is no missing translation.
+        $text = Lang::get('reports_pages.'.$key, [], null, false);
 
         return is_string($text) && $text !== 'reports_pages.'.$key ? $text : null;
     }

@@ -4,6 +4,7 @@ import './exports.css';
 import { onBeforeUnmount, ref, type Ref } from 'vue';
 import { knock, wasStopped } from '../shell/doors';
 import type { Chosen } from '../shell/ask';
+import type { Say } from '../shell/words';
 
 export type Format = 'pdf' | 'xlsx' | 'csv';
 export const FORMATS: Format[] = ['pdf', 'xlsx', 'csv'];
@@ -69,6 +70,8 @@ export interface Schedule {
     day: number | null;
     when: string;
     next: string | null;
+    /** The same moment, written with the company's offset. */
+    next_at: string | null;
     recipients: Recipient[];
     recipients_text: string;
     owner: string;
@@ -95,6 +98,22 @@ export interface Run {
     names?: string[];
     left_out: string[];
     may_send: boolean;
+}
+
+/**
+ * §14: a schedule keeps the company's clock. Somebody who reads it elsewhere is told what that is on their own: "06:00",
+ * with the weekday where it is another day there. Null where both clocks say the same.
+ */
+export function yourTime(at: string | null, say: Say): string | null {
+    const wall = /T(\d\d:\d\d)/.exec(at ?? '')?.[1];
+    const mine = new Date(at ?? '');
+    if (at === null || wall === undefined || Number.isNaN(mine.getTime())) return null;
+    const two = (n: number): string => String(n).padStart(2, '0');
+    const time = `${two(mine.getHours())}:${two(mine.getMinutes())}`;
+    const otherDay = two(mine.getDate()) !== at.slice(8, 10);
+    if (time === wall && !otherDay) return null;
+    const day = say(`weekday.${mine.getDay() === 0 ? 7 : mine.getDay()}`);
+    return say('schedules.your_time', { time: otherDay ? `${day} ${time}` : time });
 }
 
 export const unfinished = (one: ExportItem): boolean =>

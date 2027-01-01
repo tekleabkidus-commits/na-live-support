@@ -186,6 +186,7 @@ return [
         'paused' => 'Paused',
         'last_failed' => 'the last run has no file',
         'you' => 'you',
+        'your_time' => ':time on your clock',
         'edit' => 'Edit',
         'pause' => 'Pause',
         'delete' => 'Delete',

@@ -32,7 +32,7 @@ final class People
         $book->count('agent.macros_used', 'agent', 'macro.used', [...$by, 'macro'], splits: 'macro');
 
         // ── Team and queue ──────────────────────────────────────────────────
-        $book->count('queue.volume_in', 'team', 'queue.in', $by);
+        $book->count('queue.volume_in', 'team', 'queue.in', Dimensions::WAITING);
         $book->count('queue.volume_out', 'team', 'queue.out', [...$by, 'reason'], splits: 'reason');
         $book->count('tickets.backlog', 'team', 'ticket.open', $by, better: 'down', notes: ['merged'], op: 'running');
         $book->count('tickets.backlog_age', 'team', 'ticket.open', [...$by, 'opened'], better: 'down', splits: 'opened', op: 'running');
@@ -41,11 +41,11 @@ final class People
         $book->count('queue.throughput', 'team', 'queue.out', $by, ['reason' => 'assigned'], 'up', unit: 'ratio', kind: 'pace');
         $book->duration('queue.wait', 'team', 'queue.wait', $by, ops: ['median', 'p90', 'avg']);
         $book->count('queue.wait.max', 'team', 'queue.wait', $by, better: 'down', op: 'max', unit: 'seconds');
-        $book->count('queue.starved', 'team', 'queue.starved', $by, better: 'down');
+        $book->count('queue.starved', 'team', 'queue.starved', Dimensions::WAITING, better: 'down');
         $book->count('queue.no_skill', 'team', 'queue.no_skill', ['department', 'queue'], better: 'down');
         $book->count('tickets.rescued', 'team', 'ticket.rescued', [...$by, 'reason'], better: 'down', splits: 'reason');
         $book->count('tickets.transferred', 'team', 'ticket.transferred', $by);
         $book->count('automation.runs', 'team', 'automation.ran', [...$by, 'rule'], splits: 'rule');
-        $book->rate('tickets.merge_rate', 'team', new Measure('ticket.merged'), new Measure('ticket.created'), $by, 'none', notes: ['merged']);
+        $book->rate('tickets.merge_rate', 'team', new Measure('ticket.merged'), new Measure('ticket.created'), Dimensions::WAITING, 'none', notes: ['merged']);
     }
 }

@@ -27,8 +27,6 @@ use Illuminate\Support\Facades\DB;
  */
 final class MetricQuery
 {
-    private const MAX_GROUPS = 500;
-
     public function __construct(
         private readonly TenantContext $context,
         private readonly MetricRegistry $registry,
@@ -91,17 +89,18 @@ final class MetricQuery
     }
 
     /**
-     * The number cut by one or two dimensions, largest first, ties by the group's own value (EC-12).
+     * The number cut by one or two dimensions, largest first, ties by the group's own value (EC-12). All of them: whoever
+     * shows fewer says how many there are.
      *
      * @param  list<string>  $by
      * @return list<MetricRow>
      */
-    public function breakdown(string $key, ReportRange $range, array $by, ReportFilters $filters, ReportViewer $viewer, int $limit = self::MAX_GROUPS): array
+    public function breakdown(string $key, ReportRange $range, array $by, ReportFilters $filters, ReportViewer $viewer): array
     {
         $rows = $this->rows($key, $range, null, $by, $filters, $viewer);
         usort($rows, static fn (MetricRow $a, MetricRow $b): int => ($b->value ?? -INF) <=> ($a->value ?? -INF) ?: strcmp(implode('|', $a->group), implode('|', $b->group)));
 
-        return array_slice($rows, 0, $limit);
+        return $rows;
     }
 
     /**

@@ -705,6 +705,10 @@
 .rx-next {
     color: var(--ds-text-primary);
 }
+.rx-next small {
+    display: block;
+    color: var(--ds-text-muted);
+}
 .rx-tr-acts {
     display: flex;
     flex-wrap: wrap;

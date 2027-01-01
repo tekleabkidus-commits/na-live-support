@@ -64,6 +64,7 @@ final class GoldenWeek
             ->sla($this->policy, 'Golden', 'first_response', $on(0, '09:00:00'), 600, met: $on(0, '09:05:00'))
             ->sla($this->policy, 'Golden', 'resolution', $on(0, '09:00:00'), 2000, met: $on(0, '09:30:00'), warned: $on(0, '09:25:00'))
             ->save();
+        $w->event($on(0, '09:05:00'), 'kb.article.inserted_by_agent', ['article_id' => $this->article, 'version_id' => $this->article, 'conversation_id' => $chat1, 'agent_id' => $abeba]); // the reply carried the article
         $w->rating($on(0, '09:31:00'), $c1, $one->id, $chat1, 'human', 5, $on(0, '10:00:00'));
 
         // ── 2 · Monday evening: answered next morning, solved, opened again, solved again ──
@@ -173,7 +174,7 @@ final class GoldenWeek
         $w->decision($on(3, '13:00:30'), $chat, 'chatbot', 'chatbot_turn', 'resolve', ['confidence' => 0.80, 'latency_ms' => 3000, 'outcome' => 'resolved_then_reopened', 'tokens_in' => 500]);
         $w->rating($on(3, '13:01:00'), $c, null, $chat, 'ai', 2);
         $w->message($on(4, '13:00:00'), $chat, 'customer');
-        $w->decision($on(4, '13:00:30'), $chat, 'chatbot', 'chatbot_turn', 'answer'); // and then nothing for a day
+        $w->decision($on(4, '13:01:00'), $chat, 'chatbot', 'chatbot_turn', 'answer'); // and then nothing for a day
         // The help for people.
         $reply = DB::connection('pgsql_platform')->table('messages')->where('conversation_id', $this->chats['one'])->where('author_type', 'agent')->value('id');
         $w->decision($on(0, '09:04:00'), $this->chats['one'], 'copilot', 'draft_reply', 'answer', ['outcome' => 'inserted_edited', 'outcome_meta' => ['message_id' => $reply]]);
@@ -281,7 +282,7 @@ final class GoldenWeek
             // Customer. Opened: 1, 2, 3, 4, 6 (merged later, still a contact), 7, 8, 9.
             'tickets.created' => 8, 'tickets.closed' => 1, 'tickets.resolved' => 4, 'customers.repeat_rate' => 50, 'customers.repeats' => 2, 'customers.intents' => 2,
             'csat.distribution' => 4, 'csat.avg' => (5 + 3 + 4 + 2) / 4, 'csat.answer_rate' => 4 / 5 * 100,
-            'kb.deflection_rate' => 50, 'kb.deflected' => 1, 'kb.views' => 3, 'kb.helpful_rate' => 2 / 3 * 100, 'kb.vote_anomalies' => 1, 'customers.new' => 2, 'customers.merged' => 1,
+            'kb.deflection_rate' => 50, 'kb.deflected' => 1, 'kb.views' => 3, 'kb.inserts' => 1, 'kb.helpful_rate' => 2 / 3 * 100, 'kb.vote_anomalies' => 1, 'customers.new' => 2, 'customers.merged' => 1,
             // AI: handed over, solved, solved and came back, and that second time silence.
             'ai.contacts' => 4, 'ai.resolution_rate' => 50, 'ai.reopen_rate' => 50, 'csat.ai.avg' => 3, 'csat.ai.count' => 2, 'ai.handoff_rate' => 25, 'ai.handoffs' => 1,
             'ai.confidence' => 3, 'ai.confidence_kept' => 1 / 3 * 100, 'ai.confidence_claimed' => (92 + 80 + 30) / 3, 'ai.unanswered' => 1,

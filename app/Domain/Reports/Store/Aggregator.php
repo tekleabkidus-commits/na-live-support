@@ -23,11 +23,13 @@ final class Aggregator
         private readonly ReportClock $clock,
         private readonly ReportState $state,
         private readonly FactCatalog $catalog,
+        private readonly Turn $turn,
     ) {}
 
     /** @param list<array{fact: string, bucket: string}> $hours */
     public function refresh(array $hours): void
     {
+        DB::statement('SET LOCAL jit = off'); // compiling these short statements takes longer than running them
         foreach (array_chunk($hours, 1000) as $chunk) {
             $this->hours($chunk);
             $this->days($chunk);
@@ -41,7 +43,7 @@ final class Aggregator
         $tenantId = $this->context->tenantId();
         /** @var list<object{bucket: string}> $hours */
         $hours = DB::select("SELECT bucket::text AS bucket FROM report_facts WHERE tenant_id = ? AND fact = ? AND bucket < ?::timestamptz AND bucket >= date_trunc('hour', ?::timestamptz)
-                 UNION SELECT bucket::text FROM reports_aggregates WHERE tenant_id = ? AND metric = ? AND grain IN ('hour', 'day') AND bucket < ?::timestamptz AND bucket >= date_trunc('hour', ?::timestamptz)",
+                 UNION SELECT bucket::text FROM reports_aggregates WHERE tenant_id = ? AND metric = ? AND bucket < ?::timestamptz AND bucket >= date_trunc('hour', ?::timestamptz)",
             [$tenantId, $fact, $until, $from, $tenantId, $fact, $until, $from]);
         $this->refresh(array_map(static fn (object $row): array => ['fact' => $fact, 'bucket' => $row->bucket], $hours));
     }
@@ -88,8 +90,19 @@ final class Aggregator
         }
     }
 
-    /** The nightly half: every month that ended and is not stored yet. */
+    /**
+     * The nightly half: every month that ended and is not stored yet. In its turn, because the projector asks which months are
+     * closed: a late event that is counted while a month is being summed would be in neither.
+     */
     public function closeMonths(): void
+    {
+        DB::transaction(function (): void {
+            $this->turn->take();
+            $this->closeInTurn();
+        });
+    }
+
+    private function closeInTurn(): void
     {
         $zone = $this->clock->timezone();
         $tenantId = $this->context->tenantId();
@@ -134,21 +147,20 @@ final class Aggregator
                      WHERE a.tenant_id = :tenant AND a.grain = '{$to}' AND a.metric = t.fact AND a.bucket = t.bucket", $bind);
 
         $dims = self::DIMS;
+        // OFFSET 0 makes PostgreSQL look up each stretch in the index. Left to itself it reads the whole table, which is kept
+        // for ever, for every few seconds of work (NFR-03).
         $this->run(<<<SQL
             WITH {$targets},
             parts AS (
                 SELECT t.bucket AS into_bucket, a.* FROM targets t
-                  JOIN reports_aggregates a ON a.tenant_id = :tenant AND a.grain = '{$from}' AND a.metric = t.fact AND a.bucket >= t.bucket AND a.bucket < t.ends),
-            spread AS (
-                SELECT p.metric, p.into_bucket, p.dims_hash, jsonb_object_agg(p.value, p.c) AS dist
-                  FROM (SELECT q.metric, q.into_bucket, q.dims_hash, d.key AS value, sum(d.value::bigint) AS c
-                          FROM parts q, jsonb_each_text(q.dist) d WHERE q.dist IS NOT NULL GROUP BY 1, 2, 3, 4) p
-                 GROUP BY 1, 2, 3)
+                 CROSS JOIN LATERAL (SELECT r.* FROM reports_aggregates r
+                                      WHERE r.tenant_id = :tenant AND r.grain = '{$from}' AND r.metric = t.fact AND r.bucket >= t.bucket AND r.bucket < t.ends OFFSET 0) a)
             INSERT INTO reports_aggregates (id, tenant_id, metric, grain, bucket, {$dims}, dims_hash, n, total, lowest, highest, dist)
-            SELECT gen_random_uuid(), :tenant, s.metric, '{$to}', s.into_bucket, {$dims}, s.dims_hash, s.n, s.total, s.lowest, s.highest, spread.dist
-              FROM (SELECT metric, into_bucket, {$dims}, dims_hash, sum(n) AS n, sum(total) AS total, min(lowest) AS lowest, max(highest) AS highest
+            SELECT gen_random_uuid(), :tenant, s.metric, '{$to}', s.into_bucket, {$dims}, s.dims_hash, s.n, s.total, s.lowest, s.highest,
+                   CASE WHEN s.dists IS NULL THEN NULL WHEN cardinality(s.dists) = 1 THEN s.dists[1]
+                        ELSE (SELECT jsonb_object_agg(v.key, v.c) FROM (SELECT d.key, sum(d.value::bigint) AS c FROM unnest(s.dists) AS o(one), jsonb_each_text(o.one) d GROUP BY d.key) v) END
+              FROM (SELECT metric, into_bucket, {$dims}, dims_hash, sum(n) AS n, sum(total) AS total, min(lowest) AS lowest, max(highest) AS highest, array_agg(dist) FILTER (WHERE dist IS NOT NULL) AS dists
                       FROM parts GROUP BY metric, into_bucket, {$dims}, dims_hash) s
-              LEFT JOIN spread ON spread.metric = s.metric AND spread.into_bucket = s.into_bucket AND spread.dims_hash = s.dims_hash
             SQL, $bind);
     }
 

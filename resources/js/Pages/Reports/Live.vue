@@ -425,6 +425,7 @@ const signIn = (): void => window.location.assign('/login');
         v-else-if="step?.kind === 'pull'"
         :queue="step.queue"
         @close="step = null"
+        @changed="live.refresh()"
         @done="finish"
     />
     <StatusDialog

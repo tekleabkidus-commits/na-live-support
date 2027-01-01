@@ -24,7 +24,7 @@ final class Turn
     }
 
     /** The turn, as soon as the one before has ended. */
-    public function wait(): void
+    public function take(): void
     {
         DB::select('SELECT pg_advisory_xact_lock('.self::LOCK.')', [$this->context->tenantId()]);
     }
