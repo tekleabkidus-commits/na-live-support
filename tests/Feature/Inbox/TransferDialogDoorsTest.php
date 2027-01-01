@@ -181,6 +181,41 @@ it('the panel row: the thread names the department and the queue; the special qu
         ->and($row($permitted))->toMatchArray(['queue_id' => $special->id, 'queue_name' => $special->name]);
 });
 
+it('Doc 08 BR-03: a ticket in the special department, or escalated to it, names no department to people without that permission — at no door of the page', function (): void {
+    [$tenant, $conversation, $ticket] = transferScene();
+    app(OrganizationSeeder::class)->seed();
+    $plain = transferActor('All', MOVES, 'Place Plain');
+    $permitted = transferActor('All', [...MOVES, 'customers.rg_flag.view'], 'Place Permitted');
+    $special = DB::table('queues')->where('is_rg', true)->first(['id', 'name', 'department_id']);
+    asTenant($tenant, fn () => DB::table('tickets')->where('id', $ticket->identifier())->update([
+        'queue_id' => $special->id, 'department_id' => $special->department_id,
+        'escalation' => json_encode(['path' => 'department', 'target' => $special->department_id, 'reason' => 'x'], JSON_THROW_ON_ERROR),
+    ]));
+    $row = fn (User $who): array => $this->actingAs($who, 'staff')->getJson('https://localhost/inbox/thread/'.$conversation->identifier())->assertOk()->json('tickets.0');
+
+    expect($row($plain))->toMatchArray(['department_id' => null, 'department_name' => null, 'queue_id' => null, 'queue_name' => null])
+        ->and($row($plain)['escalation']['target_name'])->toBeNull()
+        ->and($row($permitted))->toMatchArray(['department_id' => $special->department_id, 'queue_id' => $special->id, 'queue_name' => $special->name])
+        ->and($row($permitted)['department_name'])->not->toBeNull()
+        ->and($row($permitted)['escalation']['target_name'])->toBe($row($permitted)['department_name']);
+    $options = $this->actingAs($plain, 'staff')->getJson('https://localhost/inbox/t/'.$ticket->identifier().'/transfer-options')->assertOk();
+    expect($options->json())->not->toHaveKey('department_id');
+});
+
+it('the row never joins a department with the queue of another one: after a move that keeps the assignee no queue is named', function (): void {
+    [$tenant, $conversation, $ticket, $a, $b] = transferScene();
+    $actor = transferActor('All', MOVES, 'Row After Move');
+    asTenant($tenant, fn () => DB::table('tickets')->where('id', $ticket->identifier())->update([
+        'queue_id' => DB::table('departments')->where('id', $a)->value('default_queue_id'), 'assignee_id' => $actor->identifier(),
+    ]));
+
+    $this->actingAs($actor, 'staff')->postJson('https://localhost/inbox/t/'.$ticket->identifier().'/transfer', ['department_id' => $b])
+        ->assertOk()->assertJsonPath('assignee_kept', true);
+
+    expect($this->actingAs($actor, 'staff')->getJson('https://localhost/inbox/thread/'.$conversation->identifier())->assertOk()->json('tickets.0'))
+        ->toMatchArray(['department_id' => $b, 'department_name' => 'Beta', 'queue_id' => null, 'queue_name' => null]);
+});
+
 it('FR-23: an escalation can name a department; the banner then names it, and an unknown one is refused', function (): void {
     [$tenant, $conversation, $ticket, , $b] = transferScene();
     $actor = transferActor('All', ['tickets.escalate'], 'Escalate To Department');

@@ -11,8 +11,9 @@ use App\Support\Rbac\CapabilityMapProvider;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Doc 06 §8's department / queue row, by name. The special queue is named only to people who may see
- * that flag (Doc 08 BR-03: absence, no trace); for everybody else the ticket has no queue here.
+ * Doc 06 §8's department / queue row, by name. The special queue, and the department that holds it, are
+ * told only to people who may see that flag (Doc 08 BR-03: absence, no trace); for everybody else the
+ * ticket has no such place here.
  */
 final class TicketPlaces
 {
@@ -23,14 +24,12 @@ final class TicketPlaces
 
     /**
      * @param  list<object{id: string, department_id: string|null, queue_id: string|null, escalation: string|null}>  $tickets
-     * @return array{departments: array<string, string>, tickets: array<string, array{department_name: string|null, queue_id: string|null, queue_name: string|null}>}
+     * @return array{departments: array<string, string>, tickets: array<string, array{department_id: string|null, department_name: string|null, queue_id: string|null, queue_name: string|null}>}
      */
     public function of(array $tickets, User $user): array
     {
-        $seesFlag = $this->capabilities->mapFor($user)->allows('customers.rg_flag.view');
         /** @var array<string, object{id: string, name: string, department_id: string, is_rg: bool}> $queues */
         $queues = DB::table('queues')->whereIn('id', array_filter(array_column($tickets, 'queue_id')))
-            ->when(! $seesFlag, static fn ($query) => $query->where('is_rg', false))
             ->get(['id', 'name', 'department_id', 'is_rg'])->keyBy('id')->all();
 
         $departmentIds = array_merge(array_filter(array_column($tickets, 'department_id')), array_column($queues, 'department_id'));
@@ -41,13 +40,23 @@ final class TicketPlaces
                 $departmentIds[] = $escalation['target'];
             }
         }
-        $departments = $this->directory->names(array_values(array_unique($departmentIds)));
+        /** @var list<string> $hidden */
+        $hidden = $this->capabilities->mapFor($user)->allows('customers.rg_flag.view')
+            ? []
+            : DB::table('queues')->where('is_rg', true)->pluck('department_id')->all();
+        $departments = $this->directory->names(array_values(array_diff(array_unique($departmentIds), $hidden)));
 
         $out = [];
         foreach ($tickets as $ticket) {
             $queue = $queues[$ticket->queue_id ?? ''] ?? null;
+            // A move that keeps the assignee leaves the old department's queue on the ticket: it waits in none.
+            $left = $queue !== null && ! $queue->is_rg && $ticket->department_id !== null && $ticket->department_id !== $queue->department_id;
+            if ($left || in_array($queue?->department_id, $hidden, true)) {
+                $queue = null;
+            }
             $out[$ticket->id] = [
-                // Routing places the queue and leaves the ticket's own department as it is (Doc 11 FR-08).
+                'department_id' => in_array($ticket->department_id, $hidden, true) ? null : $ticket->department_id,
+                // A ticket that lies in a queue without a department of its own: it is the queue's.
                 'department_name' => $departments[$ticket->department_id ?? $queue->department_id ?? ''] ?? null,
                 'queue_id' => $queue->id ?? null,
                 'queue_name' => $queue->name ?? null,

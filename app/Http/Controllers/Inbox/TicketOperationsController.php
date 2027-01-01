@@ -49,7 +49,7 @@ use InvalidArgumentException;
  */
 final class TicketOperationsController extends Controller
 {
-    /** C-05: a list is never unbounded; the page filters it by name. */
+    /** C-05: a list is never unbounded. */
     private const PEOPLE_MAX = 200;
 
     public function __construct(
@@ -207,7 +207,6 @@ final class TicketOperationsController extends Controller
 
         return new JsonResponse([
             'number' => $ticket->getAttribute('number'),
-            'department_id' => $ticket->department_id,
             'assignee_name' => $ticket->assignee_id === null ? null : User::query()->whereKey($ticket->assignee_id)->value('name'),
             'departments' => array_values(array_map(
                 static fn (array $department): array => $department + ['keeps_assignee' => $allowed[$department['id']]],
@@ -233,8 +232,9 @@ final class TicketOperationsController extends Controller
                 }
 
                 return DB::transaction(function () use ($request, $ticket, $user, $input, $note, $notes): array {
-                    // Two presses at the same moment: the second waits here, and finds the ticket moved.
-                    $held = Ticket::query()->whereKey($ticket->identifier())->lockForUpdate()->firstOrFail();
+                    // Two presses at the same moment: the second waits here, and finds the ticket moved. A row that
+                    // only names this ticket (a split holds the chat meanwhile) does not have to wait.
+                    $held = Ticket::query()->whereKey($ticket->identifier())->lock('FOR NO KEY UPDATE')->firstOrFail();
                     $before = [$held->department_id, $held->getAttribute('queue_id')];
                     $assigneeId = $held->assignee_id;
                     $moved = $this->transfers->transfer($held, $input['department_id'], $user, $input['queue_id'] ?? null);
