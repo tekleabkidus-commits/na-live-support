@@ -30,6 +30,12 @@ also in a bad network and after a reload. The documents name no number of files 
 9. **A note has no files.** The documents give it none. The files stay in the reply until the box is a reply box again.
 10. **Ten files at most**, for one reply. That is what Telegram groups at most; the documents say nothing.
 
+11. **A file goes out beside the lane worker.** One worker sends for a whole company, one chat after the other (ADR 0024), and an upload can
+   take most of a minute; Doc 04 NFR-02 gives everybody two seconds. So the worker takes the reply up in its turn, writes `sending`, and a
+   process of its own (`lanes:send-file`, three at once for a company) uploads it. `sending` holds the lane as always, so the order inside the chat is the
+   same, and the other chats go on. The worker waits for its uploads before it stops; when it dies, they end by themselves, and a file counts as left
+   behind after two minutes instead of one.
+
 What a channel can carry, and how large, comes from its adapter (`CarriesFiles`); no other code knows a channel's name. A new
 reason `file_unavailable` (try again) is for our own store: Telegram is not asked, and the channel's health is not blamed.
 
@@ -48,4 +54,6 @@ that was sent whole without an answer may have arrived, and a person decides.
 ## Alternatives rejected
 - **One message with many files:** the state, the retry and the lane belong to a message; half a message that failed has no name.
 - **The files inside the send request:** a lost answer would mean uploading everything again, and a reply in the waiting list would have to keep the files in the browser.
+- **A second lane worker for files**, or a queue family: two workers would have to agree, chat by chat, who takes the next reply, and a queued job can wait or
+  run twice while the row already says `sending` (ADR 0025).
 - **To take the file first and scan later**, as for a customer's file: the agent would press "Send" and hear of a virus afterwards.
