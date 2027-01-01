@@ -39,23 +39,26 @@ BUILT:        The audit log: one entry model with who, for whom, what, before, a
               Customer packages (JSON, CSV, PDF) and erasure: one person asks, another approves what they saw, the work runs
               in stages, everything is counted again at the end, and a report says what went, what stays and why.
               Two switches for the automatic deletion of old data. Both are OFF.
-PROVEN:       Whole PHP suite: 4,468 passed, 13 skipped, 23 failed. 22 of them fail on the unchanged main on this machine
-              too: 21 need a web worker that it does not run the way GitHub does, one waits for a cut connection (ADR 0052). The
-              last (OpsDoctor, company separation) finds the table that ScopeFixtureTest leaves behind when it runs first; in
-              GitHub's order it does not. GitHub's run of the pull request is the verdict on all of them.
+PROVEN:       On GitHub (c811ea98, two full runs): the whole PHP suite, the soak and all 18 gates green, twice. Browser: 945 tests,
+              1 skipped as designed, 943 passed at once and 1 at its second try in each run; the job is red
+              for that on purpose (failOnFlakyTests): widget-frames "row 69" in one, inbox-offline "REFUSES on flush" in the
+              other. Row 69 failed at the same line in four runs on 30 December, two of them on main: it asks that no waiting
+              ticket moves ahead while it looks, and tickets of earlier files wait in the same queue. The inbox one passed 25
+              of 25 on the build machine; its cause is not known. Neither file nor the code behind it is changed here.
               An erasure of a customer with something in every table, then a look through every table: nothing is left but
               the opt-out list and the numbers in the audit log. Nine kinds of tampering, each found at its place.
               Own browser files (audit, privacy, three of customers): 31 of 31, with axe in light and dark and phone width.
               Upgrade of a database with 9,000 old entries: 0.4 seconds, no entry lost or changed.
               Speed on this machine: a write 0.7 ms (p99) and every page under 35 ms (p99) with 5,000,000 entries (one run;
               the standing test uses 100,000). A customer with 10,000 messages: package 4 s, erasure 0.7 s.
-              Gates: 17 of 18; isolation-suite holds the 21 worker tests named above.
               Two reviewers who had not built it found 29 weak points; each is repaired and has a test.
 NOT DONE:     A11Y-3: PDFs without accessibility tags (the PDF tool cannot write them; the web page of the report has them).
               Fifteen lines are partly done, with the reason beside each: docs/SESSION-17-CHECKLIST.md.
 BLOCKERS:     none for the build. The owner decides: going live; who besides the first Super Admin may erase customers;
               the two deletion switches; an outside anchor.
-RISKS:        Speed was measured with 5 million entries, not with 100 million. The S3 anchor was tried against a stand-in server.
+RISKS:        OctaneWorkerTenantTest, "the page that says the web server answers", failed once in four runs on GitHub (8 seconds
+              without an answer) and failed on other branches on 30 December; cause not known.
+              Speed was measured with 5 million entries, not with 100 million. The S3 anchor was tried against a stand-in server.
               The Amharic was not read by a native speaker. The screens have no approved design to compare with.
               The migrations of the audit log cannot be rolled back; the old release keeps working on the new tables.
 NEXT SESSION: join after Docs 15 and 16; section 6 of docs/SESSION-17-PLAN.md lists what the gates will ask for.
