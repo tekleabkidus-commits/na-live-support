@@ -19,7 +19,11 @@ return new class extends Migration
 
     public function down(): void
     {
+        // The rows of every company. The owner of the table sees them only while row security is not forced on it; both
+        // changes are in one transaction, and nobody else sees the table without the force.
+        DB::statement('ALTER TABLE customers NO FORCE ROW LEVEL SECURITY');
         DB::statement("UPDATE customers SET language_source = 'detected' WHERE language_source = 'customer'");
+        DB::statement('ALTER TABLE customers FORCE ROW LEVEL SECURITY');
         $this->allow("'detected', 'staff'");
     }
 
