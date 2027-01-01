@@ -1242,6 +1242,13 @@ final class EventCatalog
             'consumers' => ['Doc07/Inbox', 'Doc11/Routing', 'Doc12/Automation', 'Doc15/Reporting'],
             'description' => 'Doc 12 FR-10: a stage reached 100% of its target. Same honesty shape as sla.warned; the FR-08 breach-escalation hook consumes it.',
         ],
+        'sla.stage.changed' => [
+            'schema_version' => 1,
+            'payload' => ['tenant_id', 'ticket_id', 'instance_id', 'change'],
+            'producers' => ['Doc12/Sla'],
+            'consumers' => ['Doc15/Reporting'],
+            'description' => 'Doc 12 FR-09 / FR-08, Doc 15 T-02: the clocks of a ticket were stopped or held, or run again (change = cleared|paused|resumed). Written in the same step as the rows, because the events that lead to it reach the reports on a way of their own.',
+        ],
         'field.changed' => [
             'schema_version' => 1,
             'payload' => ['tenant_id', 'field_id', 'kind'],
@@ -1370,6 +1377,13 @@ final class EventCatalog
             'producers' => ['Doc14/Sms'],
             'consumers' => ['Doc07/Inbox', 'Doc15/Reporting', 'Doc17/Audit'],
             'description' => 'Doc 14 FR-12/EC-03: no DLR arrived within `sms.expired_after_hours` — the honest terminal ("sent · unconfirmed").',
+        ],
+        'sms.receipt.noted' => [
+            'schema_version' => 1,
+            'payload' => ['tenant_id', 'sms_message_id', 'event', 'ticket_id', 'customer_id', 'gateway_id', 'lane', 'template_version_id', 'reason'],
+            'producers' => ['Doc14/Sms'],
+            'consumers' => ['Doc15/Reporting'],
+            'description' => 'Doc 14 FR-13 / EC-04: a receipt arrived that did not change the state of the message (a repeat, a middle step, a contradiction). `reason` carries the annotation. The reports count receipts and contradictions.',
         ],
         'sms.optout.added' => [
             'schema_version' => 1,

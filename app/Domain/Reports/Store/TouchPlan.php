@@ -34,7 +34,7 @@ final class TouchPlan
     private const TICKET = [
         'ticket.created', 'ticket.status_changed', 'ticket.assigned', 'ticket.priority_changed', 'ticket.resolved', 'ticket.closed', 'ticket.reopened',
         'ticket.transferred', 'ticket.escalated', 'ticket.waiting', 'ticket.tagged', 'ticket.untagged', 'ticket.spam_marked', 'ticket.spam_unmarked', 'ticket.assignee_deactivated',
-        'sla.instance.armed', 'sla.warned', 'sla.breached', 'rescue.flagged', 'routing.starvation_boosted', 'macro.used', 'automation.rule.executed',
+        'sla.instance.armed', 'sla.stage.changed', 'sla.warned', 'sla.breached', 'rescue.flagged', 'routing.starvation_boosted', 'macro.used', 'automation.rule.executed',
     ];
 
     /** After these the ticket counts differently for EVERYTHING that hangs on it: its messages, chats, ratings and AI decisions. */
@@ -51,7 +51,7 @@ final class TouchPlan
 
     private const ARTICLE = ['kb.article.viewed', 'kb.article.cited_by_ai'];
 
-    private const SMS = ['sms.queued', 'sms.held', 'sms.sent', 'sms.delivered', 'sms.undelivered', 'sms.failed', 'sms.skipped', 'sms.expired'];
+    private const SMS = ['sms.queued', 'sms.held', 'sms.sent', 'sms.delivered', 'sms.undelivered', 'sms.failed', 'sms.skipped', 'sms.expired', 'sms.receipt.noted'];
 
     private const LINE = ['telegram.connection.active', 'telegram.connection.paused', 'telegram.connection.revoked', 'channel.health.changed'];
 

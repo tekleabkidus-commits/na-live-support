@@ -12,7 +12,7 @@ will notice; a consumer can see what it is entitled to receive.
 missing key AND one with an extra key â€” the second is how PII leaks into an event stream
 that is retained for 13 months (SEC-07, NFR-07).
 
-171 event(s).
+173 event(s).
 
 ## `agent.status_changed`
 
@@ -1013,6 +1013,15 @@ Doc 12 FR-08: an SLA policy changed (kind: created|updated). Prospective-only â€
 - **Producers:** Doc12/Sla
 - **Consumers:** Doc15/Reporting, Doc17/Audit
 
+## `sla.stage.changed`
+
+Doc 12 FR-09 / FR-08, Doc 15 T-02: the clocks of a ticket were stopped or held, or run again (change = cleared|paused|resumed). Written in the same step as the rows, because the events that lead to it reach the reports on a way of their own.
+
+- **Schema version:** 1
+- **Payload:** `tenant_id`, `ticket_id`, `instance_id`, `change`
+- **Producers:** Doc12/Sla
+- **Consumers:** Doc15/Reporting
+
 ## `sla.warned`
 
 Doc 12 FR-10: a stage crossed its warning threshold. due_at is the COMPUTED instant (RIDER 1: events carry the true timeline; the row carries detection time); late_fired flags a recovery fire (FS-02).
@@ -1138,6 +1147,15 @@ Doc 14 FR-12: an SMS row entered `queued` (the guard said proceed). `reason` nul
 - **Payload:** `tenant_id`, `sms_message_id`, `event`, `ticket_id`, `customer_id`, `gateway_id`, `lane`, `template_version_id`, `reason`
 - **Producers:** Doc14/Sms
 - **Consumers:** Doc07/Inbox, Doc15/Reporting, Doc17/Audit
+
+## `sms.receipt.noted`
+
+Doc 14 FR-13 / EC-04: a receipt arrived that did not change the state of the message (a repeat, a middle step, a contradiction). `reason` carries the annotation. The reports count receipts and contradictions.
+
+- **Schema version:** 1
+- **Payload:** `tenant_id`, `sms_message_id`, `event`, `ticket_id`, `customer_id`, `gateway_id`, `lane`, `template_version_id`, `reason`
+- **Producers:** Doc14/Sms
+- **Consumers:** Doc15/Reporting
 
 ## `sms.routes.changed`
 

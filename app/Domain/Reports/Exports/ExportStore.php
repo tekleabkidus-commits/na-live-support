@@ -82,11 +82,20 @@ final class ExportStore
         return DB::update("UPDATE report_exports SET progress = greatest(progress, ?) WHERE tenant_id = ? AND id = ? AND state = 'running'", [max(0, min(99, $percent)), $this->context->tenantId(), $id]) === 1;
     }
 
-    /** @param list<array{title: string, reason: string, text: string}> $skipped */
-    public function done(string $id, string $path, string $name, int $bytes, int $rows, array $skipped): bool
+    /** Where the file is going to stand, before it does: so there is never one that nobody can find (FR-16). */
+    public function place(string $id, string $path): bool
     {
-        return DB::update("UPDATE report_exports SET state = 'done', progress = 100, path = ?, file_name = ?, bytes = ?, row_count = ?, skipped = ?::jsonb, failure = NULL, finished_at = clock_timestamp(), expires_at = clock_timestamp() + make_interval(days => ?)
-              WHERE tenant_id = ? AND id = ? AND state = 'running'", [$path, $name, $bytes, $rows, json_encode($skipped, JSON_THROW_ON_ERROR), ExportFiles::DAYS, $this->context->tenantId(), $id]) === 1;
+        return DB::update("UPDATE report_exports SET path = ? WHERE tenant_id = ? AND id = ? AND state = 'running'", [$path, $this->context->tenantId(), $id]) === 1;
+    }
+
+    /**
+     * @param  ReportViewer  $viewer  whose eyes the file was really written with; at the door it is asked whether they still see that much
+     * @param  list<array{title: string, reason: string, text: string}>  $skipped
+     */
+    public function done(string $id, ReportViewer $viewer, string $name, int $bytes, int $rows, array $skipped): bool
+    {
+        return DB::update("UPDATE report_exports SET state = 'done', progress = 100, written_scope = ?::jsonb, file_name = ?, bytes = ?, row_count = ?, skipped = ?::jsonb, failure = NULL, finished_at = clock_timestamp(), expires_at = clock_timestamp() + make_interval(days => ?)
+              WHERE tenant_id = ? AND id = ? AND state = 'running'", [json_encode($viewer->toArray(), JSON_THROW_ON_ERROR), $name, $bytes, $rows, json_encode($skipped, JSON_THROW_ON_ERROR), ExportFiles::DAYS, $this->context->tenantId(), $id]) === 1;
     }
 
     public function again(string $id): void

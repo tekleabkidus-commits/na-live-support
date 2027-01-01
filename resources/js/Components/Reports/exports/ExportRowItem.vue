@@ -131,7 +131,13 @@ const leftOut = computed(() => props.item.skipped.map((one) => one.title).join('
                     ><span aria-hidden="true">✓</span> {{ say('page.ready') }}</span
                 >
                 <span v-else class="rx-badge calm">{{
-                    say(item.state === 'canceled' ? 'page.canceled' : 'page.gone')
+                    say(
+                        item.narrowed
+                            ? 'page.narrowed'
+                            : item.state === 'canceled'
+                              ? 'page.canceled'
+                              : 'page.gone',
+                    )
                 }}</span>
                 <template v-if="!short">
                     <p class="rx-meta">{{ lines }}</p>

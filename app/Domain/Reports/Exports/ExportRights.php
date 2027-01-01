@@ -46,6 +46,19 @@ final class ExportRights
         return $viewer->scope !== 'None' && ($target->kind !== 'report' || $target->key !== 'platform' || $viewer->seesAll());
     }
 
+    /**
+     * Whether a file shows its reader nothing that they may not see today. Names count only where the file has some.
+     */
+    public function stillFits(User $user, ExportRow $export): bool
+    {
+        $now = ReportViewer::of($user);
+        if (! self::covers($now->atMost(people: false, rg: true), $export->writtenWith->unnamed())) {
+            return false;
+        }
+
+        return $now->seesPeople || ! $export->writtenWith->seesPeople || ! $this->panels->namesPeople(ExportTarget::read($export->target), $user);
+    }
+
     public function mayExport(User $user): bool
     {
         return $this->maps->verdictFor($user, 'reports.export')->allowed;

@@ -63,6 +63,19 @@ final class ExportList
             && DB::selectOne('SELECT 1 AS yes FROM report_exports e WHERE e.tenant_id = ? AND e.id = ? AND '.self::SENT, [$this->context->tenantId(), $export->id, self::reader($user)]) !== null;
     }
 
+    /**
+     * One's own file is a look of one's own: who sees less today gets a new one, not the old one (SEC-03, BR-04). A scheduled
+     * file shows what its owner may see, whoever it was sent to (FR-17).
+     */
+    public function fits(ExportRow $export, User $user): bool
+    {
+        try {
+            return $export->scheduleId !== null || $this->rights->stillFits($user, $export);
+        } catch (ExportRefused) {
+            return false; // the report it was made of is gone, so nobody can say what is in it
+        }
+    }
+
     private const SENT = "EXISTS (SELECT 1 FROM report_deliveries d WHERE d.tenant_id = e.tenant_id AND d.export_id = e.id AND d.outcome = 'delivered' AND d.recipients @> ?::jsonb)";
 
     private static function reader(User $user): string
@@ -78,7 +91,7 @@ final class ExportList
             $target = ExportTarget::read($export->target);
             $ask = $export->ask($this->clock->timezone());
             $title = $this->words->target($target);
-            $chips = $this->words->chips($ask, $export->viewer, $language, $now);
+            $chips = $this->words->chips($ask, $export->writtenWith, $language, $now);
             $name = $export->fileName ?? ExportFiles::name($title, $ask->range->firstDay(), $ask->range->lastDay(), $export->format);
         } catch (ExportRefused|InvalidArgumentException) {
             $target = null; // of a time when there was a report or a filter that is gone now
@@ -86,6 +99,7 @@ final class ExportList
             $chips = [];
         }
         $running = in_array($export->state, ['queued', 'running'], true);
+        $narrowed = $export->state === 'done' && $export->there && ! $this->fits($export, $user);
         $elapsed = $export->startedUs === null ? 0 : (int) (($now->getTimestamp()) - intdiv($export->startedUs, 1_000_000));
 
         return [
@@ -98,7 +112,8 @@ final class ExportList
             'left' => $export->state === 'running' && $export->progress >= 10 && $elapsed >= 2 ? $this->left((int) ceil($elapsed * (100 - $export->progress) / $export->progress)) : null,
             'asked' => $this->words->moment($this->local($export->createdUs), $language),
             'until' => $export->expiresUs === null ? null : $this->words->moment($this->local($export->expiresUs), $language),
-            'there' => $export->state === 'done' && $export->there,
+            'there' => $export->state === 'done' && $export->there && ! $narrowed,
+            'narrowed' => $narrowed,
             'size' => $export->bytes === null ? null : $this->size($export->bytes),
             'rows' => $export->rows,
             'skipped' => array_map(static fn (array $one): array => ['title' => Cast::str($one['title'] ?? null) ?? '', 'text' => Cast::str($one['text'] ?? null) ?? ''], $export->skipped),
@@ -109,7 +124,7 @@ final class ExportList
                 default => null,
             },
             'without_people' => $export->state === 'refused' && $export->failure === ExportRefused::PEOPLE && $target?->kind !== null,
-            'may_retry' => $export->scheduleId === null && in_array($export->state, ['failed', 'canceled'], true) || ($export->scheduleId === null && $export->state === 'done' && ! $export->there),
+            'may_retry' => $export->scheduleId === null && in_array($export->state, ['failed', 'canceled'], true) || ($export->scheduleId === null && $export->state === 'done' && (! $export->there || $narrowed)),
         ];
     }
 

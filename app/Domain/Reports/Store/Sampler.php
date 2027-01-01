@@ -51,8 +51,13 @@ final class Sampler
             $begins = $this->clock->historyBeginsUs();
             foreach (array_keys(FactSources::MAP) as $type) {
                 foreach ($this->pick($type, $objects, $begins) as $id) {
-                    $checked++;
                     $facts = $this->compare($type, $id, $begins);
+                    if ($facts !== [] && $this->moves($type, $id)) {
+                        $this->touches->add([[$type, $id]]);
+
+                        continue; // not checked: it says neither that all is well nor that something is wrong
+                    }
+                    $checked++;
                     if ($facts !== []) {
                         $wrong[] = ['what' => 'object', 'source' => $type, 'id' => $id, 'facts' => $facts];
                         $this->touches->add([[$type, $id]]);
@@ -103,6 +108,30 @@ final class Sampler
             [$tenantId, 'infinity', gmdate('Y-m-d H:i:sP', max(intdiv($begins, 1_000_000), intdiv($this->clock->nowUs(), 1_000_000) - 35 * 86_400)), $tenantId, $type, $begins, $tenantId, $type, $this->clock->timezone()]);
 
         return array_map(static fn (object $row): string => $row->id, $rows);
+    }
+
+    /**
+     * Something happened to it, or to the ticket or the chat it hangs on, a moment ago, and the word about it may still be on
+     * its way through the queues. It is counted again and looked at another night.
+     */
+    private function moves(string $type, string $id): bool
+    {
+        $names = [preg_match('/[0-9a-f]{8}-[0-9a-f-]{27}/', $id, $m) === 1 ? $m[0] : null];
+        foreach ($this->sources->get($type)->facts($id) as $fact) {
+            array_push($names, ...array_filter([$fact->ticketId, $fact->conversationId]));
+        }
+        /** @var object{ticket_id: ?string, conversation_id: ?string} $row */
+        foreach (DB::select('SELECT DISTINCT ticket_id, conversation_id FROM report_facts WHERE tenant_id = ? AND source_type = ? AND source_id = ?', [$this->context->tenantId(), $type, $id]) as $row) {
+            array_push($names, ...array_filter([$row->ticket_id, $row->conversation_id]));
+        }
+        $names = array_unique(array_filter($names));
+        if ($names === []) {
+            return false; // a whole past day, which no single event is about
+        }
+        $like = '{'.implode(',', array_map(static fn (string $name): string => '"%'.addcslashes($name, '%_\\"').'%"', array_unique($names))).'}';
+
+        return DB::selectOne("SELECT 1 AS yes WHERE EXISTS (SELECT 1 FROM outbox WHERE tenant_id = ? AND occurred_at > clock_timestamp() - interval '1 hour' AND payload::text LIKE ANY(?::text[]))
+              OR EXISTS (SELECT 1 FROM events WHERE tenant_id = ? AND occurred_at > clock_timestamp() - interval '1 hour' AND payload::text LIKE ANY(?::text[]))", [$this->context->tenantId(), $like, $this->context->tenantId(), $like]) !== null;
     }
 
     /** @return list<string> the facts in which the store and the history differ */

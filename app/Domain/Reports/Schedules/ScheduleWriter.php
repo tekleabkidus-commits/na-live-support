@@ -63,8 +63,9 @@ final class ScheduleWriter
         $row = $this->read($user, $input);
         $now = $this->store->now();
         DB::transaction(function () use ($user, $schedule, $row, $now): void {
+            $schedule = $this->store->hold($schedule->id) ?? $schedule; // the run of this minute may have taken it meanwhile
+            $this->gaps($schedule, $now, $schedule->state === 'paused' ? 'paused' : 'changed');
             if ($schedule->state === 'paused') {
-                $this->gaps($schedule, $now);
                 $row += ['state' => 'active', 'paused_reason' => null, 'paused_detail' => null]; // saving it anew is the repair
             }
             DB::table('report_schedules')->where('tenant_id', $this->context->tenantId())->where('id', $schedule->id)->update($row + ['updated_at' => DB::raw('clock_timestamp()')]);
@@ -144,14 +145,14 @@ final class ScheduleWriter
         });
     }
 
-    /** Every due time that went by while it was off is written down (B5-I11): nobody wonders later where a week went. */
-    private function gaps(ScheduleRow $schedule, DateTimeImmutable $now): void
+    /** Every due time that went by while it was off, or just before somebody changed it, is written down (B5-I11, FS-04): nobody wonders later where a week went. */
+    private function gaps(ScheduleRow $schedule, DateTimeImmutable $now, string $why = 'paused'): void
     {
         if ($schedule->next === null || $schedule->next > $now) {
             return;
         }
         foreach ($schedule->cadence->between($schedule->next, $now, new DateTimeZone($this->clock->timezone())) as $due) {
-            $this->delivery->missed($schedule, $due, 'paused', ring: false);
+            $this->delivery->missed($schedule, $due, $why, ring: false);
         }
     }
 

@@ -3699,8 +3699,10 @@ Filed for the record by the building session. No advisor has countersigned them;
 security; the app role has only the rights the code uses (`ReportGrantPhysicsTest`). Added to others: two counters on
 `widget_health_counters`, a trigger that keeps the history of `team_members`, one index each on `events` and `sla_instance_stages`.
 
-**Events.** One new event: `telegram.window.calibrated` (Doc 05 FR-08). Nothing in production calls its producer
-`WindowCalibration::tightenOnEarlyExpiry` yet; that gap belongs to Doc 05. Twenty-odd events gained the consumer
+**Events.** Three new events. `telegram.window.calibrated` (Doc 05 FR-08): nothing in production calls its producer
+`WindowCalibration::tightenOnEarlyExpiry` yet; that gap belongs to Doc 05. `sla.stage.changed` (Doc 12 FR-09, FR-11): a clock that
+was met, paused or let run again by a listener says so in the same transaction. `sms.receipt.noted` (Doc 14 EC-04): a receipt that
+is kept but changes no state says so. Both are for the reports only, which may have counted the object before the change. Twenty-odd events gained the consumer
 `Doc15/Reporting`; one class hears them all. Twenty-two events were promised to the reports long ago and are not needed:
 `tests/Contract/Reports/EventsHeardTest.php` lists each with its reason, and turns red when the list and the catalog part.
 

@@ -14,6 +14,14 @@ final class ScheduleStore
 {
     public function __construct(private readonly TenantContext $context) {}
 
+    /** The schedule as it stands now, and nobody else may start or change it before this transaction ends. */
+    public function hold(string $id): ?ScheduleRow
+    {
+        DB::table('report_schedules')->where('tenant_id', $this->context->tenantId())->where('id', $id)->lockForUpdate()->value('id');
+
+        return $this->find($id);
+    }
+
     public function find(string $id): ?ScheduleRow
     {
         $row = Str::isUuid($id) ? DB::selectOne('SELECT '.ScheduleRow::COLUMNS.' FROM report_schedules s WHERE s.tenant_id = ? AND s.id = ? AND s.deleted_at IS NULL', [$this->context->tenantId(), $id]) : null;

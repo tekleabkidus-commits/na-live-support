@@ -101,6 +101,7 @@ return [
         'unfinished' => 'This file is still being made.',
         'finished' => 'This file is already finished.',
         'expired' => 'This file is no longer kept. Ask for it again.',
+        'narrowed' => 'This file holds more than you may see today. Ask for it again, and it is made with what you see now.',
         'not_found' => 'There is no such file, or it is not yours.',
     ],
     'failed' => ['text' => 'We tried three times. Nothing is wrong with your report: the file could not be written.'],
@@ -166,6 +167,7 @@ return [
         'sent_by' => 'sent by the schedule “:name”',
         'until' => 'kept until :at',
         'gone' => 'no longer kept',
+        'narrowed' => 'holds more than you may see today',
         'canceled' => 'Stopped',
         'ready' => 'Ready',
         'left_out' => 'Left out of the file: :names',
@@ -294,6 +296,7 @@ return [
         ],
         'gap' => [
             'outage' => 'The platform was not running at that time',
+            'changed' => 'The schedule was changed just when it was due',
             'paused' => 'The schedule was paused',
             'not_made' => 'The file could not be made after three tries',
             'not_started' => 'It could not be started',

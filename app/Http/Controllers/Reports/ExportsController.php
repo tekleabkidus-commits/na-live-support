@@ -146,9 +146,13 @@ final class ExportsController extends Controller
         if ($row === null || $row->state !== 'done' || ! $this->list->mayFetch($row, $user)) {
             return $this->missing();
         }
-        $stream = $row->there && $row->path !== null ? $files->open($row->path) : null;
+        $fits = $this->list->fits($row, $user);
+        $stream = $fits && $row->there && $row->path !== null ? $files->open($row->path) : null;
         if ($stream === null && ! $request->expectsJson()) {
             return redirect()->route('reports.exports', ['file' => $row->id]); // a click on an old link: the page says it and offers a new one
+        }
+        if (! $fits) {
+            return ProblemDetails::response(ErrorCode::Forbidden, 403, (string) __('reports_exports.refused.narrowed'), extra: ['reason' => 'narrowed']);
         }
         if ($stream === null) {
             return ProblemDetails::response(ErrorCode::ResourceNotFound, 410, (string) __('reports_exports.refused.expired'), extra: ['reason' => 'expired']);

@@ -63,12 +63,29 @@ final class ExportMaker
             if (! $this->store->progress($id, 90)) {
                 return 'ended'; // canceled while it was being written
             }
-            // Once more, now that it is written: whoever lost the right during the work gets no file.
-            $this->rights->atRun(User::query()->find($export->requestedBy), $export->viewer, $target);
-            $path = $this->files->keep($id, $export->format, $file);
-            $name = ExportFiles::name($content->title, $ask->range->firstDay(), $ask->range->lastDay(), $export->format);
+            // Once more, now that it is written: whoever lost a right during the work, or a part of the company, gets no file with it.
+            $now = $this->rights->atRun(User::query()->find($export->requestedBy), $export->viewer, $target);
+            if (! ExportRights::covers($now, $viewer)) {
+                if ($export->attempts >= ExportStore::TRIES) {
+                    throw new ExportRefused(ExportRefused::NO_VIEW);
+                }
+                $this->store->again($id); // once more, with what they may see now
 
-            return $this->end($id, fn (): bool => $this->store->done($id, $path, $name, (int) filesize($file), $rows, $content->skipped)) ? 'done' : 'ended';
+                return 'again';
+            }
+            $path = $this->files->place($id, $export->format);
+            if (! $this->store->place($id, $path)) {
+                return 'ended';
+            }
+            $this->files->keep($path, $file);
+            $name = ExportFiles::name($content->title, $ask->range->firstDay(), $ask->range->lastDay(), $export->format);
+            if (! $this->end($id, fn (): bool => $this->store->done($id, $viewer, $name, (int) filesize($file), $rows, $content->skipped))) {
+                $this->files->drop($path); // somebody stopped it while it was being stored
+
+                return 'ended';
+            }
+
+            return 'done';
         } catch (ExportRefused $e) {
             $this->end($id, fn (): bool => $this->store->refused($export, $e->reason));
 

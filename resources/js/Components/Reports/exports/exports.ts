@@ -35,6 +35,8 @@ export interface ExportItem {
     why: string | null;
     without_people: boolean;
     may_retry: boolean;
+    /** Made when its reader was allowed to see more than today. */
+    narrowed: boolean;
 }
 
 export interface Preview {

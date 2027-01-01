@@ -53,21 +53,21 @@ final class LineDayFacts implements FactSource
             ? ["('telegram.connection.active', 'telegram.connection.paused', 'telegram.connection.revoked')", 'connection_id']
             : ["('channel.health.changed')", 'channel_ref_id'];
         /** @var list<object{us: int|string, name: string, payload: string}> $changes */
-        $changes = DB::select('SELECT name, payload, '.EventTime::us('occurred_at')." AS us FROM events WHERE tenant_id = ? AND name IN {$names} AND payload->>'{$key}' = ? AND occurred_at < to_timestamp(?) ORDER BY occurred_at, id",
-            [$this->context->tenantId(), $ref, intdiv($end, 1_000_000)]);
+        $changes = DB::select('SELECT name, payload, '.EventTime::us('occurred_at')." AS us FROM events WHERE tenant_id = ? AND name IN {$names} AND payload->>'{$key}' = ? ORDER BY occurred_at, id", [$this->context->tenantId(), $ref]);
+        $works = static function (object $change) use ($kind): bool {
+            /** @var object{name: string, payload: string} $change */
+            return in_array($kind === 'account' ? substr($change->name, strlen('telegram.connection.')) : (string) Cast::str(Cast::map($change->payload)['status'] ?? null), self::WORKS, true);
+        };
         $spans = [];
-        $state = null;
-        if ($kind === 'bot') { // a bot works until its first report says otherwise
-            /** @var object{us: int|string}|null $born */
-            $born = DB::selectOne('SELECT '.EventTime::us('created_at').' AS us FROM telegram_bots WHERE id = ?', [$ref]);
-            $state = $born === null ? null : ['from' => (int) $born->us, 'works' => true];
-        }
+        $state = $this->before($kind, $ref, $changes === [] ? null : $works($changes[0]));
         foreach ($changes as $change) {
-            $word = $kind === 'account' ? substr($change->name, strlen('telegram.connection.')) : (string) Cast::str(Cast::map($change->payload)['status'] ?? null);
+            if ((int) $change->us >= $end) {
+                break;
+            }
             if ($state !== null) {
                 $spans[] = [$state['from'], (int) $change->us, $state['works']];
             }
-            $state = ['from' => (int) $change->us, 'works' => in_array($word, self::WORKS, true)];
+            $state = ['from' => (int) $change->us, 'works' => $works($change)];
         }
         if ($state !== null) {
             $spans[] = [$state['from'], $end, $state['works']];
@@ -91,5 +91,32 @@ final class LineDayFacts implements FactSource
         }
 
         return $facts;
+    }
+
+    /**
+     * How the line stood before the first change that is still known. Events are kept for thirteen months, and the line that
+     * never fails is the one without any.
+     *
+     * @param  bool|null  $first  how it stood after that first change; null when there is none
+     * @return array{from: int, works: bool}|null null when nothing is known
+     */
+    private function before(string $kind, string $ref, ?bool $first): ?array
+    {
+        /** @var object{us: int|string, state: string}|null $line */
+        $line = $kind === 'account'
+            ? DB::selectOne('SELECT '.EventTime::us('created_at').' AS us, state FROM telegram_business_connections WHERE tenant_id = ? AND connection_id = ?', [$this->context->tenantId(), $ref])
+            : DB::selectOne('SELECT '.EventTime::us('created_at').' AS us, health_status AS state FROM telegram_bots WHERE tenant_id = ? AND id::text = ?', [$this->context->tenantId(), $ref]);
+        if ($line === null || $line->state === 'pending') {
+            return null;
+        }
+        $from = (int) $line->us;
+        if ($first === null) {
+            return ['from' => $from, 'works' => in_array($line->state, self::WORKS, true)]; // nothing has changed for as long as we know
+        }
+        if ($from < $this->clock->historyBeginsUs()) {
+            return ['from' => $from, 'works' => ! $first]; // older changes are gone; a change is only told when there is one
+        }
+
+        return $kind === 'bot' ? ['from' => $from, 'works' => true] : null; // a bot begins well; an account begins with its first event
     }
 }

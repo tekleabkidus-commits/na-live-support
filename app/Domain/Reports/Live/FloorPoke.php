@@ -28,7 +28,7 @@ final class FloorPoke
         'ticket.created', 'ticket.assigned', 'ticket.waiting', 'ticket.routed', 'ticket.status_changed', 'ticket.transferred', 'ticket.assignee_deactivated',
         'ticket.resolved', 'ticket.reopened', 'ticket.closed', 'ticket.merged', 'ticket.unmerged', 'ticket.spam_marked', 'ticket.spam_unmarked',
         'agent.status_changed', 'message.queued', 'csat.received', 'rescue.flagged', 'routing.starvation_boosted', 'routing.no_skill_match',
-        'sla.warned', 'sla.breached', 'telegram.window.closing', 'telegram.window.expired', 'telegram.window.reopened',
+        'sla.stage.changed', 'sla.warned', 'sla.breached', 'telegram.window.closing', 'telegram.window.expired', 'telegram.window.reopened',
         'telegram.connection.active', 'telegram.connection.paused', 'telegram.connection.revoked', 'channel.health.changed',
         'ai.anomaly.detected', 'sms.gateway.health_changed', ...self::MEMBERS,
     ];

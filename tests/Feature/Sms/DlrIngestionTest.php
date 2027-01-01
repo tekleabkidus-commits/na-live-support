@@ -111,6 +111,8 @@ it('T-08 driven: delivered applies once (event + stamp + audit), a duplicate is 
 
     expect($applier->apply($reference, ['status' => 'undelivered', 'message_id' => $row->provider_id]))->toBe('contradiction_undelivered_after_delivered');
     $row->refresh();
+    // Doc 15 T-02: a receipt that changes no state is told all the same, because the reports count it.
+    expect(smsPipeOutbox('sms.receipt.noted'))->toHaveCount(3);
     expect($row->state)->toBe('delivered', 'precedence holds — the contradiction never overwrites')
         ->and($row->raw_dlrs)->toHaveCount(4)
         ->and(DB::table('audit_log')->where('action_key', 'sms.dlr.contradiction')->count())->toBe(1);

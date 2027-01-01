@@ -118,6 +118,7 @@ return new class extends Migration
                 format       text NOT NULL,
                 params       jsonb NOT NULL DEFAULT '{}'::jsonb,
                 scope        jsonb NOT NULL,
+                written_scope jsonb,
                 language     text NOT NULL DEFAULT 'en',
                 state        text NOT NULL DEFAULT 'queued',
                 progress     smallint NOT NULL DEFAULT 0,
@@ -170,7 +171,7 @@ return new class extends Migration
         // History is written once; the frozen scope of a file never changes after the request (SEC-03).
         DB::statement('REVOKE UPDATE ON report_deliveries FROM app');
         DB::statement('REVOKE UPDATE ON report_exports FROM app');
-        DB::statement('GRANT UPDATE (state, progress, attempts, path, file_name, bytes, row_count, skipped, failure, expires_at, started_at, finished_at) ON report_exports TO app');
+        DB::statement('GRANT UPDATE (written_scope, state, progress, attempts, path, file_name, bytes, row_count, skipped, failure, expires_at, started_at, finished_at) ON report_exports TO app');
     }
 
     public function down(): void

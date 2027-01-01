@@ -22,6 +22,10 @@ means taking something out of a bucket again, and an id says only that something
 
 ## Consequences
 - Events that come twice, late or in any order end in the same numbers (AC-06). There is no list of ids that could be lost.
+- **Whoever changes a counted object must say so with an event**, also where the change is an answer to another event. One
+  event goes to several workers at once, so the reports may look before the other listener has written. Hence
+  `sla.stage.changed` and `sms.receipt.noted`. The nightly check raises no alarm over an object that an event of the last hour names:
+  it has it counted again and looks at it another night.
 - A rebuild is the ordinary work, started by hand (`reports:rebuild`); the nightly check compares the store with the same derivation.
 - **It costs more for each event** than an addition. Measured on the development machine: 75 tickets, 250 messages or 80 AI
   decisions a second in one company with 92 days of history. Companies can be counted side by side, one worker each; today there is one worker.
