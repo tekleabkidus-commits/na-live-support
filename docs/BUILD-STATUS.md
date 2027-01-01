@@ -143,12 +143,15 @@ who works in such a scope. A saved view that filters by queue was always empty: 
 - `PlaceVisibility`: the thread, the timeline and the page of a rule's run name a queue or department only where the
   reader may know it (Doc 08 BR-03). A saved view is one list for everybody it is shared with, so its queue and
   department filters leave those tickets out for everyone; the people who work on them have their own queue view.
-- `tickets:places-refresh` completes the tickets of before; once after the deploy (`docs/DEPLOY-LARAVEL-CLOUD.md`).
+- A rule that transfers to a department and names a queue of another one: the queue decides. Whether the assignee stays, the
+  event and the audit entry go by the department where the ticket really lands.
+- `tickets:places-refresh` completes the tickets of before; once after the deploy (`docs/DEPLOY-LARAVEL-CLOUD.md`). When it
+  is stopped, the next run goes on with what is left.
 
 **Known limits:** a ticket created with a department that somebody chose, and placed by a rule in a queue of another
 department, now carries the department of the queue; the choice stays readable in the routing record.
 
-**Proven:** `TicketTakesQueueDepartmentTest` (8 cases), `RgGuardWizardTest` for the exception. Taken out once, each
+**Proven:** `TicketTakesQueueDepartmentTest` (10 cases), `RgGuardWizardTest` for the exception. Taken out once, each
 turned a test red: the department in the placement, the exception, the new consumer, each of the two visibility
 checks, the shielded part of each form of the filter.
 

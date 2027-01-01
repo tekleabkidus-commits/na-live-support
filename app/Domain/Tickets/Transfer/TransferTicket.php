@@ -96,6 +96,12 @@ final class TransferTicket
             throw new DomainException('a transfer names a destination department (FR-22).');
         }
         $this->assertKnown($departmentId, $queueId);
+        if ($queueId !== null) {
+            // Doc 11 FR-03: a queue belongs to one department, and the ticket takes it (PlaceInQueue). So that is the
+            // destination that decides whether the assignee stays, and that the event and the audit entry name.
+            /** @var string $departmentId */
+            $departmentId = DB::table('queues')->where('id', $queueId)->value('department_id');
+        }
 
         return $this->perform($ticket, $departmentId, null, $ruleRef, $queueId, Move::RuleTransfer);
     }

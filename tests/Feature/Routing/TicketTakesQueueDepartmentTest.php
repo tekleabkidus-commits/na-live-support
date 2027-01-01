@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Domain\Inbox\ReadModels\ListProjector;
 use App\Domain\Inbox\Status\AgentStatus;
 use App\Domain\Inbox\Views\SavedViewFilters;
 use App\Domain\Org\Membership\DepartmentAccess;
@@ -13,6 +14,7 @@ use App\Domain\Tickets\Creation\TicketSource;
 use App\Domain\Tickets\Guards\Move;
 use App\Domain\Tickets\Placement\PlaceInQueue;
 use App\Domain\Tickets\Storage\TicketScope;
+use App\Domain\Tickets\Transfer\TransferTicket;
 use App\Jobs\Customers\CustomerSearchIndexer;
 use App\Jobs\Inbox\IndexSearchDocuments;
 use App\Jobs\Inbox\ListProjectorConsumer;
@@ -194,12 +196,48 @@ it('tickets:places-refresh completes the tickets of before, leaves a chosen depa
     $tenant = (string) $old->getAttribute('tenant_id');
 
     $this->artisan('tickets:places-refresh', ['--tenant' => $tenant])->expectsOutput("{$tenant}: 1 ticket(s) got their department, 2 read again")->assertSuccessful();
-    $this->artisan('tickets:places-refresh', ['--tenant' => $tenant])->expectsOutput("{$tenant}: 0 ticket(s) got their department, 2 read again")->assertSuccessful();
+    $this->artisan('tickets:places-refresh', ['--tenant' => $tenant])->expectsOutput("{$tenant}: 0 ticket(s) got their department, 0 read again")->assertSuccessful();
 
     $department = fn (Ticket $t): ?string => DB::table('tickets')->where('id', $t->identifier())->value('department_id');
     expect($department($old))->toBe($general['department'])
         ->and($department($chosen))->toBe($payments['department'])
         ->and($department($unplaced))->toBeNull()
         ->and(DB::table('ticket_list_items')->where('ticket_id', $old->identifier())->value('department_id'))->toBe($general['department']);
-    Queue::assertPushed(IndexSearchDocuments::class, 4);
+    Queue::assertPushed(IndexSearchDocuments::class, 2); // the second run found nothing left to do
+});
+
+it('tickets:places-refresh goes on where it was stopped, and leaves search alone where only the queue was missing', function () {
+    placesScene();
+    Queue::fake([IndexSearchDocuments::class]);
+    $general = placeOf('general');
+    $tickets = [routedTicket(), routedTicket(), routedTicket()];
+    foreach ($tickets as $ticket) {
+        DB::table('tickets')->where('id', $ticket->identifier())->update(['queue_id' => $general['queue'], 'department_id' => $general['department']]);
+        app(ListProjector::class)->recomputeTicket($ticket->identifier());
+    }
+    DB::table('ticket_list_items')->where('ticket_id', $tickets[1]->identifier())->update(['queue_id' => null]); // as before this change
+    DB::table('tickets')->where('id', $tickets[2]->identifier())->update(['department_id' => null]);
+    $tenant = (string) $tickets[0]->getAttribute('tenant_id');
+
+    $this->artisan('tickets:places-refresh', ['--tenant' => $tenant])->expectsOutput("{$tenant}: 1 ticket(s) got their department, 2 read again")->assertSuccessful();
+
+    Queue::assertPushed(IndexSearchDocuments::class, 1);
+    expect(DB::table('ticket_list_items')->where('queue_id', $general['queue'])->where('department_id', $general['department'])->count())->toBe(3);
+});
+
+it('FR-22 of Doc 06: a rule that names a queue of another department moves the ticket there, and everything says so: the holder, the event, the audit entry', function () {
+    placesScene();
+    [$general, $payments] = [placeOf('general'), placeOf('payments')];
+    $ticket = routedTicket();
+    $holder = departmentPerson($general['department'], 'Places Kept Holder');
+    DB::table('tickets')->where('id', $ticket->identifier())->update(['assignee_id' => $holder->identifier(), 'department_id' => $general['department']]);
+
+    $moved = app(TransferTicket::class)->transferBySystem($ticket->refresh(), $general['department'], 'rule:fixture', $payments['queue'])->refresh();
+
+    expect($moved->getAttribute('department_id'))->toBe($payments['department'])
+        ->and($moved->assignee_id)->toBeNull('the holder works in the other department and would not see the ticket any more');
+    $event = json_decode((string) DB::table('outbox')->where('name', 'ticket.transferred')->value('payload'), true);
+    $audit = json_decode((string) DB::table('audit_log')->where('action_key', 'ticket.transferred')->value('payload'), true);
+    expect($event['new_department_id'])->toBe($payments['department'])->and($event['assignee_retained'])->toBeFalse()
+        ->and($audit['new_department_id'])->toBe($payments['department']);
 });
