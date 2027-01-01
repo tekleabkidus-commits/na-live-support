@@ -3,8 +3,9 @@
 // A press with the mouse on "Send reply", on "Reply" or on an AI action takes the keyboard away from
 // the text: the button has it, or nobody has (the button is off while it sends, or it is gone). The
 // first letters of the agent's next words were shortcuts then: N turned the box to Note, E closed the
-// ticket, I took it. So as long as the reply box is the last place the agent used, a letter is a
-// letter of the text. Escape, or a press anywhere else, and the letters are shortcuts again.
+// ticket, I took it. So after a press in the reply box a letter is a letter of the text - until the
+// agent goes elsewhere: a press outside the box, Tab or Escape, and the letters are shortcuts again.
+// (Who works with the keyboard alone leaves the box with Tab, and then E resolves: SS-01.)
 import { onBeforeUnmount, onMounted } from 'vue';
 
 const WRITES = 'input, textarea, select, [contenteditable=""], [contenteditable="true"]';
@@ -13,23 +14,27 @@ export function useReplyKeyboard(
     pane: () => HTMLElement | null,
     box: () => HTMLTextAreaElement | null,
 ): { handBack: () => void } {
-    /** The reply box, or a button of it, is the last thing the agent pressed or went to. */
+    /** The last press was in the reply box, and the agent has not gone elsewhere since. */
     let here = false;
 
-    function used(event: Event): void {
-        here = event.target instanceof Node && pane()?.contains(event.target) === true;
+    const inPane = (event: Event): boolean =>
+        event.target instanceof Node && pane()?.contains(event.target) === true;
+    function pressed(event: Event): void {
+        here = inPane(event);
+    }
+    function wentTo(event: Event): void {
+        if (!inPane(event)) here = false;
     }
 
     function typeOn(event: KeyboardEvent): void {
-        if (event.key === 'Escape') {
+        if (event.key === 'Escape' || event.key === 'Tab') {
             here = false;
             return;
         }
         if (!here || event.ctrlKey || event.metaKey || event.altKey) return;
-        if (event.isComposing || event.key.length !== 1) return; // no letter: Enter, Tab, an arrow
+        if (event.isComposing || event.key.length !== 1) return; // no letter: Enter, an arrow
         const target = event.target instanceof Element ? event.target : null;
         if (target?.closest(WRITES)) return; // it is being typed somewhere already
-        if (event.key === ' ' && target?.closest('button, a')) return; // presses the button
         const text = box();
         if (text === null) return; // nothing can be written here now
         event.stopPropagation(); // never a shortcut …
@@ -46,13 +51,13 @@ export function useReplyKeyboard(
 
     // In the capture phase: before the shortcut map, which listens on the window as well.
     onMounted(() => {
-        window.addEventListener('pointerdown', used, true);
-        window.addEventListener('focusin', used, true);
+        window.addEventListener('pointerdown', pressed, true);
+        window.addEventListener('focusin', wentTo, true);
         window.addEventListener('keydown', typeOn, true);
     });
     onBeforeUnmount(() => {
-        window.removeEventListener('pointerdown', used, true);
-        window.removeEventListener('focusin', used, true);
+        window.removeEventListener('pointerdown', pressed, true);
+        window.removeEventListener('focusin', wentTo, true);
         window.removeEventListener('keydown', typeOn, true);
     });
 

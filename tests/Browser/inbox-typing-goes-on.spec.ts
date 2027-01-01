@@ -140,7 +140,7 @@ test('"Sara just replied": a letter behind the question does nothing, and after 
     await input(page).fill('');
 });
 
-test('FR-31: a press anywhere else, or Escape on a button of the box, and the letters are shortcuts again', async ({
+test('FR-31: a press anywhere else, Escape, or Tab out of the text, and the letters are shortcuts again', async ({
     page,
 }) => {
     await openChat(page);
@@ -150,6 +150,11 @@ test('FR-31: a press anywhere else, or Escape on a button of the box, and the le
     await page.keyboard.press('n');
     await inMode(page, 'note');
     await expect(input(page)).toBeFocused();
+    await page.getByTestId('mode-reply').click();
+    await expect(input(page)).toBeFocused();
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('n');
+    await inMode(page, 'note');
     await page.getByTestId('mode-reply').click();
     await page.locator('[data-message]').first().click();
     await page.keyboard.press('n');
