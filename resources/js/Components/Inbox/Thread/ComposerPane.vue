@@ -69,7 +69,6 @@ import {
     type DraftNews,
 } from '../../../lib/draftNews';
 import { useMacros } from '../../../lib/useMacros';
-import { useReplyKeyboard } from '../../../lib/replyKeyboard';
 import type { InsertedMacro, MacroOutcome } from '../../../lib/macros';
 import MacroStrip from './MacroStrip.vue';
 import {
@@ -2091,31 +2090,6 @@ function label(key: string, replacements: Record<string, string> = {}): string {
 // dispatcher — the composer keeps its internals private and answers the
 // four commands the map names.
 const inputEl = ref<HTMLTextAreaElement | null>(null);
-// What is typed after a press on a button of this box goes on in it (lib/replyKeyboard.ts).
-const pane = ref<HTMLElement | null>(null);
-const { handBack } = useReplyKeyboard(
-    () => pane.value,
-    () => inputEl.value,
-);
-/** Send by a button: the next reply is written in the box, so the keyboard goes there. */
-function pressSend(then: string | null = null): void {
-    splitOpen.value = false;
-    void send(then);
-    if (!raceConfirmOpen.value) handBack();
-}
-/** As R and N do. (Chosen from the keyboard, the focus stays on the tab.) */
-function pressMode(chosen: 'reply' | 'note', event: MouseEvent): void {
-    mode.value = chosen;
-    if (event.detail > 0) handBack();
-}
-// A question of this box is answered: its buttons are gone, and the keyboard with them.
-watch(
-    () => reopenPrompt.value || raceConfirmOpen.value,
-    (asked) => {
-        if (!asked && !heldAsked.value) handBack();
-    },
-    { flush: 'post' },
-);
 
 // S09 step 12 (the COUNTERSIGNED Doc 07 slot-fill packet): Doc 09's insert door.
 // A Copilot artifact lands in the composer (reply or note mode), the artifact id
@@ -2225,7 +2199,6 @@ onMounted(() => {
 
 <template>
     <div
-        ref="pane"
         data-testid="composer"
         :data-mode="mode"
         :data-state="composerState"
@@ -2568,7 +2541,7 @@ onMounted(() => {
                                   }
                                 : { color: 'var(--ds-text-muted)' }
                         "
-                        @click="pressMode('reply', $event)"
+                        @click="mode = 'reply'"
                     >
                         {{ t.mode_reply }}
                     </button>
@@ -2583,7 +2556,7 @@ onMounted(() => {
                                 ? { background: 'var(--ds-note-fg)', color: 'var(--ds-note-bg)' }
                                 : { color: 'var(--ds-text-muted)' }
                         "
-                        @click="pressMode('note', $event)"
+                        @click="mode = 'note'"
                     >
                         {{ t.mode_note }}
                     </button>
@@ -2740,7 +2713,7 @@ onMounted(() => {
                             macros.unfilled.value.length > 0 ? 'macro-unfilled' : undefined
                         "
                         :class="macros.unfilled.value.length > 0 ? 'opacity-60' : ''"
-                        @click="pressSend()"
+                        @click="send()"
                     >
                         {{ mode === 'note' ? t.add_note : t.send_reply }}
                     </button>
@@ -2777,7 +2750,10 @@ onMounted(() => {
                             class="block w-full rounded px-2 py-1 text-start text-xs disabled:cursor-wait disabled:opacity-60"
                             :style="{ color: 'var(--ds-text-primary)' }"
                             :disabled="sending"
-                            @click="pressSend('resolve')"
+                            @click="
+                                splitOpen = false;
+                                send('resolve');
+                            "
                         >
                             {{ t.send_and_resolve }}
                         </button>
@@ -2788,7 +2764,10 @@ onMounted(() => {
                             class="block w-full rounded px-2 py-1 text-start text-xs disabled:cursor-wait disabled:opacity-60"
                             :style="{ color: 'var(--ds-text-primary)' }"
                             :disabled="sending"
-                            @click="pressSend('pending_customer')"
+                            @click="
+                                splitOpen = false;
+                                send('pending_customer');
+                            "
                         >
                             {{ t.send_and_pending }}
                         </button>

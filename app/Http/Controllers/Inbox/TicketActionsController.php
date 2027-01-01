@@ -253,14 +253,8 @@ final class TicketActionsController extends Controller
                 if (is_string($detail['sms_message_id'] ?? null) && isset($smsFacts[$detail['sms_message_id']])) {
                     $detail['sms'] = $smsFacts[$detail['sms_message_id']];
                 }
-                // Only an event that is about the assignee names one: null means "nobody", and an
-                // event without the key (resolved, reopened, a follower) says nothing about it.
-                foreach (['old_assignee', 'new_assignee'] as $who) {
-                    if (array_key_exists($who.'_id', $detail)) {
-                        $id = $detail[$who.'_id'];
-                        $detail[$who.'_name'] = is_string($id) ? ($names[$id] ?? null) : null;
-                    }
-                }
+                $detail['old_assignee_name'] = is_string($detail['old_assignee_id'] ?? null) ? ($names[$detail['old_assignee_id']] ?? null) : null;
+                $detail['new_assignee_name'] = is_string($detail['new_assignee_id'] ?? null) ? ($names[$detail['new_assignee_id']] ?? null) : null;
                 unset($detail['old_assignee_id'], $detail['new_assignee_id']);
 
                 return [

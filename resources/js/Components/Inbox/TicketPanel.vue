@@ -168,7 +168,6 @@ watch(
     () => props.ticket?.id,
     () => {
         pendingOpen.value = false;
-        assignPickerOpen.value = false; // the list was opened for the ticket before
         refusal.value = '';
         claimLost.value = false;
         noopStrip.value = false;
@@ -774,29 +773,9 @@ const initials = computed(() => {
                     data-testid="panel-assign-change"
                     class="text-[11px] underline"
                     :style="{ color: 'var(--ds-text-secondary)' }"
-                    :aria-expanded="assignPickerOpen"
                     @click="void openAssignPicker()"
                 >
                     {{ t.change }}
-                </button>
-            </div>
-            <div v-else class="flex items-center gap-2" data-testid="panel-unassigned">
-                <p
-                    class="border-b border-dashed text-xs"
-                    :style="{ color: 'var(--ds-text-muted)', borderColor: 'var(--ds-border)' }"
-                >
-                    {{ t.unassigned }}
-                </p>
-                <button
-                    v-if="can.tickets_assign_self"
-                    type="button"
-                    data-testid="panel-assign-me"
-                    class="text-[11px] underline"
-                    :style="{ color: 'var(--ds-text-secondary)' }"
-                    :disabled="claiming"
-                    @click="void assignToMe()"
-                >
-                    {{ t.assign_to_me }}
                 </button>
             </div>
             <!-- B2-S06: the inline directory picker — refusals render in the
@@ -816,6 +795,25 @@ const initials = computed(() => {
                     @click="pickAssignee(candidate.id)"
                 >
                     {{ candidate.name }}
+                </button>
+            </div>
+            <div v-else class="flex items-center gap-2">
+                <p
+                    class="border-b border-dashed text-xs"
+                    :style="{ color: 'var(--ds-text-muted)', borderColor: 'var(--ds-border)' }"
+                >
+                    {{ t.unassigned }}
+                </p>
+                <button
+                    v-if="can.tickets_assign_self"
+                    type="button"
+                    data-testid="panel-assign-me"
+                    class="text-[11px] underline"
+                    :style="{ color: 'var(--ds-text-secondary)' }"
+                    :disabled="claiming"
+                    @click="void assignToMe()"
+                >
+                    {{ t.assign_to_me }}
                 </button>
             </div>
         </div>
