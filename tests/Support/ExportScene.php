@@ -173,19 +173,10 @@ final class ExportScene
         return $out;
     }
 
-    /** What stands in a PDF for a reader: poppler where it is installed, else null. */
-    public function pdf(ExportRow $row): ?string
+    /** What stands in a PDF for a reader. */
+    public function pdf(ExportRow $row): string
     {
-        exec('command -v pdftotext', $found);
-        if ($found === []) {
-            return null;
-        }
-        $file = (string) tempnam(sys_get_temp_dir(), 'pdf-test-');
-        file_put_contents($file, $this->bytes($row));
-        $text = (string) shell_exec('pdftotext -layout '.escapeshellarg($file).' - 2>/dev/null');
-        unlink($file);
-
-        return $text;
+        return PdfText::of($this->bytes($row));
     }
 
     /** @return list<string> the bell rows of a category, by user id */

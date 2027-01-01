@@ -89,9 +89,6 @@ test('PDF: the numbers, the stamp, the watermark and Amharic can be read', funct
         $row = $scene->make(['kind' => 'report', 'key' => 'agent'], 'pdf');
         expect($row->state)->toBe('done')->and(substr($scene->bytes($row), 0, 5))->toBe('%PDF-')->and($scene->bytes($row))->toContain('NotoSansEthiopic')->toContain('Helvetica');
         $text = $scene->pdf($row);
-        if ($text === null) {
-            return; // no reader on this machine: the other formats prove the numbers
-        }
         expect($text)->toContain('Agent report')->toContain('Marta Gebre')->toContain($row->reference)->toContain('Spam and test traffic excluded')
             ->toContain('Africa/Addis_Ababa (EAT)')->toContain('all departments, individual agent figures included')
             ->toContain('ሃና ግርማ')->toContain('2m 30s') // the median of 60, 120, 180 and 600 s
@@ -137,7 +134,7 @@ test('without the right to people’s figures the file has no person in it, and 
         foreach ([['kind' => 'report', 'key' => 'agent'], ['kind' => 'list', 'key' => 'agent.handled']] as $target) {
             $row = $scene->make($target, $format, user: $clerk);
             expect($row->state)->toBe('done');
-            $all = $format === 'csv' ? $scene->bytes($row) : ($format === 'xlsx' ? json_encode($scene->xlsx($row), JSON_UNESCAPED_UNICODE) : (string) $scene->pdf($row));
+            $all = $format === 'csv' ? $scene->bytes($row) : ($format === 'xlsx' ? json_encode($scene->xlsx($row), JSON_UNESCAPED_UNICODE) : $scene->pdf($row));
             expect($all)->not->toContain('ሃና')->not->toContain('HYPERLINK')->toContain('no individual agent figures');
             if ($target['kind'] === 'report') {
                 expect(array_column($row->skipped, 'reason'))->toContain('restricted')->and($all)->toContain('By agent');
@@ -217,9 +214,6 @@ test('a board on paper: single numbers stand beside each other, each says its ta
         expect($row->state)->toBe('done')->and($row->skipped)->toBe([]);
         $gone = trans('reports_exports.file.gone_filter', ['names' => 'Promotions'], 'en');
         $text = $format === 'csv' ? $scene->bytes($row) : $scene->pdf($row);
-        if ($text === null) {
-            return; // no reader on this machine
-        }
         expect(preg_replace('/\s+/', ' ', $text))->toContain('New tickets')->toContain($format === 'csv' ? $gone : 'Promotions, which was deleted');
         if ($format === 'pdf') {
             expect($text)->toContain('on target')->not->toContain('target missed') // the median is 150 s
