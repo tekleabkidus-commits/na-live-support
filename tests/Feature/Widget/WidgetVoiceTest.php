@@ -77,13 +77,14 @@ it('a file that only looks like a recording keeps the type it had, and is read i
     $began = hrtime(true);
 
     expect(SoundFile::typeOf($path, 'application/octet-stream'))->toBe('application/octet-stream')
-        ->and((hrtime(true) - $began) / 1e9)->toBeLessThan(1.0);
+        ->and((hrtime(true) - $began) / 1e9)->toBeLessThan(0.5);
     unlink($path);
 })->with([
     'nothing' => [''],
     'a WebM that ends after its name' => ["\x1A\x45\xDF\xA3"],
     'a WebM of endless tracks without a type' => ["\x1A\x45\xDF\xA3\x84webm\x18\x53\x80\x67\x01\xFF\xFF\xFF\xFF\xFF\xFF\xFF\x16\x54\xAE\x6B\x01\xFF\xFF\xFF\xFF\xFF\xFF\xFF".str_repeat("\xAE\x80", 40000)],
     'an MP4 whose next box has no length' => ["\0\0\0\x10ftypisom\0\0\0\0\0\0\0\0free"],
+    'an MP4 of 25 MB of empty boxes' => [fn (): string => "\0\0\0\x08ftyp".str_repeat("\0\0\0\x08free", 3_200_000)],
     'an MP4 that names no track' => ["\0\0\0\x10ftypisom\0\0\0\0\0\0\0\x10moovnothing."],
 ]);
 

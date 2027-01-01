@@ -910,7 +910,7 @@ sees any of this until the owner switches it on.**
 - The new Amharic sentences (`voice` in `lang/am/widget.php`) need a native reader.
 
 **Proven**
-- `tests/Feature/Widget/WidgetVoiceTest.php`: 24 tests, 173 assertions, with recordings in the containers of Chrome, Firefox and Safari, through the
+- `tests/Feature/Widget/WidgetVoiceTest.php`: 25 tests, 175 assertions, with recordings in the containers of Chrome, Firefox and Safari, through the
   real store and the real virus scanner. 13 of the first 18 tests were red on the old code. 14 deliberate breaks of the new code each turned a test red.
 - Gate `widget-bundle-budget`: core 27,152 B of 51,200, loader 3,573 B of 5,120, the recorder lazy. The gate now checks the last one too.
 - `tests/Browser/widget-voice.spec.ts` (9 tests for each of the two widget projects, with Chromium's fake microphone): written, not run here.

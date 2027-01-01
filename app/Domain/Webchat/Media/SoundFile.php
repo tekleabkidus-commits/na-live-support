@@ -31,6 +31,9 @@ final class SoundFile
 
     private const MAX_INDEX_BYTES = 1048576;
 
+    /** A recording has a handful of boxes before its index; a file of endless empty ones must not keep a worker busy. */
+    private const MAX_BOXES = 256;
+
     private const EBML = "\x1A\x45\xDF\xA3";
 
     /** Where a WebM names its tracks: Segment > Tracks > TrackEntry. */
@@ -134,7 +137,7 @@ final class SoundFile
     private static function mp4IsSound($file): bool
     {
         $at = 0;
-        while (fseek($file, $at) === 0 && strlen($header = (string) fread($file, 8)) === 8) {
+        for ($box = 0; $box < self::MAX_BOXES && fseek($file, $at) === 0 && strlen($header = (string) fread($file, 8)) === 8; $box++) {
             /** @var array{1: int} $size */
             $size = unpack('N', $header);
             if (substr($header, 4) === 'moov') {
