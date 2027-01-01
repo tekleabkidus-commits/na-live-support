@@ -67,7 +67,7 @@ final class HostedScanner implements MediaScanner
         return match ($status) {
             'clean' => ['verdict' => ScanVerdict::Clean, 'signature' => null],
             'infected' => ['verdict' => ScanVerdict::Infected, 'signature' => is_string($finding) ? mb_substr($finding, 0, 200) : null],
-            'no' => $this->unavailable('not_scannable'),
+            'no' => $this->unavailable('not_scannable') + ['of_this_file' => true],
             default => $this->unavailable('unknown_answer'),
         };
     }
