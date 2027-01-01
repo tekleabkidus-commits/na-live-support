@@ -69,6 +69,8 @@ const nav = computed(() => props.t.shell as Record<string, string>);
 .au-page {
     padding: 14px 18px 32px;
     display: grid;
+    grid-template-columns: minmax(0, 1fr); /* as wide as the screen, never as its longest word */
+    overflow-wrap: break-word;
     gap: 14px;
     min-width: 0;
     font-size: 12.5px;
