@@ -1626,6 +1626,9 @@ entries:
       EXECUTED (S23 step 9, with the FR-05/06 mode handling): direct/business/hybrid
       handling incl. the unconfigured_source flag and the BR-06 redirect (DirectSurfaceTest;
       ModePolicy). Swept to current truth at step 11 (advisor ruling 4).
+      Since 2027-01-01 (ADR 0082) the same matrix from the webhook to the sent message, and what
+      must NOT change for a bot nobody set up: BotCommandsTest; menu, targets and button presses:
+      BotMenuTest; the operator's texts at their moment: BotTextsTest.
   - ac_ref: "Doc05 AC-03"
     suite_path: manual
     type: drill
@@ -1656,7 +1659,10 @@ entries:
     gap: >-
       EXECUTED (S23 step 8): open→closing→expired (WindowSweepTest), calibration
       tightening EC-14 (WindowCalibrationTest), reopen-on-inbound (WindowReopenConsumerTest),
-      SMS gating on phone presence (seam). REMAINING (pre-agreed buckets): composer-state
+      SMS gating on phone presence (seam). 2027-01-01: the hours an admin saves are the window
+      the tracker uses, a real early refusal reaches the calibration and wins over the setting,
+      and simulate-expiry ends a chosen chat outside production (ReplyWindowSettingsTest).
+      REMAINING (pre-agreed buckets): composer-state
       RENDERING → Doc 07; window automations → Doc 12; the SMS send → Doc 14.
   - ac_ref: "Doc05 AC-05"
     suite_path: tests/Feature/Telegram/ErrorClassificationTest.php
@@ -1709,7 +1715,9 @@ entries:
       previews compared against actual staging-bot renders via owner-supplied
       screenshots. The automated halves are EXECUTED: publish/rollback + ≤10 s
       propagation MEASURED (DirectSurfaceTest FR-27/T-06/NFR-05, step 9); the dual
-      previews render (telegram-screens.spec.ts S04, step 11).
+      previews render (telegram-screens.spec.ts S04, step 11). 2027-01-01: the screen's own
+      doors save, publish, restore and refuse (DesignerDoorsTest; the round trip in the
+      browser in telegram-screens.spec.ts).
     gap: >-
       The LIVE render comparison is owner-assisted-BLOCKED on the same unblocker as
       AC-03 (a dedicated staging Business account, Doc 05 §21 / S23 step-6 ruling).
@@ -1725,7 +1733,8 @@ entries:
       ALL FOUR AC-09 halves EXECUTED: token absent from logs (TelegramScrubberPatternsTest,
       step 1) and from UI props (TelegramSecurityTest SEC-01, step 11);
       unconfirmed-connection routing block (ConnectionLifecycleTest SEC-04, step 6);
-      callback replay rejection (InboundPipelineTest SEC-06, step 5); viewer masking
+      callback replay rejection (InboundPipelineTest SEC-06, step 5; from the pressed button:
+      BotMenuTest); viewer masking
       with positive controls and the no-unmask-door reflection proof
       (TelegramSecurityTest SEC-03/EC-12, step 11).
       Launch fix 2026-12-27: the connect/confirm doors behind the screens, incl. the
@@ -2730,7 +2739,8 @@ entries:
       pin, SS-03 handoff partial, retry-then-offer-human, and the FS-04
       Redis-loss checkpoint-resume DRILL
       (tests/Feature/Forms/TelegramFlowTest.php). RIDER 3 physics in
-      tests/Isolation/AutomationGrantPhysicsTest.php.
+      tests/Isolation/AutomationGrantPhysicsTest.php. 2027-01-01 (ADR 0082): the flow in a real
+      chat, from the menu button to the ticket (tests/Feature/Telegram/BotFormsTest.php).
   - ac_ref: "Doc12 AC-08"
     suite_path: tests/Feature/Csat/TriggerMatrixTest.php
     type: automated
@@ -2749,9 +2759,9 @@ entries:
       limit, edit-window hard close
       (tests/Security/CsatSingleResponseTest.php); single-response row physics
       at step 2b (tests/Isolation/SlaGrantPhysicsTest.php). csat.sent|
-      received|expired events catalogued for Doc 15. 2026-12-29 (ADR 0035): on
-      Telegram the capture is NOT BUILT, so no survey is sent there
-      (TriggerMatrixTest).
+      received|expired events catalogued for Doc 15. 2027-01-01 (ADR 0082): on
+      Telegram with buttons or a typed number, for a bot whose operator wrote the text
+      (tests/Feature/Telegram/BotSurveyTest.php); without it no survey is sent (TriggerMatrixTest).
   - ac_ref: "Doc12 AC-09"
     suite_path: tests/Security/WebhookEgressTest.php
     type: automated

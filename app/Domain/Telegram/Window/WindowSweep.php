@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Domain\Telegram\Window;
 
 use App\Support\Events\EventPublisher;
+use App\Support\Settings\SettingsRepository;
 use App\Support\Tenancy\TenantContext;
 use Illuminate\Contracts\Redis\Factory as RedisFactory;
 use Illuminate\Support\Facades\DB;
@@ -30,21 +31,21 @@ final class WindowSweep
 {
     private const CONNECTION = 'volatile';
 
-    private const CLOSING_BAND_SECONDS = 7200; // FR-22: ≤2 h left is "closing"
-
     public function __construct(
         private readonly RedisFactory $redis,
         private readonly TenantContext $context,
         private readonly WindowTracker $tracker,
         private readonly ChannelHealthReader $health,
         private readonly EventPublisher $events,
+        private readonly SettingsRepository $settings,
     ) {}
 
     /** @return array{closing: int, expired: int, paused: int} */
     public function run(int $nowMicros): array
     {
         $connection = $this->redis->connection(self::CONNECTION);
-        $closingCeiling = $nowMicros + self::CLOSING_BAND_SECONDS * 1_000_000;
+        $hours = $this->settings->get('telegram.window.closing_hours'); // FR-22: ≤2 h left is "closing"
+        $closingCeiling = $nowMicros + (is_int($hours) ? $hours : 2) * 3_600_000_000;
 
         // Everything at or before the closing ceiling is in play (closing or
         // already expired). O(due), not O(all).

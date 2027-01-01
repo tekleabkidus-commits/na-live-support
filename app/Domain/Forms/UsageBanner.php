@@ -8,8 +8,8 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * Doc 12 FR-22 — "usage banner shows bindings before publish": everything that
- * already points at this form. Bot menus (Doc 05 menu versions whose active
- * definition targets the form), automation rules (active revisions referencing
+ * already points at this form. Bot menus (Doc 05: the live version names a key
+ * that telegram_flow_targets binds to the form, SEC-05), automation rules (active revisions referencing
  * the form id — form.submitted conditions or open-form actions), and widget
  * shortcuts (Doc 13's surface — the key exists so the contract is stable; it
  * fills when [D13] lands its shortcut storage).
@@ -25,8 +25,10 @@ final class UsageBanner
              FROM telegram_menus m
              JOIN telegram_bots b ON b.id = m.bot_id
              JOIN telegram_menu_versions v ON v.id = m.active_version_id
-             WHERE v.definition::text LIKE ? ORDER BY name',
-            ['%"'.$formId.'"%'],
+             WHERE EXISTS (SELECT 1 FROM telegram_flow_targets t
+                           WHERE t.bot_id = m.bot_id AND t.target_type = \'form\' AND t.target_ref = ?
+                             AND v.definition::text LIKE \'%"\' || t.key || \'"%\') ORDER BY name',
+            [$formId],
         );
         /** @var list<object{id: string, name: string}> $rules */
         $rules = DB::select(

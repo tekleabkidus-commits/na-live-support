@@ -467,6 +467,18 @@ it('FR-26 fanout: escalation rows to the TARGET (escalation-to-me) and Doc 06 FR
     expect(DB::table('inbox_notifications')->count())->toBe($before, 'an internal note fanned out to followers — notes are the mention channel only');
 });
 
+it('Doc 05 FR-22: with the notification switched off, a closing window rings nobody', function (): void {
+    [$tenant, $conversation, $ticket] = ticketFixture('open');
+    DB::table('tickets')->where('id', $ticket->identifier())->update(['assignee_id' => User::factory()->create()->identifier()]);
+    DB::table('conversations')->where('id', $conversation->identifier())->update(['open_ticket_id' => $ticket->identifier()]);
+    app(App\Support\Settings\SettingsRepository::class)->set('telegram.window.closing_notify', false);
+
+    runListProjector(inboxSeedEvent('telegram.window.closing', [
+        'tenant_id' => $tenant->identifier(), 'conversation_id' => $conversation->identifier(), 'expires_at' => '2026-08-11T12:00:00Z',
+    ]));
+    expect(DB::table('inbox_notifications')->where('category', 'notify.inbox.window_closing')->count())->toBe(0);
+});
+
 it('FR-26 fanout: window-closing rows to the open ticket\'s assignee; bulk-completed rows to the requester with COUNTS only', function (): void {
     [$tenant, $conversation, $ticket] = ticketFixture('open');
     $assignee = User::factory()->create();

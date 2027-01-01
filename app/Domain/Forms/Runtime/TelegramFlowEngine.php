@@ -74,10 +74,65 @@ final class TelegramFlowEngine
     }
 
     /**
+     * The field the running flow waits for. `alive` is false when the working copy is gone (FS-04):
+     * then only handle() can say, and it asks again from the checkpoint. `last` names the input that
+     * handle() took last: its job may run again, and gets the same question again (C-09).
+     *
+     * @return array{alive: bool, field: string|null, last: string|null}
+     */
+    public function waitsFor(string $conversationId): array
+    {
+        $state = $this->cache->get('flow:'.$conversationId);
+        if (! is_array($state)) {
+            return ['alive' => false, 'field' => null, 'last' => null];
+        }
+        /** @var array{version_id: string, answers: array<string, mixed>, last?: array{id: string, result: array<string, mixed>}} $state */
+        $slot = $this->nextField($this->versions->widgetContract($state['version_id'])['schema'], $state['answers']);
+
+        return ['alive' => true, 'field' => $slot === null ? null : ConditionEval::keyOf($slot[1]), 'last' => $state['last']['id'] ?? null];
+    }
+
+    /** The customer went on to something else: the flow ends by outcome, never by delete. */
+    public function abandon(string $conversationId): void
+    {
+        $state = $this->openState($conversationId);
+        if ($state !== null) {
+            $this->close($conversationId, $state['checkpoint_id'], 'abandoned', $state['answers']);
+        }
+    }
+
+    /** SS-03 from outside the flow (a menu button "talk to a person"): the id of the flow that was handed off. */
+    public function handOffOpen(string $conversationId): ?string
+    {
+        $state = $this->openState($conversationId);
+        if ($state === null) {
+            return null;
+        }
+        $this->handOff($conversationId, $state);
+
+        return $state['checkpoint_id'];
+    }
+
+    /** @return array{checkpoint_id: string, form_id: string, version_id: string, mode: string, language: string, answers: array<string, mixed>, attempts: array<string, int>}|null */
+    private function openState(string $conversationId): ?array
+    {
+        $rebuilt = $this->rebuildFromCheckpoint($conversationId); // the row says whether a flow is open at all
+        $state = $rebuilt === null ? null : $this->cache->get('flow:'.$conversationId);
+        if (! is_array($state) || ($state['checkpoint_id'] ?? null) !== $rebuilt['checkpoint_id']) {
+            return $rebuilt;
+        }
+
+        /** @var array{checkpoint_id: string, form_id: string, version_id: string, mode: string, language: string, answers: array<string, mixed>, attempts: array<string, int>} $state */
+        return $state;
+    }
+
+    /**
      * @param  array{text?: string, choice?: string, file?: string}  $input
+     * @param  string|null  $inputId  names the message or press: the same one again gives the same
+     *                                question again and is not taken as the next answer (C-09)
      * @return array<string, mixed> prompt | retry | offer_human | handed_off | completed | resumed
      */
-    public function handle(string $conversationId, array $input): array
+    public function handle(string $conversationId, array $input, ?string $inputId = null): array
     {
         $state = $this->cache->get('flow:'.$conversationId);
         if (! is_array($state)) {
@@ -93,7 +148,10 @@ final class TelegramFlowEngine
                 'kept' => count($state['answers']),
             ] + $this->promptFor($state, $this->nextField($schema, $state['answers']));
         }
-        /** @var array{checkpoint_id: string, form_id: string, version_id: string, mode: string, language: string, answers: array<string, mixed>, attempts: array<string, int>} $state */
+        /** @var array{checkpoint_id: string, form_id: string, version_id: string, mode: string, language: string, answers: array<string, mixed>, attempts: array<string, int>, last?: array{id: string, result: array<string, mixed>}} $state */
+        if ($inputId !== null && isset($state['last']) && $state['last']['id'] === $inputId) {
+            return $state['last']['result'];
+        }
         $schema = $this->versions->widgetContract($state['version_id'])['schema'];
 
         if (($input['text'] ?? null) === '/human') {
@@ -109,17 +167,17 @@ final class TelegramFlowEngine
         $value = $this->extract($field, $input, $state['mode']);
         if ($value === null) {
             $state['attempts'][$key] = ($state['attempts'][$key] ?? 0) + 1;
-            $this->putState($conversationId, $state);
-            if ($state['attempts'][$key] >= self::MAX_ATTEMPTS) {
-                // FR-21: three friendly retries, then offer a human.
-                return ['kind' => 'offer_human', 'text_key' => 'workflow.flow.offer_human']
-                    + $this->promptFor($state, $slot);
-            }
+            // FR-21: three friendly retries, then offer a human.
+            $result = ($state['attempts'][$key] >= self::MAX_ATTEMPTS
+                ? ['kind' => 'offer_human', 'text_key' => 'workflow.flow.offer_human']
+                : ['kind' => 'retry', 'text_key' => 'workflow.flow.retry']) + $this->promptFor($state, $slot);
+            $this->remember($conversationId, $state, $inputId, $result);
 
-            return ['kind' => 'retry', 'text_key' => 'workflow.flow.retry'] + $this->promptFor($state, $slot);
+            return $result;
         }
 
-        $state['answers'][$key] = $value;
+        // A tick is yes or no, the same as the widget sends it.
+        $state['answers'][$key] = ($field['type'] ?? null) === 'checkbox' && $value !== '' ? $value === 'true' : $value;
         unset($state['attempts'][$key]);
         $next = $this->nextField($schema, $state['answers']);
         if ($next === null || $next[0] > $stepIndex) {
@@ -130,13 +188,26 @@ final class TelegramFlowEngine
                 'updated_at' => DB::raw('clock_timestamp()'),
             ]);
         }
-        $this->putState($conversationId, $state);
+        if ($next === null) {
+            return $this->finish($conversationId, $state, $schema);
+        }
+        $result = $this->promptFor($state, $next);
+        $this->remember($conversationId, $state, $inputId, $result);
 
-        return $next === null ? $this->finish($conversationId, $state, $schema) : $this->promptFor($state, $next);
+        return $result;
+    }
+
+    /**
+     * @param  array<string, mixed>  $state
+     * @param  array<string, mixed>  $result
+     */
+    private function remember(string $conversationId, array $state, ?string $inputId, array $result): void
+    {
+        $this->putState($conversationId, ($inputId === null ? [] : ['last' => ['id' => $inputId, 'result' => $result]]) + $state);
     }
 
     /** SS-03: `/human` (or an accepted offer) — partial data, flagged incomplete, for the packet.
-     * @param  array{checkpoint_id: string, form_id: string, version_id: string, language: string, answers: array<string, mixed>}  $state
+     * @param  array{checkpoint_id: string, form_id: string, version_id: string, language: string, answers: array<string, mixed>, ...}  $state
      * @return array<string, mixed> */
     public function handOff(string $conversationId, array $state): array
     {
@@ -216,12 +287,70 @@ final class TelegramFlowEngine
                 $key = ConditionEval::keyOf($field);
                 if ($key !== null && ! array_key_exists($key, $answers)) {
                     // Optional fields still get ASKED (skip records an explicit '').
-                    return [$stepIndex, $field];
+                    return [$stepIndex, $this->withDefinition($field)];
                 }
             }
         }
 
         return null;
+    }
+
+    /**
+     * A field that refers to a custom field (FR-20) carries only the key. Its words, type and options
+     * stand in the definition; without them the customer would read the raw key.
+     *
+     * @param  array<mixed>  $field
+     * @return array<mixed>
+     */
+    private function withDefinition(array $field): array
+    {
+        if (! is_string($field['ref'] ?? null)) {
+            return $field;
+        }
+        /** @var object{id: string, label: string, type: string, validation: string}|null $definition */
+        $definition = DB::table('field_definitions')->where('entity', 'ticket')->where('key', $field['ref'])->first(['id', 'label', 'type', 'validation']);
+        if ($definition === null) {
+            return $field;
+        }
+        $options = DB::table('field_definition_options')->where('field_id', $definition->id)->where('active', true)->orderBy('position')->pluck('label', 'value')
+            ->map(static fn (mixed $label, string|int $value): array => ['value' => (string) $value, 'label' => is_string($label) ? json_decode($label, true) : null])->all();
+
+        return $field + [
+            'label' => json_decode($definition->label, true),
+            'type' => $definition->type,
+            'validation' => json_decode($definition->validation, true),
+            'options' => array_values($options),
+        ];
+    }
+
+    /**
+     * @param  array<mixed>  $field
+     * @return list<array{value: string, label: string}> what can be chosen, best label first: this language, any other, the value
+     */
+    private static function optionsOf(array $field, string $language): array
+    {
+        if (($field['type'] ?? null) === 'checkbox') {
+            return [
+                ['value' => 'true', 'label' => (string) __('workflow.flow.yes', [], $language)],
+                ['value' => 'false', 'label' => (string) __('workflow.flow.no', [], $language)],
+            ];
+        }
+        $choices = [];
+        foreach (is_array($field['options'] ?? null) ? $field['options'] : [] as $option) {
+            if (is_array($option) && is_string($option['value'] ?? null)) {
+                $choices[] = ['value' => $option['value'], 'label' => self::inLanguage($option['label'] ?? null, $language) ?? $option['value']];
+            }
+        }
+
+        return $choices;
+    }
+
+    private static function inLanguage(mixed $texts, string $language): ?string
+    {
+        $texts = is_array($texts) ? array_filter($texts, static fn (mixed $text): bool => is_string($text) && trim($text) !== '') : [];
+        $text = $texts[$language] ?? $texts['en'] ?? array_values($texts)[0] ?? null;
+
+        return is_string($text) ? $text : null;
     }
 
     /** The render contract for one field: FR-21's mode split is DATA.
@@ -235,24 +364,17 @@ final class TelegramFlowEngine
         }
         $field = $slot[1];
         $language = $state['language'];
-        $label = is_array($field['label'] ?? null) ? ($field['label'][$language] ?? null) : null;
-        $help = is_array($field['help'] ?? null) ? ($field['help'][$language] ?? null) : null;
+        $label = self::inLanguage($field['label'] ?? null, $language);
+        $help = self::inLanguage($field['help'] ?? null, $language);
         $prompt = [
             'kind' => 'prompt', 'field' => ConditionEval::keyOf($field),
             'type' => is_string($field['type'] ?? null) ? $field['type'] : 'text',
-            'text' => is_string($label) ? $label : (string) (ConditionEval::keyOf($field) ?? ''),
-            'help' => is_string($help) ? $help : null,
+            'text' => $label ?? (string) ConditionEval::keyOf($field),
+            'help' => $help,
             'required' => ($field['required'] ?? false) === true,
         ];
-        $options = is_array($field['options'] ?? null) ? $field['options'] : [];
-        if ($options !== []) {
-            $choices = [];
-            foreach ($options as $option) {
-                if (is_array($option) && is_string($option['value'] ?? null)) {
-                    $optionLabel = is_array($option['label'] ?? null) ? ($option['label'][$language] ?? null) : null;
-                    $choices[] = ['value' => $option['value'], 'label' => is_string($optionLabel) ? $optionLabel : $option['value']];
-                }
-            }
+        $choices = self::optionsOf($field, $language);
+        if ($choices !== []) {
             if ($state['mode'] === 'direct') {
                 $prompt['buttons'] = $choices;         // inline buttons
             } else {
@@ -275,7 +397,7 @@ final class TelegramFlowEngine
     private function extract(array $field, array $input, string $mode): ?string
     {
         $type = is_string($field['type'] ?? null) ? $field['type'] : 'text';
-        $options = is_array($field['options'] ?? null) ? $field['options'] : [];
+        $optional = ($field['required'] ?? false) !== true;
         if ($type === 'file') {
             // Native photo/document: the opaque media ref (Doc 04's A-26 shape).
             if (is_string($input['file'] ?? null) && $input['file'] !== '') {
@@ -283,14 +405,12 @@ final class TelegramFlowEngine
             }
 
             // Optional file may be skipped with an empty text.
-            return ($field['required'] ?? false) !== true && ($input['text'] ?? null) === '' ? '' : null;
+            return $optional && ($input['text'] ?? null) === '' ? '' : null;
         }
-        if ($options !== []) {
-            $values = [];
-            foreach ($options as $option) {
-                if (is_array($option) && is_string($option['value'] ?? null)) {
-                    $values[] = $option['value'];
-                }
+        $values = array_column(self::optionsOf($field, 'en'), 'value');
+        if ($values !== []) {
+            if ($optional && ($input['text'] ?? null) === '') {
+                return ''; // left out
             }
             $picked = $input['choice'] ?? null;
             if ($picked === null && $mode === 'business' && is_string($input['text'] ?? null)) {
@@ -302,7 +422,7 @@ final class TelegramFlowEngine
             return is_string($picked) && in_array($picked, $values, true) ? $picked : null;
         }
         $text = is_string($input['text'] ?? null) ? trim($input['text']) : null;
-        if ($text === null || ($text === '' && ($field['required'] ?? false) === true)) {
+        if ($text === null || ($text === '' && ! $optional)) {
             return null;
         }
         if ($text === '') {

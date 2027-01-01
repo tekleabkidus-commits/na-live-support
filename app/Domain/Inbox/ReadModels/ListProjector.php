@@ -462,9 +462,10 @@ final class ListProjector
             'message.failed' => ($f = $this->failedReplyOf($payload)) !== null && $f['bell_to'] !== null
                 ? [[$f['bell_to'], 'notify.inbox.reply_failed', $f['ticket_id'], []]]
                 : [],
-            // Window closing → the open ticket's assignee (Doc 05 FR-22;
-            // the per-category opt-in layer is Doc 16's surface).
-            'telegram.window.closing' => ($t = $this->windowClosingTarget($payload)) !== null
+            // Window closing → the open ticket's assignee (Doc 05 FR-22: an OPTIONAL notification, and
+            // telegram.window.closing_notify is the option; the per-category opt-in layer is Doc 16's surface).
+            'telegram.window.closing' => app(\App\Support\Settings\SettingsRepository::class)->get('telegram.window.closing_notify') !== false
+                && ($t = $this->windowClosingTarget($payload)) !== null
                 ? [[$t['user_id'], 'notify.inbox.window_closing', $t['ticket_id'], ['expires_at' => self::strOr($payload, 'expires_at')]]]
                 : [],
             // Doc 05 FR-09/SEC-04: a support account stopped working → the people who manage bots.
@@ -664,6 +665,7 @@ final class ListProjector
         $category = match (true) {
             self::strOr($payload, 'delivery') === 'digest' => 'notify.telegram.connection_flap_digest',
             $state === 'pending' => 'notify.telegram.connection_pending',
+            $state === 'unconfigured_source' => 'notify.telegram.misconfigured_source', // Doc 05 FR-05
             default => 'notify.telegram.connection_state',
         };
 

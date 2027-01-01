@@ -295,6 +295,8 @@ it('SEC-06/T-05: the nonce is single-use — a REPLAY answers the neutral toast;
 
 it('FR-14: a callback ACKs via answerCallbackQuery — valid silently, replayed with the neutral toast — and the refusal is logged', function (): void {
     $ctx = pipelineBot();
+    // SEC-05: a key means something only when this bot has a target for it.
+    app(App\Domain\Telegram\Direct\MenuDesigner::class)->bindTarget($ctx['bot']->id, 'menu_main', 'ai_chat', null);
     $data = app(CallbackNonce::class)->make($ctx['bot']->id, 'menu_main', time());
 
     $update = updateFixture('callback_query');

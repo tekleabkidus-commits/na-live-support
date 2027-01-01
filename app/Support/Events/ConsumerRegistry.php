@@ -47,7 +47,10 @@ final class ConsumerRegistry
         //    (Doc 04's fan-out contract; batch-tail debounced; idempotent on
         //    the message's existing classify decision). The ReopenConsumerDrillTest
         //    pin moves in THIS commit (the routine line).
-        'message.received' => [TicketReopenConsumer::class, \App\Jobs\Telegram\WindowReopenConsumer::class, ListProjectorConsumer::class, RollupConsumer::class, \App\Jobs\Ai\ClassifyInboundMessage::class, \App\Jobs\Automation\AutomationEventConsumer::class, \App\Jobs\Sla\SlaLifecycleConsumer::class, \App\Jobs\Webchat\PreChatConsumer::class],
+        // Doc 05 FR-25/FR-27 (ADR 0082): BotTurnConsumer answers what the bot's self-service took.
+        'message.received' => [TicketReopenConsumer::class, \App\Jobs\Telegram\WindowReopenConsumer::class, ListProjectorConsumer::class, RollupConsumer::class, \App\Jobs\Ai\ClassifyInboundMessage::class, \App\Jobs\Automation\AutomationEventConsumer::class, \App\Jobs\Sla\SlaLifecycleConsumer::class, \App\Jobs\Webchat\PreChatConsumer::class, \App\Jobs\Telegram\BotTurnConsumer::class],
+        // Doc 05 FR-25 (ADR 0082): the customer asked for a person — one ticket, one answer.
+        'telegram.handoff_requested' => [\App\Jobs\Telegram\HandoffRequestedConsumer::class],
 
         // Doc 09 FR-05 (S09 step 6): the T-05 media hooks' subscribers —
         //    transcript/OCR write-back through the Doc 04 repository door;
@@ -228,7 +231,8 @@ final class ConsumerRegistry
         //    mark) and queued (a reply sent again, or a newer one, takes the mark off) and canceled (brings it back).
         'message.queued' => [ConversationSignalConsumer::class, ListProjectorConsumer::class],
         'message.delivered' => [ConversationSignalConsumer::class],
-        'message.failed' => [ConversationSignalConsumer::class, ListProjectorConsumer::class],
+        // Doc 05 FR-21/EC-14: a reply that Telegram refused for a closed window teaches the account's real window.
+        'message.failed' => [ConversationSignalConsumer::class, ListProjectorConsumer::class, \App\Jobs\Telegram\WindowCalibrationConsumer::class],
         'message.canceled' => [ConversationSignalConsumer::class, ListProjectorConsumer::class],
         // The projector: the row's last message and the words in search are the present ones (Doc 04 BR-03).
         'message.edited' => [ConversationSignalConsumer::class, ListProjectorConsumer::class],

@@ -130,6 +130,7 @@ const props = defineProps<{
     connectionAccount: string;
     customerHasPhone: boolean;
     smsAvailable?: boolean; // P-EXPIRED-CARD (Doc 14 §8)
+    windowGuidance?: string | null; // Doc 05 FR-28: the operator's words for the closed composer
     blockedByUser: boolean;
     channelUnreachable?: boolean;
     voiceFlag: boolean;
@@ -2373,8 +2374,12 @@ onMounted(() => {
             <p class="text-sm font-semibold" :style="{ color: 'var(--ds-window-expired-fg)' }">
                 {{ t.expired_title }}
             </p>
-            <p class="mt-1 text-xs" :style="{ color: 'var(--ds-text-secondary)' }">
-                {{ t.expired_hint }}
+            <p
+                data-testid="expired-hint"
+                class="mt-1 text-xs"
+                :style="{ color: 'var(--ds-text-secondary)' }"
+            >
+                {{ windowGuidance || t.expired_hint }}
             </p>
             <!-- P-EXPIRED-CARD (Doc 14): the drawn affordance (B1-S02) with the door behind it -->
             <template v-if="customerHasPhone && smsAvailable !== false">

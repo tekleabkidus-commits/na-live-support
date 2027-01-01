@@ -187,6 +187,20 @@ Route::group([], function (): void {
                 ->middleware(['permission:telegram.bots.manage', 'audit:telegram.bot_archived'])
                 ->name('telegram.bots.archive');
 
+            // Doc 05 FR-27/FR-28: the menu designer and the bot's messages (B6-S04, B6-S05).
+            Route::put('admin/telegram/bots/{botId}/menu/draft', [App\Http\Controllers\Telegram\MenuAdminController::class, 'saveDraft'])
+                ->middleware(['permission:telegram.bots.manage', 'audit:telegram.menu_draft_saved'])
+                ->name('telegram.menu.draft');
+            Route::post('admin/telegram/bots/{botId}/menu/publish', [App\Http\Controllers\Telegram\MenuAdminController::class, 'publish'])
+                ->middleware(['permission:telegram.bots.manage', 'audit:telegram.menu_published'])
+                ->name('telegram.menu.publish');
+            Route::post('admin/telegram/bots/{botId}/menu/restore', [App\Http\Controllers\Telegram\MenuAdminController::class, 'restore'])
+                ->middleware(['permission:telegram.bots.manage', 'audit:telegram.menu_restored'])
+                ->name('telegram.menu.restore');
+            Route::post('admin/telegram/bots/{botId}/templates', [App\Http\Controllers\Telegram\TemplateAdminController::class, 'publish'])
+                ->middleware(['permission:telegram.bots.manage', 'audit:telegram.templates_published'])
+                ->name('telegram.templates.publish');
+
             // Doc 05 FR-07/SEC-04/EC-01: connection confirm/reject
             // (telegram.connections.manage; B6-S02's server side).
             Route::post('admin/telegram/connections/{connectionId}/confirm', [App\Http\Controllers\Telegram\ConnectionAdminController::class, 'confirm'])

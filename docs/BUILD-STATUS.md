@@ -1426,6 +1426,64 @@ began without one. **Now** all four also sort by id, which grows with time, and 
 **Proven.** One test each, with two entries in the same second: red before, green after. Output:
 `docs/evidence/latest-entry-same-second/`.
 
+## REPAIR — THE TELEGRAM SCREENS SAVE WHAT THEY SHOW (2027-01-01; Doc 05 FR-03, FR-05, FR-21, FR-22, FR-27, FR-28, FR-30, NFR-05, BR-05, BR-06, EC-06, EC-14; not a document close-out)
+
+**The fault.** The menu designer, the messages and the reply-window page were drawn and shown, and saved nothing. "Publish"
+closed its window. `MenuDesigner::publish`, `rollback` and `bindTarget` had no route and no caller outside the tests, the
+templates had no way to be written, and the numbers on the reply-window page were constants in the code.
+
+**Now**
+- **Menu designer** (B6-S04): one menu for each bot with a label in English and Amharic. Save draft, publish under a new
+  version with a name, see the last 20 versions and restore one. Each button opens a help topic or article, a form, the AI
+  chat, a person or an https link. 12 buttons and 3 in a row, refused by the server too. Rows and buttons move by dragging, by arrow
+  buttons and by keyboard. Under 1024 px the page is read-only. A company without a bot is told what to do first.
+- **Messages** (B6-S05): six texts in two languages for each bot, with shipped wording for all of them. Each one says when it is
+  sent and whether it is on. The off-hours text, the survey and the redirect are off until the company publishes them, as proposed or in
+  its own words, and "Stop sending" ends them: a deploy writes to nobody by itself. Edit, publish, reset. Only `{{first_name}}` and `{{queue_wait}}`; Telegram's 4,096 characters hold for the filled text.
+  A redirect that names no account a customer can tap is refused, also one that names the bot itself.
+- **Reply window** (B6-S03): the hours (1 to 24) and the "closing soon" bell are saved through the settings engine. The page
+  shows what Telegram has really allowed. When Telegram refuses a reply earlier than expected, that account's window is
+  shortened from then on, and no larger number is accepted when every connected account has such a limit.
+- **Health** (B6-S06): Re-register, Send test, the update viewer, Copy and Simulate expiry work. Simulate is for staging only
+  and says so on production.
+- All six pages have a tab. If a colleague changed something since the page was opened, nothing is overwritten.
+
+**Also found and fixed**
+- `WindowCalibration` (EC-14) had no caller, and Telegram's own word for a closed window, `BUSINESS_PEER_USAGE_MISSING`,
+  was not recognised.
+- `telegram.window.closing_hours` and `telegram.window.closing_notify` were registered settings that no code read.
+- The test message was sent as the text "telegram.health.test_message".
+- A published menu could stay old in the cache for up to 10 minutes when a reader wrote it back late (NFR-05: 10 seconds).
+- The form page could never name the menu that opens a form (Doc 12 FR-22).
+- A malformed bot id in the address of the Health page gave an error page instead of "not found".
+
+Decisions: ADR 0080. New table `telegram_window_observations`, new column `telegram_menu_versions.note`.
+
+**Known limits**
+- Nothing here was tried against the real Telegram (AC-08's live half stays open, as before).
+- The Amharic texts were written by a machine. A native speaker has to read them before launch, above all the shipped messages.
+- One wrong early refusal shortens an account's window for good. The page shows the record; no button removes it.
+- A chat that is open now keeps its end until the customer's next message.
+- The numbers under "sending speed" and the names of the commands are shown and cannot be changed here.
+- The column "blocked sends" of a connection is always 0: no code counts them yet.
+- The mode of a live bot still cannot be changed on the screen (FR-06).
+
+**Together with the bot's answers** (section "THE TELEGRAM BOT ANSWERS…"): `WordsInUseTest` (9) presses the doors of the screens and then writes as
+the customer: what the page calls on, off or shipped is what the customer gets, and the menu preview has the bot's own lines.
+The survey page of Workflow says where the survey is switched on for Telegram; it still said "not sent on Telegram yet".
+
+**Proven** — `tests/Feature/Telegram/DesignerDoorsTest.php` (30) and `ReplyWindowSettingsTest.php` (11), and one new test in
+`tests/Feature/Inbox/ListProjectorTest.php`: 39 of these 42 are red on the old code. With any one of 22 rules taken out (limits,
+targets, both "a colleague changed it" checks, dead-end redirect, permission, "not found", cache, learned limit, its guard and
+others) a test turns red. Two wide server runs on the new code: 774 and 1,517 tests green. 11 were red, none through this
+change: a widget test writes to a folder that is read-only on the build machine; two smoke tests saw the private Redis of
+this run and are green without it; seven line-cut tests share one container with other work and fail on the old code too, as does
+`OpsDoctorTest` when the Rbac tests run before it. PHPStan, Pint, string-lint, vue-tsc and ESLint have no errors. 15 of 17 gates pass there; the two bundle budgets
+need node and pass on the host (inbox start 159.0 of 350 KB).
+The browser tests in `tests/Browser/telegram-screens.spec.ts` (seven new, four changed) are written and have NOT run yet; CI runs them.
+Three existing tests were changed because they held the old gap: the tabs were expected to be missing, a language was
+"incomplete" only through a message that now ships, and Simulate expiry was enabled with no chat chosen.
+
 ## LAUNCH PREP — CONNECT A TELEGRAM BOT FROM THE SCREEN (2026-12-27; Doc 05; not a document close-out)
 
 Owner ruling: launch blocker. The Bots page had a token box and no submit, Confirm and Reject did nothing, and no
@@ -1458,7 +1516,8 @@ real Telegram.
 **Owner ruling (2026-12-27):** the archive box asks for ARCHIVE (Amharic ማህደር) where the drawn frame A08 says DELETE.
 Recorded in `docs/ANSWERS-FROM-DOC-AUTHOR.md`.
 
-**Buttons that do nothing — after launch. The menu and tabs do not link to these pages**
+**Buttons that did nothing on 2026-12-27.** All of these work since 2027-01-01, and the tabs lead to the pages: see
+"THE TELEGRAM SCREENS SAVE WHAT THEY SHOW" above.
 - Health: Re-register now, Send test, Open viewer, Simulate expiry, Copy.
 - Menu designer: Publish, Add row, Add, Suggestions, Restore version. Nothing on the page is saved.
 - Templates: Send test, Publish changes, Use instead. Nothing on the page is saved.
@@ -2326,6 +2385,45 @@ PHP 8.4.29, phpredis 6.4.0): full suite again (same command, alone): 2961 run ag
   only with `REVERB_SCALING_ENABLED`, which is off.
 - `pipeline()` and `transaction()` without a callback, `subscribe()` and `psubscribe()` hand out or use the raw
   client; the application calls none of them (a test holds the blocking and listening calls).
+
+## REPAIR — THE TELEGRAM BOT ANSWERS ITS COMMANDS, ITS MENU, ITS BUTTONS AND ITS SURVEY (2027-01-01; Doc 05 FR-05, FR-14, FR-25, FR-27, FR-28, SEC-05, SEC-06, BR-06; Doc 12 FR-21, FR-24, FR-25; Doc 10 FR-19; Doc 09 FR-12, FR-13; ADR 0081, ADR 0082; not a document close-out)
+
+The parts existed and nobody called them: `CommandHandler`, `MenuDesigner::activeDefinition`, `KbFlowRenderer`, `TelegramFlowEngine`, most of
+`ModePolicy` and of the templates. A valid button press was only logged. `/status` opened a ticket, or opened a solved one again.
+
+**Now**
+- **The five commands in the bot's own chat.** `/start` greets with the operator's text, the assistant's or the shipped one, and the menu. `/menu` shows the published keyboard. `/status` lists
+  the customer's own requests in plain words. `/human` makes one ticket, or opens the ended one again, and answers with the handoff text; with an open ticket the
+  customer hears its number. `/language` offers only complete languages and keeps the choice on the profile (`language_source = customer`).
+- **A command opens no ticket and starts no reply clock.** The message stays in the thread. The mark is `channel_meta.self_service`.
+- **Menu buttons go to their target**: a category or article of the knowledge base, a form, the assistant, a person, a link (https only). A press on an old keyboard
+  still works. A gone article, an unbound button and a wrong link are answered with words.
+- **A business account shows no buttons**: the menu comes when the customer writes `/menu` and a menu is published, as numbered text. A number is a choice only while
+  the bot's message is the newest one. Nothing is sent there unasked.
+- **Forms run in the chat**, one question for each message, and end in one ticket with department, priority, tags and answers. `/human` in the middle keeps
+  what was filled in. Three faults of the engine that nobody could meet before are repaired: a choice that may be left out could not be left out, a tick was a free text, and
+  a custom field asked with its raw key.
+- **Buttons** are acknowledged first, work once and for 15 minutes, and only for a key this bot has. Everything else gets the neutral toast and a log line.
+- **The operator's texts at their moment**: greeting, handoff, off-hours (instead of the handoff text, never both), survey, redirect, each only when it is switched on (ADR 0080); `window_guidance` is
+  read by the agent in the closed composer. Missing language: customer, company, English.
+- **The survey on Telegram**: five buttons in the bot's own chat, a number to type on a business account. Publishing the text `resolved_csat` is the switch: without
+  it the bot asks nobody. Not asked: blocked customer, closed 24-hour window, an account that may not send, gambling-help mark, spam.
+- **A support account that sends through a direct-only bot** (FR-05): the admins get a bell, once a day.
+- **A company that set up no menu and published no texts sees no change** in ordinary messages, in every mode of a bot. Who presses Start is greeted.
+- The inbox no longer receives the bot's own notes on a message; the thread door leaves them out.
+
+**Proven.** 83 new tests in `BotCommandsTest`, `BotMenuTest`, `BotFormsTest`, `BotSurveyTest`, `BotTextsTest` (from the webhook to the sent message,
+through the real consumers and lane, with mock-telegram) and `OutboundButtonsTest`. On the old code 50 of the 71 written first are red; the "nothing new"
+tests are green on both. 25 rules taken out one by one: each turns a test red (the survey's chat has two guards; both must go).
+Telegram, survey, sweep and reopen suites on the last state: 478 passed, 0 failed. A second reader then added five of the 83, each red first: harm is heard in a
+redirected message, the menu button for a person starts the reply clock, a form goes on after a job that died, and a question in two parts can be answered.
+
+**Known limits**
+- An article is title and summary. "Read more" is left out: no page answers a customer at that address yet (Doc 10 FR-16, FR-18). An article without a summary shows its title and asks for the question.
+- A pressed inline button leaves no line in the thread; the bot's answer does.
+- The deep-link context of `/start` (FR-26) is stored, and not given to the assistant's first answer.
+- The actions `run_form` and `continue_flow` of the assistant do not start these forms (Doc 09 FR-08). "Was this helpful?" after an article (Doc 10 FR-11) is not asked on Telegram.
+- Not tried against real Telegram. The browser test of the closed composer is written, not run here.
 
 ## FIRST LIVE DAY — A CUSTOMER'S TELEGRAM MESSAGE IS NOT LOST ON THE WAY IN (2026-12-29; Doc 05 FR-07…FR-12, EC-03, SEC-04, FS-04; Doc 04 FR-08, FR-21, FS-05; not a document close-out)
 

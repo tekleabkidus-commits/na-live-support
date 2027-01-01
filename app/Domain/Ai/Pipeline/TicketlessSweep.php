@@ -57,7 +57,9 @@ use Throwable;
  *     own (PersistAiDecisions), which can be lost like any other (an rg_override is stored
  *     at once); a reply after the message proves the door was used, so the AI never
  *     answers one message twice;
- *   - a message older than 24 hours: the first run must not open tickets for old chats.
+ *   - a message older than 24 hours: the first run must not open tickets for old chats;
+ *   - a command or a menu press that the channel's self-service answered (SelfService). One whose
+ *     answer was lost goes through the door too, and the door gives it back to the self-service.
  *
  * SAFE TO RUN TWICE (C-09). The sweep writes nothing itself. The jobs look again (stillWaits),
  * the two AI jobs under the message's turn lock, and change nothing when the message is decided or
@@ -94,6 +96,7 @@ final class TicketlessSweep
                    AND x.created_at > now() - make_interval(hours => :hours)
                    AND x.direction = 'in' AND x.author_type = 'customer' AND NOT x.quarantined
                    AND x.deleted_at IS NULL
+                   AND (x.channel_meta->'self_service' IS NULL OR x.channel_meta->'self_service'->>'done' IS NULL)
                  ORDER BY x.created_at DESC, x.id DESC
                  LIMIT 1) m ON true
           LEFT JOIN LATERAL (

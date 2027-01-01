@@ -19,7 +19,7 @@ final class MessagePayload
     public static function of(Message $message): ?DeliverablePayload
     {
         if ($message->kindEnum() === MessageKind::Text) {
-            return DeliverablePayload::text((string) $message->body);
+            return DeliverablePayload::textWithMeta((string) $message->body, $message->channel_meta ?? []);
         }
 
         $item = $message->media[0] ?? [];

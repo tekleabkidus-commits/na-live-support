@@ -107,12 +107,7 @@ final class TenantSettingsController
                 expectedVersion: $this->optionalInt($request->input('version')),
             );
         } catch (ValidationException $e) {
-            return ProblemDetails::response(
-                code: ErrorCode::ValidationFailed,
-                status: 422,
-                detail: __('foundation.error.validation_failed'),
-                errors: $this->normaliseErrors($e->errors()),
-            );
+            return $this->invalid($e);
         } catch (SettingNotEditable $e) {
             return ProblemDetails::response(
                 code: ErrorCode::UnregisteredSetting,
@@ -148,17 +143,31 @@ final class TenantSettingsController
             return $this->unregistered($key);
         }
 
-        $this->settings->reset(
-            key: $key,
-            actor: AuditActor::Staff,
-            actorId: $this->actorId($request),
-        );
+        try {
+            $this->settings->reset(
+                key: $key,
+                actor: AuditActor::Staff,
+                actorId: $this->actorId($request),
+            );
+        } catch (ValidationException $e) {
+            return $this->invalid($e);
+        }
 
         return new JsonResponse([
             'key' => $key,
             'value' => $this->registry->default($key),
             'is_default' => true,
         ]);
+    }
+
+    private function invalid(ValidationException $e): JsonResponse
+    {
+        return ProblemDetails::response(
+            code: ErrorCode::ValidationFailed,
+            status: 422,
+            detail: __('foundation.error.validation_failed'),
+            errors: $this->normaliseErrors($e->errors()),
+        );
     }
 
     /**

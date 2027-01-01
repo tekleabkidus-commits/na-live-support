@@ -147,7 +147,7 @@ final class InboundPersister
             // The conversation row is locked (touchCustomerActivity), and the event is not out yet:
             // its consumers read what the channel's hook wrote.
             if ($author === null) {
-                $this->customerMessageHooks->run($channel, $conversation, $inbound);
+                $this->customerMessageHooks->run($channel, $conversation, $inbound, $message);
             }
 
             $this->events->publish('message.received', [

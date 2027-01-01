@@ -1572,10 +1572,10 @@ test.describe('B9-S12 — CSAT', () => {
             'one survey per resolution event',
         );
         await expect(page.getByTestId('wf-csat-events')).toContainText('csat.sent');
-        // ADR 0035: the two Telegram drawings say that no survey is sent there yet.
-        await expect(page.getByTestId('wf-csat-not-sent')).toHaveText([
-            'Not sent on Telegram yet. Website chat only.',
-            'Not sent on Telegram yet. Website chat only.',
+        // ADR 0080: the two Telegram drawings say what switches the survey on there.
+        await expect(page.getByTestId('wf-csat-telegram-switch')).toHaveText([
+            'Sent once the message “Solved, and how did we do” is published for the bot (Telegram → Messages).',
+            'Sent once the message “Solved, and how did we do” is published for the bot (Telegram → Messages).',
         ]);
         await expect(page.getByTestId('wf-csat-absences')).toContainText('No incentive, no nudge');
         await expect(page.getByTestId('wf-csat-consequence')).toHaveCount(0);

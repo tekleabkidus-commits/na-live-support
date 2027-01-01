@@ -35,6 +35,9 @@ final class PageCapabilities
         // Doc 05 FR-01…FR-10: the bot registry and the confirm gate, and the tabs between them.
         'Admin/Telegram/Bots' => ['telegram.bots.view', 'telegram.bots.manage', 'telegram.connections.manage'],
         'Admin/Telegram/Connections' => ['telegram.bots.view', 'telegram.connections.manage'],
+        // Doc 05 FR-21/FR-22: the window is a setting (Doc 16's own key). FR-30: the tools of the health page write.
+        'Admin/Telegram/WindowSettings' => ['settings.edit', 'telegram.bots.manage'],
+        'Admin/Telegram/Health' => ['telegram.bots.manage'],
         // Doc 04 FS-05 (R-17 class-2 fill): the re-drive button renders only
         // for holders of the key that gates the re-drive route (A-6).
         // Doc 11 §8 (S11 step 12): Backoffice → Organization — the keys its controls render against.

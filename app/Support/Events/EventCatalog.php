@@ -310,7 +310,7 @@ final class EventCatalog
             'producers' => ['Doc04/InboundPersister'],
             // Doc06/TicketReopenConsumer is the first DURABLE consumer (ADR 0011):
             // the relay's dispatch map queues it with this event's id.
-            'consumers' => ['Doc09/AiTurnDecision', 'Doc06/TicketReopenConsumer', 'Doc07/Realtime', 'Doc07/UnreadCounters', 'Doc08/Rollups', 'Doc13/PreChat'],
+            'consumers' => ['Doc09/AiTurnDecision', 'Doc06/TicketReopenConsumer', 'Doc07/Realtime', 'Doc07/UnreadCounters', 'Doc08/Rollups', 'Doc13/PreChat', 'Doc05/BotTurnConsumer'],
             'description' => 'An inbound customer message persisted with its row (Doc 04 FR-10 step 4) — THE fan-out signal; quarantined rows (FR-11) never emit it.',
         ],
         'message.queued' => [
@@ -340,7 +340,7 @@ final class EventCatalog
             // maps to messaging.fail.* guidance — a stable identifier, not text.
             'payload' => ['tenant_id', 'message_id', 'conversation_id', 'reason'],
             'producers' => ['Doc04/DeliveryStateMachine'],
-            'consumers' => ['Doc07/Realtime', 'Doc15/Reporting', 'Doc18/Alerting', 'Doc07/ListProjector'],
+            'consumers' => ['Doc07/Realtime', 'Doc15/Reporting', 'Doc18/Alerting', 'Doc07/ListProjector', 'Doc05/WindowCalibration'],
             'description' => 'A send reached failed_final — non-retryable class immediately, or the FR-13 backoff exhausted (×5). Retryable interim failures are event-silent by design.',
         ],
         'message.canceled' => [
@@ -358,11 +358,12 @@ final class EventCatalog
             'description' => 'FR-15\'s 10-minute head-block cap fired: the stuck head was demoted and the lane drains past it (event name filed as interpretation A-4).',
         ],
         'telegram.handoff_requested' => [
-            'schema_version' => 1,
-            'payload' => ['tenant_id', 'conversation_id', 'external_chat_id'],
+            // v2 (2027-01-01): message_id and form_checkpoint_id, each may be null. No consumer read v1.
+            'schema_version' => 2,
+            'payload' => ['tenant_id', 'conversation_id', 'external_chat_id', 'message_id', 'form_checkpoint_id'],
             'producers' => ['Doc05/CommandHandler'],
-            'consumers' => ['Doc09/AI', 'Doc06/Routing'],
-            'description' => 'FR-25: /human — the customer asked for a human. The Doc 09/06 handoff seam acts on it. Name filed as A-24 (the trigger event is unnamed by Doc 09 FR-12 / Doc 06).',
+            'consumers' => ['Doc05/HandoffRequestedConsumer'],
+            'description' => 'FR-25: the customer asked for a person (/human, a menu button), or finished a form that goes to one (Doc 12 FR-20/FR-21). HandoffRequestedConsumer makes sure ONE ticket is open (Doc 09 FR-12, Doc 06 FR-08/FR-10) and answers with the handoff template. Name filed as A-24 (the trigger event is unnamed by Doc 09 FR-12 / Doc 06).',
         ],
         'telegram.window.reopened' => [
             'schema_version' => 1,
@@ -381,7 +382,7 @@ final class EventCatalog
         'telegram.window.expired' => [
             'schema_version' => 1,
             'payload' => ['tenant_id', 'conversation_id', 'expires_at'],
-            'producers' => ['Doc05/WindowSweep'],
+            'producers' => ['Doc05/WindowSweep', 'Doc05/WindowCalibration'],
             'consumers' => ['Doc07/Inbox', 'Doc12/Automation'],
             'description' => 'FR-22: the reply window closed. The composer disables (Doc 07); a customer message reopens it (FR-24).',
         ],

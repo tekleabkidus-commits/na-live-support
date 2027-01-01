@@ -41,6 +41,7 @@ return [
         'kb_category_has_articles' => 'The category still holds articles',
         'routing_refused' => 'The routing operation was refused',
         'telegram_unavailable' => 'Telegram did not accept the request',
+        'telegram_save_conflict' => 'Somebody else changed this meanwhile',
         'mail_unavailable' => 'The email could not be sent',
         // Titles for the RFC 9457 `code` enum (T-07). Short, human, and safe to
         // translate — clients branch on `code`, never on these.

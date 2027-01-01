@@ -42,6 +42,8 @@ return [
         'offer_human' => 'This seems tricky. Reply /human any time and a person will take it from here — everything you typed stays attached.',
         'choose_number' => 'Reply with the number of your choice.',
         'resumed_recap' => 'Picking up where we left off — your earlier answers are saved.',
+        'yes' => 'Yes',
+        'no' => 'No',
     ],
     'macros' => [
         // EC-09: the inline notices when a bundled action cannot apply.
@@ -970,8 +972,8 @@ return [
             'trigger' => 'Trigger',
             'trigger_body' => 'ticket resolved by a person, or resolved by the AI (Doc 06 FR-06, Doc 09 FR-09) — one survey per resolution event',
             'suppressed' => 'Suppressed',
-            'telegram_not_sent' => 'Not sent on Telegram yet. Website chat only.',
-            'suppressed_body' => 'same customer within the cooldown · customer is RG-flagged (Doc 08 FR-15 suppression contract) · the channel cannot bring the answer back: no survey is sent on Telegram yet — no prompt, and csat.sent is not emitted',
+            'telegram_switch' => 'Sent once the message “Solved, and how did we do” is published for the bot (Telegram → Messages).',
+            'suppressed_body' => 'same customer within the cooldown · customer is RG-flagged (Doc 08 FR-15 suppression contract) · the channel cannot bring the answer back, or the Telegram bot has the survey switched off — no prompt, and csat.sent is not emitted',
             'capture' => 'Capture',
             'capture_body' => 'one tap 1–5; optional comment; exactly one response per survey — an edit within 1 h replaces it',
             'low_score' => 'Low score',

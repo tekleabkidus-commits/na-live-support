@@ -510,6 +510,7 @@ return [
         'row_connection_revoked' => 'የቴሌግራም አካውንት :account ተቋርጧል — መልእክቶች አይደርሱም',
         'row_connection_pending' => 'የቴሌግራም አካውንት :account ማረጋገጫ እየጠበቀ ነው — መልእክቶቹ አይደርሱም',
         'row_connection_unstable' => 'የቴሌግራም አካውንት :account በተደጋጋሚ እየተቋረጠ እና እየተመለሰ ነው',
+        'row_connection_misconfigured' => 'የቴሌግራም አካውንት :account መልእክት እየላከ ነው፣ ቦቱ ግን ለቀጥታ ውይይት ብቻ ተዘጋጅቷል — የግንኙነት ዘዴውን ይቀይሩ',
         'row_connection_removed' => 'ማረጋገጫ ይጠብቅ የነበረ ወይም ችግር የነበረበት የቴሌግራም አካውንት ተወግዷል',
         'just_now' => 'አሁን',
         'minutes_ago' => 'ከ:count ደቂቃ በፊት',

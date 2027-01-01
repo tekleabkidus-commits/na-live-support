@@ -5,14 +5,18 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Telegram;
 
 use App\Domain\Telegram\Api\TelegramApi;
+use App\Domain\Telegram\Direct\TemplateEditor;
+use App\Domain\Telegram\Direct\TemplateResolver;
 use App\Domain\Telegram\Health\RawUpdateLog;
 use App\Domain\Telegram\Window\WindowSweep;
-use App\Models\TelegramBot;
+use App\Http\Controllers\Telegram\Concerns\ActsOnOneBot;
 use App\Support\Audit\AuditActor;
 use App\Support\Audit\AuditLogger;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Validation\Rule;
 use Throwable;
 
 /**
@@ -34,9 +38,11 @@ use Throwable;
  */
 final class HealthAdminController
 {
+    use ActsOnOneBot;
+
     public function rawUpdates(string $botId, RawUpdateLog $log, AuditLogger $audit): JsonResponse
     {
-        $bot = TelegramBot::query()->findOrFail($botId);
+        $bot = $this->bot($botId);
 
         $audit->record(
             actionKey: 'telegram.raw_updates_viewed',
@@ -50,27 +56,43 @@ final class HealthAdminController
         return new JsonResponse(['updates' => $log->read($bot->id)]);
     }
 
-    public function sendTest(Request $request, string $botId, TelegramApi $api, AuditLogger $audit): JsonResponse
+    public function sendTest(Request $request, string $botId, TelegramApi $api, AuditLogger $audit, TemplateResolver $templates): JsonResponse
     {
-        $bot = TelegramBot::query()->findOrFail($botId);
+        $bot = $this->bot($botId);
 
-        /** @var array{chat_id: string} $input */
+        /** @var array{chat_id: string, template_key?: string, language?: string} $input */
         $input = $request->validate([
             'chat_id' => ['required', 'string', 'regex:/^-?\d{1,20}$/'],
-        ]);
+            // Which saved message to send, never words of the caller's own: this door writes to any chat id.
+            'template_key' => ['sometimes', 'string', Rule::in(TemplateResolver::REQUIRED_KEYS)],
+            'language' => ['required_with:template_key', 'string', Rule::in(TemplateEditor::LANGUAGES)],
+        ], ['chat_id' => (string) __('telegram.error.chat_id')]);
+
+        $text = (string) __('telegram.ui.health.test_message');
+        if (isset($input['template_key'], $input['language'])) {
+            $text = $templates->render($bot->id, $input['language'], $input['template_key'], [
+                'first_name' => (string) trans('telegram.ui.templates.sample_first_name', [], $input['language']),
+                'queue_wait' => (string) trans('telegram.ui.templates.sample_queue_wait', [], $input['language']),
+            ]);
+            if ($text === null) {
+                return new JsonResponse(['code' => 'telegram.template_missing', 'detail' => __('telegram.error.template_missing')], 422);
+            }
+        }
 
         $token = $bot->bot_token;
         if (! is_string($token)) {
-            return new JsonResponse(['code' => 'telegram.credentials_unavailable', 'detail' => __('telegram.health.no_token')], 422);
+            return new JsonResponse(['code' => 'telegram.credentials_unavailable', 'detail' => __('telegram.ui.health.no_token')], 422);
         }
 
         try {
             $api->call($token, 'sendMessage', [
                 'chat_id' => $input['chat_id'],
-                'text' => __('telegram.health.test_message'),
+                'text' => $text,
             ]);
         } catch (Throwable $e) {
-            return new JsonResponse(['code' => 'telegram.test_send_failed', 'detail' => $e::class], 422);
+            Log::warning('telegram test message not sent', ['metric' => 'telegram.admin.failed', 'reason' => $e::class]);
+
+            return new JsonResponse(['code' => 'telegram.test_send_failed', 'detail' => __('telegram.error.test_failed')], 422);
         }
 
         $audit->record(
@@ -93,7 +115,7 @@ final class HealthAdminController
             // TelegramSecurityTest.
             return new JsonResponse([
                 'code' => 'telegram.simulate_expiry_production_refused',
-                'detail' => __('telegram.health.simulate_refused'),
+                'detail' => __('telegram.ui.health.simulate_refused'),
             ], 403);
         }
 
@@ -108,7 +130,7 @@ final class HealthAdminController
             [$input['conversation_id']],
         );
         if ($updated === 0) {
-            return new JsonResponse(['code' => 'telegram.simulate_expiry_no_window', 'detail' => __('telegram.health.simulate_no_window')], 422);
+            return new JsonResponse(['code' => 'telegram.simulate_expiry_no_window', 'detail' => __('telegram.ui.health.simulate_no_window')], 422);
         }
 
         // Re-index at the new score, then run the REAL sweep door.
