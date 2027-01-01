@@ -120,10 +120,13 @@ test("A01–A11 (1440): the enriched panel — name, sourced chips, tags, pinned
     await expect(page.getByTestId('rollups-card')).toContainText('tickets');
     await expect(page.getByTestId('tickets-card')).toContainText('#8801');
 
-    // Files tab: the clean item lists; the infected one shows its status.
+    // Files tab: the clean item lists; the blocked one says so, in the words of the conversation.
     await page.getByTestId('tab-files').click();
     await expect(page.getByTestId('files-section')).toContainText('photo');
-    await expect(page.getByTestId('files-section')).toContainText('infected');
+    await expect(page.getByTestId('files-section')).toContainText(
+        'Attachment blocked — failed the malware scan.',
+    );
+    await expect(page.getByTestId('files-section')).not.toContainText('infected');
 
     // §13: axe over the filled panel.
     const axe = await new AxeBuilder({ page })

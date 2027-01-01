@@ -197,6 +197,64 @@ test('EC-10: the 45-line message clamps at 40 with "show more"; expanding reveal
     await expect(clamped.locator('[data-role="body"]')).toContainText('long message line 45');
 });
 
+test('Doc 04 EC-02 / EC-11: a file that is not here says in words what is with it — on its way, not loaded, too large, not checked — and never shows itself or a code', async ({
+    page,
+}) => {
+    const says = {
+        pending: 'Attachment is being processed…',
+        scanning: 'Attachment is being processed…',
+        failed: 'Attachment could not be loaded.',
+        rejected: 'The customer sent a file that is too large. It was not loaded.',
+        quarantined_pending:
+            'This file could not be checked for viruses, so it is not shown. Ask the customer to send it again.',
+    };
+    const states = Object.keys(says) as (keyof typeof says)[];
+    const id = (state: string, kind: string) => `file-${kind}-${state}`;
+    await page.route(/\/inbox\/thread\/[0-9a-f-]{36}(\?.*)?$/, async (route) => {
+        const response = await route.fetch();
+        const body = (await response.json()) as { messages: Record<string, unknown>[] };
+        const last = body.messages.at(-1)!;
+        const like = {
+            ...last,
+            direction: 'in',
+            author_type: 'customer',
+            is_internal: false,
+            body: null,
+            deleted_at: null,
+        };
+        for (const state of states) {
+            for (const kind of ['photo', 'voice']) {
+                const media = [{ kind, scan_status: state }];
+                body.messages.push({ ...like, id: id(state, kind), kind, media });
+            }
+        }
+        for (const state of ['failed', 'rejected', 'quarantined_pending']) {
+            const channel_meta = { system_code: `media_${state}` };
+            body.messages.push({ ...like, id: `line-${state}`, kind: 'system', channel_meta });
+        }
+        await route.fulfill({ response, json: body });
+    });
+    await openThreadFixture(page);
+
+    for (const state of states) {
+        for (const kind of ['photo', 'voice']) {
+            const bubble = page.locator(`[data-message="${id(state, kind)}"]`);
+            await expect(bubble.locator(`[data-state="${state}"]`)).toContainText(says[state]);
+            await expect(bubble.getByRole('button')).toHaveCount(0);
+            // There is no audio, so nothing says that it plays.
+            await expect(bubble).not.toContainText('audio');
+        }
+    }
+    const events = page.locator('[data-role="system-events"]').last();
+    await events.getByRole('button').click();
+    await expect(events.locator('[data-role="system-event"]')).toHaveText([
+        says.failed,
+        says.rejected,
+        says.quarantined_pending,
+    ]);
+    await expect(page.getByTestId('thread-pane')).not.toContainText(/media_|quarantined/);
+});
+
 test('B12-S01: the lightbox — clean photo opens WITH description + download; the INFECTED attachment gets the block notice, NO download, NO description (SEC-04 absence)', async ({
     page,
 }) => {

@@ -9,6 +9,7 @@
 // history-by-capability. EC-10: 40-line clamp with "show more".
 // US-03 (Doc 05 closing row): owner-phone attribution renders MARKED.
 import { computed, ref } from 'vue';
+import { fileStateText } from '../../../lib/fileState';
 import { fileSize } from '../../../lib/fileSize';
 import type { Revision } from '../../../lib/sentMessage';
 import MessageActions from './MessageActions.vue';
@@ -113,6 +114,14 @@ const visibleBody = computed(() =>
 const mediaItems = computed(() =>
     Array.isArray(props.message.media) ? (props.message.media as Media[]) : [],
 );
+// Doc 04 EC-02 / EC-11: a file that is not here says why, in words. It is on its way (first fetch, or on hold until
+// the scan can be done), or it came to an end without being brought in. Never the file, never a code.
+const onItsWay = (item: Media): boolean =>
+    item.scan_status === 'pending' || item.scan_status === 'scanning';
+const fileNote = (item: Media): string =>
+    ['clean', 'infected'].includes(item.scan_status ?? 'clean')
+        ? ''
+        : fileStateText(props.t, item.scan_status ?? '');
 // How long a voice note is, before it is opened (B1-DS: "0:12").
 const playTime = (seconds: number): string =>
     Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
@@ -121,6 +130,7 @@ const playTime = (seconds: number): string =>
 // labelled degrade line; the audio itself is Doc 04's media and plays as normal.
 const transcriptUnavailable = computed(() => {
     const voice = str('kind') === 'voice' || mediaItems.value.some((m) => m.kind === 'voice');
+    if (mediaItems.value.some((m) => m.kind === 'voice' && fileNote(m) !== '')) return false; // no audio to play
     if (!voice || str('transcript') !== '') return false;
     return !mediaItems.value.some((m) => m.kind === 'voice' && !!m.transcript_ref?.text);
 });
@@ -310,11 +320,12 @@ const tombstone = computed(() => {
                         ⛔ {{ t.media_infected }}
                     </button>
                     <span
-                        v-else-if="item.scan_status === 'pending'"
-                        data-role="media-pending"
+                        v-else-if="fileNote(item) !== ''"
+                        :data-role="onItsWay(item) ? 'media-pending' : 'media-ended'"
+                        :data-state="item.scan_status"
                         class="text-xs"
                     >
-                        {{ t.media_pending }}
+                        <template v-if="!onItsWay(item)">⚠ </template>{{ fileNote(item) }}
                     </span>
                     <p
                         v-if="item.transcript_ref?.text || receiptLine(item)"

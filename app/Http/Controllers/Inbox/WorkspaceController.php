@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Inbox;
 
 use App\Domain\Branding\Assets\StaffPictures;
+use App\Domain\Conversations\Media\FileStateTexts;
 use App\Domain\Inbox\Health\ChannelHealthState;
 use App\Domain\Inbox\ReadModels\ProjectorStatus;
 use App\Domain\Inbox\Sync\SyncReader;
@@ -77,10 +78,10 @@ final class WorkspaceController extends Controller
         return Inertia::render('Inbox/Workspace', [
             // C-08: every visible string is an i18n key resolved server-side
             // (user language → tenant default → English).
-            't' => array_replace_recursive((array) __('inbox'), ['thread' => ['set_aside' => __('messaging.lane.skipped')]]),
+            't' => array_replace_recursive((array) __('inbox'), ['thread' => ['set_aside' => __('messaging.lane.skipped')] + (array) __('routing.system')]),
             // S08 escalation #3 part 2 (the slot fill): the Customer panel's
             // own strings ride the same C-08 chain.
-            'tCustomers' => array_merge((array) __('customers.panel'), (array) __('customers.fields')),
+            'tCustomers' => array_merge((array) __('customers.panel'), (array) __('customers.fields'), FileStateTexts::all()),
             // S09 step 12 (the COUNTERSIGNED Doc 07 slot-fill packet): the
             // Copilot tab + composer AI actions' strings and AC-08's banner
             // state (the OFF kill-switch rows — empty renders nothing).

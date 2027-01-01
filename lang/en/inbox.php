@@ -266,6 +266,9 @@ return [
         'media_infected' => 'Attachment blocked — failed the malware scan.',
         'media_failed' => 'Attachment could not be loaded.',
         'media_pending' => 'Attachment is being processed…',
+        // Doc 04 EC-02 / EC-11: how a file ended that was not brought in. The key is `media_` and the file's state.
+        'media_rejected' => 'The customer sent a file that is too large. It was not loaded.',
+        'media_quarantined_pending' => 'This file could not be checked for viruses, so it is not shown. Ask the customer to send it again.',
         // P-F1-BUBBLE clause 2 (SESSION-F1, countersigned): Doc 04 EC-07 semantics. It names no cause: an outage, an unclear recording and a missing provider look the same here.
         'transcript_unavailable' => 'Transcript unavailable: this voice message was not written down. The audio plays as normal.',
         // Doc 09 FR-19c, EC-03 (ADR 0088): what the AI read from the customer's file.
@@ -308,8 +311,6 @@ return [
         'revision_too_late' => 'The time in which this channel changes a sent message is over.',
         'revision_too_long' => 'The new text is too long for one message. Shorten it, or send the rest as a new message.',
         'revision_blocked' => 'Nothing goes to a blocked customer, also no changed text.',
-        'revision_held' => 'Sending to customers is on hold, so a changed text does not go out either.',
-        'revision_channel_off' => 'This channel is switched off, so a changed text would not reach the customer.',
         'revision_blank_variable' => 'The text still has a blank in {{ }}. Fill it in first.',
         'revision_channel_refused' => 'The channel refused this. Nothing was changed.',
         'revision_no_answer' => 'No clear answer. The customer may see the change already. Try again: doing it twice does no harm.',
@@ -457,7 +458,7 @@ return [
         'files_too_many' => 'One reply takes :most files. The others were not added.',
         'files_not_on_note' => 'A note carries no files. Switch to Reply to add one.',
         'files_not_now' => 'No reply can be sent here now, so no file can be added.',
-        'files_not_here' => 'No files can be added here.',
+        'files_not_here' => 'This channel takes no files.',
         'files_wait_for_reply' => 'The files wait in your reply. A note carries none.',
         'file_uploading' => 'Uploading… :percent%',
         'file_checking' => 'Checking for viruses…',

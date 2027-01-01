@@ -2337,6 +2337,17 @@ in the domain, without a door and without a button.
 database for the rest of the run (0 to 20 counted during one run). Now 16 letters and digits from the system's own random source, which
 no pinned seed changes. **Proven:** `TenantFactoryTest`, red on the old factory with the same name twice. Joined with "A CUSTOMER'S FILE
 THAT WAITS IS FETCHED AGAIN": whole server suite 4,277 listed = 4,265 passed + 12 skipped; gates 17 of 17.
+## LAUNCH PREP — THE CONVERSATION SAYS WHAT IS WITH A CUSTOMER'S FILE (2026-12-31; Doc 04 EC-02, EC-11; Doc 07 FR-14; N-03; not a document close-out)
+
+- **In words.** A file that is being fetched, checked or held says that it is on its way. A file that ended says how: it could not be
+  loaded, it was too large, it was harmful, or it could not be checked for viruses. The file is never shown before its check is
+  finished, and no code of the system is shown. The files list of the customer uses the same words (`FileStateTexts`).
+- **At once.** The end of a file reaches the open conversation in the way an arriving message does: ids only, then the page asks the server.
+- **Texts.** Two new ones in English and Amharic: `media_rejected`, `media_quarantined_pending`.
+- **Proven:** `MediaPipelineTest`, `ThreadEndpointTest`, `tests/Browser/inbox-thread.spec.ts` (the end shows without a reload). Joined with
+  `main` bef42499: whole server suite 4,258 listed = 4,246 passed + 12 skipped; gates 17 of 17; the browser files `inbox-thread` and
+  `customers-panel` 23 passed, 1 failed on this machine only (the file download).
+- **Known limit.** A small preview picture that is made later is not announced; it is there at the next opening.
 
 ## LAUNCH PREP — A REPLY THAT IS BEING RETRIED SAYS SO (2026-12-29; Doc 04 FR-13; Doc 07 FR-14)
 

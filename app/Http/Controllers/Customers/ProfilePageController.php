@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Customers;
 
+use App\Domain\Conversations\Media\FileStateTexts;
 use App\Http\Controllers\Customers\Concerns\ResolvesCustomer;
 use App\Models\Customer;
 use App\Models\User;
@@ -71,7 +72,7 @@ final class ProfilePageController
             ->first(['id', 'reference', 'status', 'requested_by_label AS requested_by', DB::raw('requested_at::text AS requested_at')]);
 
         return Inertia::render('Customers/Profile', [
-            't' => array_merge((array) __('customers.panel'), (array) __('customers.fields'), (array) __('customers.profile'), (array) __('customers.honesty')),
+            't' => array_merge((array) __('customers.panel'), (array) __('customers.fields'), (array) __('customers.profile'), (array) __('customers.honesty'), FileStateTexts::all()),
             'customerId' => $customerId,
             'erasure' => $erasure === null ? null : [
                 'requested_by' => $erasure->requested_by,

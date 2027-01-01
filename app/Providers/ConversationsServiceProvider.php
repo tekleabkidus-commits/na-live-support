@@ -12,6 +12,7 @@ use App\Domain\Conversations\Media\MediaPipeline;
 use App\Domain\Conversations\Media\MediaScanner;
 use App\Domain\Conversations\Media\MediaStore;
 use App\Domain\Conversations\Outbound\ComposeOutbound;
+use App\Domain\Conversations\Realtime\RealtimePusher;
 use App\Domain\Conversations\Storage\MessageRepository;
 use App\Support\Events\EventPublisher;
 use App\Support\Settings\SettingsRepository;
@@ -87,6 +88,7 @@ final class ConversationsServiceProvider extends ServiceProvider
                 $app->make(EventPublisher::class),
                 $app->make(ComposeOutbound::class),
                 $app->make(SettingsRepository::class),
+                $app->make(RealtimePusher::class),
                 $app->make('config')->integer('media.scan_hold_minutes'),
             );
         });
