@@ -19,7 +19,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
     (e: 'open-thread', payload: { ticketId: string; conversationId: string | null }): void;
-    (e: 'mute', until: string | null): void;
+    (e: 'mute', during: '1h' | '2h' | 'today' | null): void;
 }>();
 
 type BellRow = {
@@ -33,6 +33,9 @@ type BellRow = {
     ticket_number?: number | string | null;
     actor_name?: string | null;
     account_name?: string | null; // Doc 05: the support account a connection row is about
+    said?: string; // Doc 16 T-05: the sentence of a kind this list has none of its own for
+    more?: string;
+    href?: string;
 };
 
 const open = ref(false);
@@ -73,23 +76,11 @@ function xsrf(): string {
     return match?.[1] ? decodeURIComponent(match[1]) : '';
 }
 
-// FR-26's quick mute: 1 hour, or the rest of today. Client wall time is
-// FINE here — this is a per-user comfort preference, not an ordering or
-// metric timestamp (R-19's scope).
-function muteFor(kind: '1h' | 'today'): void {
-    const until = new Date();
-    if (kind === '1h') {
-        until.setHours(until.getHours() + 1);
-    } else {
-        until.setHours(23, 59, 59, 999);
-    }
+// FR-26's quick mute. The server works out until when: "today" ends at midnight where the person is
+// (Doc 16 EC-12), and it is the same setting the notification page shows.
+function muteFor(during: '1h' | '2h' | 'today' | null): void {
     muteMenu.value = false;
-    emit('mute', until.toISOString());
-}
-
-function unmute(): void {
-    muteMenu.value = false;
-    emit('mute', null);
+    emit('mute', during);
 }
 
 const muted = computed(
@@ -147,9 +138,12 @@ function rowCopy(row: BellRow): string {
         case 'notify.telegram.misconfigured_source':
             return accountCopy('row_connection_misconfigured', row);
         default:
-            return number;
+            return row.said ?? number;
     }
 }
+/** What a colleague wrote to the queue is the notice itself, so it stands there to be read. */
+const note = (row: BellRow): string =>
+    row.category === 'notify.routing.broadcast' ? (row.more ?? '') : '';
 
 function accountCopy(key: string, row: BellRow): string {
     // A rejected account is gone from the system: there is nothing left to name.
@@ -166,7 +160,11 @@ function openRow(row: BellRow): void {
         window.location.assign('/admin/telegram/bots');
         return;
     }
-    if (row.ticket_id === null) return; // bulk rows have no single ticket
+    if (row.ticket_id === null) {
+        // No ticket: the page it is about, unless that is this one.
+        if (row.href && row.href !== '/inbox') window.location.assign(row.href);
+        return;
+    }
     open.value = false;
     emit('open-thread', { ticketId: row.ticket_id, conversationId: row.conversation_id ?? null });
 }
@@ -253,6 +251,15 @@ function openRow(row: BellRow): void {
                         </button>
                         <button
                             type="button"
+                            data-testid="bell-mute-2h"
+                            class="block w-full px-3 py-1.5 text-start text-[12px]"
+                            :style="{ color: 'var(--ds-text-primary)' }"
+                            @click="muteFor('2h')"
+                        >
+                            {{ t.mute_2h }}
+                        </button>
+                        <button
+                            type="button"
                             data-testid="bell-mute-today"
                             class="block w-full px-3 py-1.5 text-start text-[12px]"
                             :style="{ color: 'var(--ds-text-primary)' }"
@@ -266,7 +273,7 @@ function openRow(row: BellRow): void {
                             data-testid="bell-unmute"
                             class="block w-full px-3 py-1.5 text-start text-[12px]"
                             :style="{ color: 'var(--ds-text-primary)' }"
-                            @click="unmute"
+                            @click="muteFor(null)"
                         >
                             {{ t.unmute }}
                         </button>
@@ -305,6 +312,12 @@ function openRow(row: BellRow): void {
                         >{{ rowCopy(row) }}</span
                     >
                     <span
+                        v-if="note(row)"
+                        class="mt-0.5 block text-[12px]"
+                        :style="{ color: 'var(--ds-text-secondary)', overflowWrap: 'anywhere' }"
+                        >{{ note(row) }}</span
+                    >
+                    <span
                         class="mt-0.5 block text-[10.5px]"
                         :style="{ color: 'var(--ds-text-muted)' }"
                         >{{ relative(row.created_at) }}</span
@@ -327,6 +340,13 @@ function openRow(row: BellRow): void {
                     </p>
                 </div>
             </div>
+            <a
+                href="/admin/settings/notifications"
+                data-testid="bell-settings"
+                class="block border-t px-3.5 py-2.5 text-[12px] font-semibold underline underline-offset-2"
+                :style="{ borderColor: 'var(--ds-border-soft)', color: 'var(--ds-text-primary)' }"
+                >{{ t.settings }}</a
+            >
         </div>
     </div>
 </template>

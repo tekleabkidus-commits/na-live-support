@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Support\Rbac;
 
+use App\Domain\Modules\StopControls;
 use App\Models\User;
 
 /**
@@ -46,6 +47,8 @@ final class LandingPage
         'ai.backoffice.guardrails',
         'ai.backoffice.providers',
         'ai.backoffice.killswitches',
+        'settings.screens.home',
+        'settings.stops.page',
     ];
 
     public const FALLBACK = 'auth.security.page';
@@ -59,11 +62,20 @@ final class LandingPage
     public function for(User $user): string
     {
         foreach (self::PAGES as $name) {
-            if ($this->maps->verdictFor($user, $this->pages->of($name))->allowed) {
-                return $name;
+            foreach ($this->rightsOf($name) as $right) {
+                if ($this->maps->verdictFor($user, $right)->allowed) {
+                    return $name;
+                }
             }
         }
 
         return self::FALLBACK;
+    }
+
+    /** @return list<string> any one of them opens this page */
+    public function rightsOf(string $name): array
+    {
+        // The one page that three rights open: its controller asks for them.
+        return $name === 'settings.stops.page' ? StopControls::RIGHTS : [$this->pages->of($name)];
     }
 }

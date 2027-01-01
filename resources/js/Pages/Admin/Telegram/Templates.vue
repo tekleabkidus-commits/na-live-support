@@ -6,6 +6,7 @@
 // names what is missing (§14). Under 1024 px the page is read-only.
 import { computed, nextTick, ref } from 'vue';
 import { router } from '@inertiajs/vue3';
+import { useLanguageName } from '../../../Components/Backoffice/backofficeNav';
 import BotPicker from '../../../Components/Telegram/BotPicker.vue';
 import SendTestDialog from '../../../Components/Telegram/SendTestDialog.vue';
 import TelegramDialog from '../../../Components/Telegram/TelegramDialog.vue';
@@ -19,7 +20,6 @@ import {
 } from '../../../Components/Telegram/designer';
 import { useTelegramAdmin } from '../../../Components/Telegram/telegramAdmin';
 
-type Language = 'en' | 'am';
 type Wording = {
     body: string | null;
     shipped: string | null;
@@ -35,6 +35,7 @@ const props = defineProps<{
     bots: BotChoice[];
     requiredKeys: string[];
     switchedKeys: string[];
+    languages: string[]; // the ones this company works in (Doc 16 FR-07)
     templates: Record<string, Record<string, Wording>>;
     missing: Record<string, string[]>;
     menuInEnglish: number;
@@ -48,11 +49,10 @@ const props = defineProps<{
     tabs: { key: string; href: string; label: string; active: boolean }[];
 }>();
 
-const LANGUAGES: Language[] = ['en', 'am'];
-const languageName = (l: string): string => (l === 'am' ? 'አማርኛ' : 'English');
+const languageName = useLanguageName();
 const wide = useWide();
 const readonly = computed(() => !wide.value);
-const lang = ref<Language>('en');
+const lang = ref('en');
 const selectedKey = ref(props.requiredKeys[0] ?? 'greeting');
 const edits = ref<Record<string, string>>({}); // "en.greeting" → the words typed here
 const stopping = ref<string[]>([]); // switched messages that end with the next Publish
@@ -83,14 +83,14 @@ const text = computed({
 });
 
 type Change = {
-    language: Language;
+    language: string;
     key: string;
     body: string | null; // null: the company's words go, and the message is off
     seen: string | null;
     problem: ReturnType<typeof problemOf>;
 };
 const changes = computed(() =>
-    LANGUAGES.flatMap((language) =>
+    props.languages.flatMap((language) =>
         props.requiredKeys.flatMap((key): Change[] => {
             const seen = wording(language, key)?.body ?? null;
             if (stopping.value.includes(key))
@@ -171,13 +171,13 @@ const missingNames = (l: string): string =>
     (props.missing[l] ?? []).map((key) => props.t[`job_${key}`]).join(', ');
 /** The languages in which this message is still missing, for its badge. */
 const gapOf = (key: string): string | null =>
-    LANGUAGES.filter((l) => props.missing[l]?.includes(key))
+    props.languages.filter((l) => props.missing[l]?.includes(key))
         .map(languageName)
         .join(', ') || null;
 const complete = (l: string): boolean => (props.missing[l] ?? []).length === 0;
 const written = (l: string): number => props.requiredKeys.length - (props.missing[l] ?? []).length;
 const firstGap = computed(() => {
-    for (const language of LANGUAGES) {
+    for (const language of props.languages) {
         const key = props.missing[language]?.[0];
         if (key) return { language, key };
     }
@@ -295,7 +295,7 @@ const quietBadge = { background: 'var(--ds-inset-bg)', color: 'var(--ds-text-sec
 
             <div class="mt-4 flex flex-wrap items-center gap-2" role="group" :aria-label="t.title">
                 <button
-                    v-for="l in LANGUAGES"
+                    v-for="l in languages"
                     :key="l"
                     type="button"
                     :aria-pressed="lang === l"
@@ -689,7 +689,7 @@ const quietBadge = { background: 'var(--ds-inset-bg)', color: 'var(--ds-text-sec
                     <h2 class="text-sm font-semibold">{{ t.gate_title }}</h2>
                     <ul class="mt-2 space-y-2">
                         <li
-                            v-for="l in LANGUAGES"
+                            v-for="l in languages"
                             :key="`gate-${l}`"
                             :data-gate="l"
                             class="flex items-center justify-between gap-3 rounded-lg border px-3 py-2 text-xs"

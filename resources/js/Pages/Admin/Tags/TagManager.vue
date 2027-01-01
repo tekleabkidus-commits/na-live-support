@@ -10,6 +10,7 @@
 //  - the J19 viewport law (read-only under 1024);
 //  - B2-S06's inline refusal (role=alert, in place, never a browser dialog).
 // Nothing here invents styling; every color is a --ds-* token.
+import StopButton from '@/Components/Backoffice/StopButton.vue';
 import { computed, ref } from 'vue';
 
 type TagRow = { name: string; count: number };
@@ -111,6 +112,7 @@ async function execute(): Promise<void> {
         class="min-h-screen"
         :style="{ background: 'var(--ds-page-bg)', color: 'var(--ds-text-primary)' }"
     >
+        <StopButton strip />
         <div class="mx-auto max-w-[760px] px-4 py-6 sm:px-6">
             <h1 class="text-lg font-semibold">{{ t.title }}</h1>
 

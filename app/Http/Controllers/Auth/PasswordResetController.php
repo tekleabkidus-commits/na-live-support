@@ -9,6 +9,7 @@ use App\Domain\Auth\Password\PasswordChangeOrigin;
 use App\Domain\Auth\Password\PasswordChanger;
 use App\Domain\Auth\Password\ResetRequestHandler;
 use App\Domain\Auth\Password\TokenPurpose;
+use App\Domain\Branding\GuestBrand;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Support\Problem\ErrorCode;
@@ -114,6 +115,7 @@ final class PasswordResetController extends Controller
         if ($redemption === null) {
             return $this->deadLinkScreen();
         }
+        GuestBrand::name($request, $redemption->tenantId);
 
         $minLength = $this->withinTenant(
             $redemption->tenantId,

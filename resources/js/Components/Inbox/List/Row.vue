@@ -14,7 +14,10 @@
 // initials (or the "unassigned" ring), tag overflow (+N), draft pencil,
 // unread bold + count. §13: every dot and glyph carries a text label.
 import { computed, ref } from 'vue';
+import StaffFace from '../../Branding/StaffFace.vue';
+import { faceOf } from '../../Branding/faces';
 import WindowChip from '../../Telegram/WindowChip.vue';
+import { moduleOn } from '../../../lib/modules';
 import { customerLabel } from '../../../lib/customerLabel';
 import type { ListRow } from '../../../stores/inbox/liveList';
 
@@ -174,7 +177,9 @@ const snippet = computed(() => {
 // SLA outranks the window; otherwise the window chip renders when a window
 // exists.
 const slaState = computed(() => str('sla_state'));
-const showSla = computed(() => slaState.value === 'warned' || slaState.value === 'breached');
+const showSla = computed(
+    () => (slaState.value === 'warned' || slaState.value === 'breached') && moduleOn('sla'),
+);
 const windowState = computed((): 'open' | 'closing' | 'expired' | 'none' => {
     const expiresAt = str('window_expires_at');
     if (!expiresAt) {
@@ -423,8 +428,14 @@ const SENTIMENT_HUES: Record<string, string> = {
                         :style="{ color: `var(--ds-priority-${str('priority') || 'normal'})` }"
                         >●</span
                     >
+                    <StaffFace
+                        v-if="row.assignee_id && faceOf(String(row.assignee_id))"
+                        data-role="assignee-avatar"
+                        :user="String(row.assignee_id)"
+                        :size="16"
+                    />
                     <span
-                        v-if="row.assignee_id"
+                        v-else-if="row.assignee_id"
                         data-role="assignee-avatar"
                         class="rounded-full border px-1 text-[9px] font-bold"
                         :style="{

@@ -6,11 +6,13 @@ namespace App\Http\Controllers\Inbox;
 
 use App\Domain\Inbox\ReadModels\ProjectorStatus;
 use App\Domain\Inbox\Status\AgentStatus;
+use App\Domain\Notifications\NoticeWords;
 use App\Domain\Telegram\Connections\ConnectionAlerts;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Support\Audit\AuditLogger;
 use App\Support\BuildId;
+use App\Support\Values\Scalar;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -31,6 +33,7 @@ final class StatusNotificationsController extends Controller
     public function __construct(
         private readonly AgentStatus $status,
         private readonly AuditLogger $audit,
+        private readonly NoticeWords $words,
     ) {}
 
     public function notifications(Request $request): JsonResponse
@@ -47,6 +50,7 @@ final class StatusNotificationsController extends Controller
             ->leftJoin('events as e', DB::raw("(n.payload->>'event_id')::uuid"), '=', 'e.id')
             ->leftJoin('users as a', DB::raw("(e.payload->>'author_id')::uuid"), '=', 'a.id')
             ->where('n.user_id', $user->identifier())
+            ->whereRaw("NOT jsonb_exists(n.payload, 'quiet')") // stored for the view "mentions", not wanted in the bell (Doc 16 FR-09)
             ->orderByDesc('n.created_at')
             ->limit(50)
             ->get([
@@ -62,11 +66,18 @@ final class StatusNotificationsController extends Controller
             'notifications' => array_map(function (object $row): array {
                 /** @var array<string, mixed> $data */
                 $data = (array) $row;
-                $data['payload'] = is_string($row->payload ?? null) ? json_decode((string) $row->payload, true, 8, JSON_THROW_ON_ERROR) : [];
+                /** @var array<string, mixed> $facts */
+                $facts = is_string($row->payload ?? null) ? (array) json_decode((string) $row->payload, true, 8, JSON_THROW_ON_ERROR) : [];
+                $data['payload'] = $facts;
+                // The words of a kind the bell has no sentence of its own for, and where a press leads.
+                $said = $this->words->of(Scalar::text($data['category'] ?? ''), $facts, is_string($data['ticket_id'] ?? null) ? $data['ticket_id'] : null, app()->getLocale());
+                $data['said'] = $said['title'];
+                $data['more'] = $said['text'];
+                $data['href'] = $said['href'];
 
                 return $data;
             }, $rows),
-            'unread' => DB::table('inbox_notifications')->where('user_id', $user->identifier())->whereNull('read_at')->count(),
+            'unread' => DB::table('inbox_notifications')->where('user_id', $user->identifier())->whereNull('read_at')->whereRaw("NOT jsonb_exists(payload, 'quiet')")->count(),
         ]);
     }
 

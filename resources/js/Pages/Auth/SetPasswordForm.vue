@@ -17,6 +17,7 @@
 // submission; the server's verdict is the verdict (the meter is advice, the
 // policy is law).
 import { computed, ref } from 'vue';
+import AuthCard from '../../Components/Auth/AuthCard.vue';
 import PasswordField from '../../Components/Auth/PasswordField.vue';
 import { passwordStrength } from '../../lib/passwordStrength';
 
@@ -43,8 +44,7 @@ const props = defineProps<{
     profile?: {
         nameLabel: string;
         languageLabel: string;
-        langEnglish: string;
-        langAmharic: string;
+        languages: { code: string; name: string }[];
         name: string;
         locale: string;
     };
@@ -127,44 +127,43 @@ async function submit(): Promise<void> {
 </script>
 
 <template>
-    <main class="mx-auto flex min-h-screen max-w-md flex-col justify-center p-6">
-        <h1 class="text-xl font-semibold">{{ copy.title }}</h1>
-        <p v-if="copy.intro && !done" class="mt-2 text-sm text-gray-600">{{ copy.intro }}</p>
+    <AuthCard>
+        <h1>{{ copy.title }}</h1>
+        <p v-if="copy.intro && !done" class="door-lead">{{ copy.intro }}</p>
 
-        <p v-if="done" class="mt-6 rounded bg-green-50 p-4 text-sm text-green-800" role="status">
+        <p v-if="done" class="door-note good" role="status">
             {{ copy.done }}
         </p>
 
-        <form v-else class="mt-6 space-y-4" @submit.prevent="submit">
+        <form v-else class="door-form" @submit.prevent="submit">
             <!-- §8: the invitation's set-password screen doubles as profile
                  completion (name, language; avatar deferred to the media
                  pipeline — Docs 04/08, recorded in BUILD-STATUS). -->
             <template v-if="profile">
                 <div>
-                    <label class="block text-sm font-medium" for="profile-name">{{
-                        profile.nameLabel
-                    }}</label>
+                    <label class="door-label" for="profile-name">{{ profile.nameLabel }}</label>
                     <input
                         id="profile-name"
                         v-model="profileName"
                         type="text"
                         autocomplete="name"
                         data-testid="profile-name"
-                        class="mt-1 w-full rounded border border-gray-300 p-3"
+                        class="door-input"
                     />
                 </div>
                 <div>
-                    <label class="block text-sm font-medium" for="profile-locale">{{
+                    <label class="door-label" for="profile-locale">{{
                         profile.languageLabel
                     }}</label>
                     <select
                         id="profile-locale"
                         v-model="profileLocale"
                         data-testid="profile-locale"
-                        class="mt-1 w-full rounded border border-gray-300 p-3"
+                        class="door-input"
                     >
-                        <option value="en">{{ profile.langEnglish }}</option>
-                        <option value="am">{{ profile.langAmharic }}</option>
+                        <option v-for="l in profile.languages" :key="l.code" :value="l.code">
+                            {{ l.name }}
+                        </option>
                     </select>
                 </div>
             </template>
@@ -179,10 +178,8 @@ async function submit(): Promise<void> {
                 described-by="password-hint"
                 meter-id="password-strength"
                 :meter-text="strengthText"
-                input-class="border border-gray-300 bg-white text-gray-900"
-                chrome-class="text-gray-600 hover:text-gray-900"
             />
-            <p id="password-hint" class="text-xs text-gray-500">{{ copy.lengthHint }}</p>
+            <p id="password-hint" class="door-hint">{{ copy.lengthHint }}</p>
 
             <PasswordField
                 v-model="confirmation"
@@ -191,26 +188,17 @@ async function submit(): Promise<void> {
                 autocomplete="new-password"
                 :show-label="copy.showPassword"
                 :hide-label="copy.hidePassword"
-                input-class="border border-gray-300 bg-white text-gray-900"
-                chrome-class="text-gray-600 hover:text-gray-900"
             />
 
-            <ul
-                v-if="errors.length"
-                class="rounded bg-red-50 p-3 text-sm text-red-800"
-                role="alert"
-            >
-                <li v-for="message in errors" :key="message">{{ message }}</li>
-            </ul>
+            <div v-if="errors.length" class="door-note bad" role="alert">
+                <ul>
+                    <li v-for="message in errors" :key="message">{{ message }}</li>
+                </ul>
+            </div>
 
-            <button
-                type="submit"
-                :disabled="busy"
-                :aria-busy="busy"
-                class="min-h-11 w-full rounded bg-gray-900 p-3 text-white disabled:opacity-50"
-            >
+            <button type="submit" :disabled="busy" :aria-busy="busy" class="door-btn">
                 {{ copy.submit }}
             </button>
         </form>
-    </main>
+    </AuthCard>
 </template>

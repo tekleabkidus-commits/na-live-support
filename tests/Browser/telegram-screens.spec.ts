@@ -131,7 +131,9 @@ for (const theme of ['light', 'dark'] as const) {
             await page.goto('/admin/telegram/reply-window');
             await expect(page.locator('[data-frame="D01"]')).toBeVisible();
             // C2: window_hours is a real control; the shared chip (D03) renders.
-            await expect(page.locator('[data-setting="window_hours"]')).toBeVisible();
+            await expect(
+                page.locator('[data-setting="telegram.business.window_hours"]'),
+            ).toBeVisible();
             await expect(page.locator('[data-frame="D03"] [data-window-state]')).toHaveCount(3);
             await expect(page.locator('[data-frame="D-readonly"]')).toHaveCount(
                 viewport.width < 1024 ? 1 : 0,
@@ -567,29 +569,32 @@ test('FR-21: the hours are saved with who changed them, refused outside 1 to 24,
     page,
 }) => {
     await openEditor(page, 'reply-window');
-    const hours = page.locator('[data-setting="window_hours"]');
+    const row = page.getByTestId('setting-telegram.business.window_hours');
+    const hours = row.locator('input').first();
     await expect(hours).toHaveValue('24');
     await hours.fill('30');
-    await expect(page.locator('#win-hours-problem')).toContainText('between 1 and 24');
-    await expect(page.locator('[data-action="save-hours"]')).toBeDisabled();
+    await page.getByTestId('save').click();
+    await expect(row.getByTestId('problem')).toBeVisible();
     await axeClean(page, 'hours out of range');
     await hours.fill('20');
-    await page.locator('[data-action="save-hours"]').click();
-    await expect(page.getByTestId('telegram-notice')).toContainText('Saved');
+    await page.getByTestId('save').click();
+    await expect(row.getByTestId('modified')).toBeVisible();
     await page.reload();
     await expect(hours).toHaveValue('20');
-    await expect(page.getByTestId('provenance')).toContainText('Changed by');
-    await page.locator('[data-action="reset-hours"]').click();
+    await expect(row.getByTestId('provenance')).toContainText('Changed by');
+    await row.getByTestId('reset').click();
     await expect(hours).toHaveValue('24');
 
-    const bell = page.locator('[data-setting="closing_notify"]');
-    await expect(bell).toBeChecked();
-    await bell.uncheck();
-    await expect(page.getByTestId('telegram-notice')).toContainText('Saved');
+    const notify = page.getByTestId('setting-telegram.window.closing_notify');
+    const bell = notify.getByRole('switch');
+    await expect(bell).toHaveAttribute('aria-checked', 'true');
+    await bell.click();
+    await page.getByTestId('save').click();
+    await expect(notify.getByTestId('modified')).toBeVisible();
     await page.reload();
-    await expect(bell).not.toBeChecked();
-    await bell.check();
-    await expect(page.getByTestId('telegram-notice')).toContainText('Saved');
+    await expect(bell).toHaveAttribute('aria-checked', 'false');
+    await notify.getByTestId('reset').click();
+    await expect(bell).toHaveAttribute('aria-checked', 'true');
 });
 
 test('FR-03/FR-30: the buttons of the health page call their doors and say what happened', async ({

@@ -142,27 +142,30 @@ function windowPage(array $s): array
     $props = test()->actingAs($s['admin'], 'staff')->get('https://localhost/admin/telegram/reply-window')->assertOk()->viewData('page')['props'];
     bindTenant($s['tenant']);
 
-    return $props;
+    // The values are rows of the settings engine (Doc 16 FR-08): here by what they decide.
+    $rows = array_column($props['rows'], null, 'key');
+
+    return $props + ['hours' => $rows[WINDOW_KEY], 'notify' => $rows['telegram.window.closing_notify'], 'closing' => $rows['telegram.window.closing_hours']];
 }
 
 it('FR-21: the number saved on the page is the window of the customer\'s next message, with who changed it, and it goes back', function (): void {
     $s = windowScene();
     windowAccount($s, 'conn-1', 501);
     $page = windowPage($s);
-    expect($page['hours'])->toMatchArray(['value' => 24, 'version' => null, 'changed' => false])
-        ->and($page['can']['settings.edit'])->toBeTrue()->and($page['closingHours'])->toBe(2)->and($page['mostHours'])->toBeNull()->and($page['record'])->toBe([]);
+    expect($page['hours'])->toMatchArray(['value' => 24, 'version' => null, 'modified' => false])
+        ->and($page['may'])->toBeTrue()->and($page['closing'])->toMatchArray(['value' => 2, 'editable' => false])->and($page['mostHours'])->toBeNull()->and($page['record'])->toBe([]);
 
     windowSave($s, 'PUT', WINDOW_KEY, ['value' => 20, 'version' => $page['hours']['version']])->assertOk();
     $chat = windowChat($s, 'conn-1');
     expect(windowLength($chat['conversation'], $chat['inbound']))->toBe(20.0);
 
     $page = windowPage($s);
-    expect($page['hours'])->toMatchArray(['value' => 20, 'version' => 1, 'changed' => true, 'by' => 'Fixture Admin'])
+    expect($page['hours'])->toMatchArray(['value' => 20, 'version' => 1, 'modified' => true])->and($page['hours']['provenance'])->toContain('Fixture Admin')
         ->and(json_decode((string) DB::table('audit_log')->where('action_key', 'tenant.setting_changed')->value('payload'), true))
         ->toMatchArray(['key' => WINDOW_KEY, 'old_value' => 24, 'new_value' => 20]);
 
     windowSave($s, 'DELETE', WINDOW_KEY)->assertOk();
-    expect(windowPage($s)['hours'])->toMatchArray(['value' => 24, 'changed' => false]);
+    expect(windowPage($s)['hours'])->toMatchArray(['value' => 24, 'modified' => false]);
 });
 
 it('FR-21/FR-22: 0, 25 and "a lot" are refused, a stale page loses to a colleague, and the closing threshold belongs to nobody', function (): void {
@@ -184,7 +187,7 @@ it('Doc 03: a person who manages bots and may not change settings reads the page
         'permission' => 'settings.edit', 'effect' => 'deny', 'reason' => 'fixture', 'granted_by' => $s['admin']->identifier(),
     ]);
     app(CapabilityCacheInvalidator::class)->forgetUser($s['admin']);
-    expect(windowPage($s)['can']['settings.edit'])->toBeFalse();
+    expect(windowPage($s)['may'])->toBeFalse();
     windowSave($s, 'PUT', WINDOW_KEY, ['value' => 20])->assertForbidden();
 });
 

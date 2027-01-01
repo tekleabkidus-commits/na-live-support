@@ -25,6 +25,9 @@ Route::middleware([App\Http\Middleware\WidgetKeyFromPath::class, 'tenant:widget_
 // enforces; Fortify never auto-registers routes in this application.
 require __DIR__.'/auth.php';
 
+// ── Doc 16 — settings, switches, languages, branding. A file of its own.
+require __DIR__.'/settings.php';
+
 // ── Doc 03 §8/§9 — the four B6 RBAC screens (S19 step 9). Pages are gated
 // by the same catalog keys as their APIs; mutations go through
 // /api/staff/admin/* which carry the full staff middleware chain.

@@ -19,8 +19,7 @@ use Throwable;
  * thing written is a supervisor decision row (score + per-criterion scores
  * + flags) — no agent, no ticket, no score table is touched, and there is
  * no such table to touch (QaPrescoreTest asserts the absence). The rubric
- * CONTENT is Doc 12/16's ([D12]/[D16]); fixtures/ai/qa/rubric.json is the
- * fixture-fed seam until they publish one. The sample size is a registered
+ * CONTENT is the company's own (`ai.qa.rubric`, Doc 16). The sample size is a registered
  * setting; a ticket is scored once (idempotent on ticket_id).
  */
 final class QaPrescore
@@ -38,7 +37,6 @@ final class QaPrescore
         private readonly SupervisorLog $log,
         private readonly SettingsRepository $settings,
         private readonly SupervisorGate $gate,
-        private readonly ?string $rubricPath = null,
     ) {}
 
     /** @return array{paused: ?string, scored: int, skipped: int, sampled: int} */
@@ -139,17 +137,14 @@ final class QaPrescore
     /** @return array{version: string, criteria: list<array{id: string, label: string, weight: int}>} */
     private function rubric(): array
     {
-        $path = $this->rubricPath ?? base_path('fixtures/ai/qa/rubric.json');
-        $decoded = json_decode((string) file_get_contents($path), true);
         $criteria = [];
-        if (is_array($decoded) && is_array($decoded['criteria'] ?? null)) {
-            foreach ($decoded['criteria'] as $c) {
-                if (is_array($c) && is_string($c['id'] ?? null) && is_string($c['label'] ?? null)) {
-                    $criteria[] = ['id' => $c['id'], 'label' => $c['label'], 'weight' => is_numeric($c['weight'] ?? null) ? (int) $c['weight'] : 1];
-                }
+        foreach ((array) $this->settings->get('ai.qa.rubric') as $c) {
+            if (is_array($c) && is_string($c['id'] ?? null) && is_string($c['label'] ?? null)) {
+                $criteria[] = ['id' => $c['id'], 'label' => $c['label'], 'weight' => is_int($c['weight'] ?? null) ? $c['weight'] : 1];
             }
         }
 
-        return ['version' => is_array($decoded) && is_string($decoded['version'] ?? null) ? $decoded['version'] : 'unknown', 'criteria' => $criteria];
+        // A score is only comparable with another one that was given for the same list.
+        return ['version' => 'r-'.substr(hash('sha256', json_encode($criteria, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)), 0, 10), 'criteria' => $criteria];
     }
 }

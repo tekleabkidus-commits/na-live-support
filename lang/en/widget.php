@@ -41,7 +41,7 @@ return [
         'sound_off' => 'Sound off',
         'language' => 'Language',
         'transcript' => 'Download transcript',
-        'privacy' => 'Privacy',
+        'transcript_email' => 'Send this chat by email',
     ],
     'home' => [
         'greeting' => 'Hello 👋 Ask us anything about your account, deposits or withdrawals.',
@@ -236,7 +236,13 @@ return [
         'team' => 'Support team',
         'system' => 'Note',
         'attachment' => '{1} [:count attachment]|[2,*] [:count attachments]',
-        'rate_limited' => 'You have downloaded this transcript a few times already — please try again in a little while.',
+        'rate_limited' => 'You have asked for this chat a few times already. Please try again in a little while.',
+        'address_wrong' => 'This is not an email address. Please check it.',
+        'held' => 'We cannot send emails right now. Please try again later.',
+        'email_label' => 'Send this chat to',
+        'email_send' => 'Send',
+        'email_cancel' => 'Close',
+        'email_sent' => 'Sent. It arrives in a few minutes.',
     ],
     'preview' => [
         'customer_line' => 'Where is my withdrawal?',

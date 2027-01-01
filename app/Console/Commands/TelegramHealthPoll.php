@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Console\Commands;
 
 use App\Domain\Conversations\Outbound\ChannelHealthTracker;
+use App\Domain\Notifications\NotificationGate;
 use App\Domain\Telegram\Api\TelegramApi;
 use App\Domain\Telegram\Health\HealthRollup;
 use App\Domain\Telegram\Health\SilentWebhookVerdict;
@@ -27,9 +28,8 @@ use Throwable;
  * records the transport error and the rollup input treats the bot as
  * unpollable (degraded floor), never throws the pass away.
  *
- * FS-02's alert is the ModePolicy precedent: a structured log signal with
- * its metric, riding the registered category notify.telegram.webhook_silent
- * (C3) — delivery machinery is Doc 07/Doc 18's.
+ * FS-02's alert is a structured log signal with its metric, and a notice to
+ * the people who can connect the bot again, once a day (Doc 16 FR-09).
  */
 final class TelegramHealthPoll extends Command
 {
@@ -122,9 +122,9 @@ final class TelegramHealthPoll extends Command
                 'metric' => 'telegram.webhook.silent_broken',
                 'bot_id' => $bot->id,
                 'pending_update_count' => $verdict->pendingCount,
-                // Rides notify.telegram.webhook_silent (registered, C3);
-                // the one-click repair is re-register (FS-02).
             ]);
+            // The one-click repair on the page it leads to is re-register (FS-02).
+            app(NotificationGate::class)->tellHoldersOnceADay('telegram.bots.manage', 'notify.telegram.webhook_silent', $bot->id, ['bot_id' => $bot->id]);
         }
 
         $rollup->apply($bot, $rollup->evaluate($bot, $verdict));

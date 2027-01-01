@@ -217,6 +217,12 @@ export class WidgetApi {
         return { text: r.ok ? await r.text() : null, status: r.status };
     }
 
+    /** Doc 16 T-02 — the same chat by email. The answer says why not: 422 a wrong address, 429 too often. */
+    async transcriptEmail(email: string, language: string): Promise<number> {
+        const r = await this.call('POST', '/api/widget/v1/transcript', { email, language }, false);
+        return r?.status ?? 0;
+    }
+
     /** FR-24 — page context, allowlist-filtered SERVER-side (an undeclared key never persists). */
     async context(context: Record<string, unknown>): Promise<boolean> {
         const r = await this.call('POST', '/api/widget/v1/context', { context });

@@ -41,8 +41,8 @@ final class Evaluator
     /** Evaluate one relayed event for one trigger. Idempotent on (rule, event) by the executions unique. */
     public function evaluate(string $eventId, string $trigger): void
     {
-        if (Feature::active('automation.rules_pause')) {
-            return; // R-04: paused tenants evaluate nothing — instantly, reversibly.
+        if (Feature::active('automation.rules_pause') || ! Feature::active('automation.enabled')) {
+            return; // R-04: paused tenants evaluate nothing — instantly, reversibly. The event waits (Doc 16 FR-12).
         }
         $context = EventContext::assemble($eventId, $this->hours);
         if ($context->facts === []) {

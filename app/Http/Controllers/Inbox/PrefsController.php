@@ -20,7 +20,7 @@ use Illuminate\Support\Str;
  */
 final class PrefsController extends Controller
 {
-    private const KEYS = ['view_order', 'regions', 'density', 'sounds', 'mute_until', 'coach_marks', 'sort_overrides', 'recent_searches'];
+    private const KEYS = ['view_order', 'regions', 'density', 'sounds', 'coach_marks', 'sort_overrides', 'recent_searches'];
 
     public function show(Request $request): JsonResponse
     {

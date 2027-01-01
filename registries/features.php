@@ -19,6 +19,19 @@ declare(strict_types=1);
 |   tenant_toggleable bool    false = platform-only switch, invisible to operators
 |   owning_doc        string  "DocNN"
 |
+| Doc 16 FR-11/FR-12 (T-06) adds what the switch board needs. All optional, checked by
+| registry-check when present; an entry without them still appears on the board:
+|   kind              string  "module" (a card), "part" (a chip on its module's card) or
+|                             "stop" (true means stopped; shown on the stop page)
+|   module            string  the card a part or a stop belongs to
+|   order             int     place of the card on the board
+|   requires          list    module keys that must be on (the dependency lines)
+|   channel           string  the adapter channel whose conversations live in this module
+|   customer_channel  bool    customers write in through it (EC-10's last-channel warning)
+|   routes            list    route-name patterns that answer `feature_disabled` while off
+|   parks             list    durable consumers and routers whose work waits while the module is off (or
+|                             the stop is on) and run, in order, when it comes back (EC-06)
+|
 | N-19 (flags hide, they never destroy): registered keys must never appear in a
 | migration — a flag may guard rendering and routing, never schema or deletes.
 | tests/Feature/Foundation/FeatureRegistryTest.php greps for exactly that.
@@ -47,6 +60,8 @@ return [
         'default' => false,
         'tenant_toggleable' => true,
         'owning_doc' => 'Doc07',
+        'kind' => 'part',
+        'module' => 'voice.enabled',
     ],
     [
         // Doc 12 R-04: the tenant-wide "pause all rules" switch — instant, an
@@ -59,6 +74,10 @@ return [
         'default' => false,
         'tenant_toggleable' => true,
         'owning_doc' => 'Doc12',
+        'kind' => 'stop',
+        'module' => 'automation.enabled',
+        // B6-S16 P04: what would have started a rule waits and runs in order after the pause.
+        'parks' => [App\Jobs\Automation\AutomationEventConsumer::class],
     ],
     [
         // Doc 13 FR-16: "voice recording behind the platform flag (default off per the
@@ -71,6 +90,8 @@ return [
         'default' => false,
         'tenant_toggleable' => false,
         'owning_doc' => 'Doc13',
+        'kind' => 'part',
+        'module' => 'voice.enabled',
     ],
     [
         // Doc 14 (S14 step 2b) / Doc 16 FR-11's `flag.sms`: the module switch. OFF → every send is
@@ -81,5 +102,157 @@ return [
         'default' => true,
         'tenant_toggleable' => true,
         'owning_doc' => 'Doc14',
+        'kind' => 'module',
+        'order' => 30,
+        // The delivery reports of messages already sent keep coming in: work in flight completes (FR-12).
+        'routes' => ['sms.*', 'inbox.sms.*'],
+    ],
+
+    /*
+    | Doc 16 FR-11: the other twelve modules. Every one starts ON, because every one of them
+    | is running today; switching one off is always a person's own act.
+    */
+    [
+        // Off: Telegram's updates are acknowledged and wait (Doc 05's suspension contract), replies
+        // are refused at the composer, the bot screens are gone. Nothing is taken off Telegram.
+        'key' => 'telegram.enabled',
+        'label_i18n_key' => 'flags.module.telegram.name',
+        'default' => true,
+        'tenant_toggleable' => true,
+        'owning_doc' => 'Doc05',
+        'kind' => 'module',
+        'order' => 10,
+        'channel' => 'telegram',
+        'customer_channel' => true,
+        'routes' => ['telegram.*'],
+        'parks' => [App\Jobs\Telegram\RouteTelegramUpdate::class],
+    ],
+    [
+        // Off: the shim is an empty answer, so the operator's site shows no launcher and no error.
+        'key' => 'livechat.enabled',
+        'label_i18n_key' => 'flags.module.livechat.name',
+        'default' => true,
+        'tenant_toggleable' => true,
+        'owning_doc' => 'Doc13',
+        'kind' => 'module',
+        'order' => 20,
+        'channel' => 'webchat',
+        'customer_channel' => true,
+        'routes' => ['widgets.*', 'widget.*', 'auth.widget.session', 'kb.widget.*', 'csat.widget.submit'],
+    ],
+    [
+        // Off: the enablement port says no, so a new chat goes straight to the queue (Doc 09 FR-18).
+        // The stop page's own AI switches keep their route: a stop must never hide the stops.
+        'key' => 'ai_chatbot.enabled',
+        'label_i18n_key' => 'flags.module.ai_chatbot.name',
+        'default' => true,
+        'tenant_toggleable' => true,
+        'owning_doc' => 'Doc09',
+        'kind' => 'module',
+        'order' => 40,
+        'requires' => ['kb.enabled'],
+        'routes' => ['ai.backoffice.persona*', 'ai.backoffice.thresholds*'],
+    ],
+    [
+        'key' => 'ai_copilot.enabled',
+        'label_i18n_key' => 'flags.module.ai_copilot.name',
+        'default' => true,
+        'tenant_toggleable' => true,
+        'owning_doc' => 'Doc09',
+        'kind' => 'module',
+        'order' => 50,
+        'requires' => ['kb.enabled'],
+        'routes' => ['inbox.ai.copilot.*'],
+    ],
+    [
+        // Off: articles published meanwhile are indexed when the module comes back.
+        'key' => 'kb.enabled',
+        'label_i18n_key' => 'flags.module.kb.name',
+        'default' => true,
+        'tenant_toggleable' => true,
+        'owning_doc' => 'Doc10',
+        'kind' => 'module',
+        'order' => 60,
+        'routes' => ['kb.*'],
+        'parks' => [App\Jobs\Kb\KbIndexMaintenanceConsumer::class, App\Jobs\Kb\KbTranslationStateConsumer::class, App\Jobs\Kb\KbSearchIndexer::class],
+    ],
+    [
+        // Off: a voice message a customer sends is acknowledged and waits whole, and arrives in the
+        // inbox when the module comes back (B6-S13 L07). Both recording buttons go.
+        'key' => 'voice.enabled',
+        'label_i18n_key' => 'flags.module.voice.name',
+        'default' => true,
+        'tenant_toggleable' => true,
+        'owning_doc' => 'Doc04',
+        'kind' => 'module',
+        'order' => 70,
+        'parks' => [App\Jobs\Telegram\RouteTelegramUpdate::class, App\Jobs\Ai\TranscribeVoiceConsumer::class],
+    ],
+    [
+        // Off: nobody can attach a file here. A photo a customer sends in Telegram still arrives:
+        // refusing it would lose what the customer said.
+        'key' => 'uploads.enabled',
+        'label_i18n_key' => 'flags.module.uploads.name',
+        'default' => true,
+        'tenant_toggleable' => true,
+        'owning_doc' => 'Doc04',
+        'kind' => 'module',
+        'order' => 80,
+        'routes' => ['widget.media.store', 'kb.media.store'],
+    ],
+    [
+        'key' => 'translation.enabled',
+        'label_i18n_key' => 'flags.module.translation.name',
+        'default' => true,
+        'tenant_toggleable' => true,
+        'owning_doc' => 'Doc09',
+        'kind' => 'module',
+        'order' => 90,
+        'routes' => ['kb.articles.translate_all'],
+    ],
+    [
+        'key' => 'reports.enabled',
+        'label_i18n_key' => 'flags.module.reports.name',
+        'default' => true,
+        'tenant_toggleable' => true,
+        'owning_doc' => 'Doc15',
+        'kind' => 'module',
+        'order' => 100,
+        'routes' => ['reports.*'],
+    ],
+    [
+        // Off: a ticket closed meanwhile asks its question when the module comes back, if the
+        // question still makes sense by then (the survey window decides, Doc 12).
+        'key' => 'surveys.enabled',
+        'label_i18n_key' => 'flags.module.surveys.name',
+        'default' => true,
+        'tenant_toggleable' => true,
+        'owning_doc' => 'Doc12',
+        'kind' => 'module',
+        'order' => 110,
+        'routes' => ['workflow.csat*'],
+        'parks' => [App\Jobs\Csat\CsatArmConsumer::class],
+    ],
+    [
+        'key' => 'sla.enabled',
+        'label_i18n_key' => 'flags.module.sla.name',
+        'default' => true,
+        'tenant_toggleable' => true,
+        'owning_doc' => 'Doc12',
+        'kind' => 'module',
+        'order' => 120,
+        'routes' => ['workflow.sla*'],
+        'parks' => [App\Jobs\Sla\SlaLifecycleConsumer::class],
+    ],
+    [
+        'key' => 'automation.enabled',
+        'label_i18n_key' => 'flags.module.automation.name',
+        'default' => true,
+        'tenant_toggleable' => true,
+        'owning_doc' => 'Doc12',
+        'kind' => 'module',
+        'order' => 130,
+        'routes' => ['workflow.rules*', 'workflow.keyword_sets*', 'workflow.destinations*'],
+        'parks' => [App\Jobs\Automation\AutomationEventConsumer::class],
     ],
 ];

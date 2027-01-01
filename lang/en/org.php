@@ -96,6 +96,8 @@ return [
         'fallback_nearest_body' => 'The language requirement drops and the least-loaded agent takes it.',
         'holding_now' => ':count tickets are holding for a match right now.',
         'boosts_title' => 'Priority boosts',
+        'boost_up' => 'Move :name up',
+        'boost_down' => 'Move :name down',
         'starvation_label' => 'starvation',
         'starvation_caption' => 'After 30 min waiting, any ticket jumps the line. Always on.',
         'vip_warning' => '▲ check the source',

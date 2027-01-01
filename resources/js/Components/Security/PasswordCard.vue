@@ -101,7 +101,7 @@ async function submit(): Promise<void> {
 
 <template>
     <section
-        class="mt-10 rounded-lg border border-slate-800 bg-slate-900 p-6"
+        class="mt-10 rounded-lg border border-(--ds-border) bg-(--ds-panel-bg) p-6"
         aria-labelledby="password-card-title"
         data-testid="password-card"
     >
@@ -111,7 +111,7 @@ async function submit(): Promise<void> {
             v-if="expired"
             role="status"
             data-testid="password-expired"
-            class="mt-3 rounded border border-amber-700 bg-amber-950 p-3 text-sm text-amber-200"
+            class="mt-3 rounded border border-(--ds-warn-text) bg-(--ds-warn-bg) p-3 text-sm text-(--ds-warn-text)"
         >
             {{ copy.expiredNotice }}
         </p>
@@ -119,7 +119,7 @@ async function submit(): Promise<void> {
         <div role="status" data-testid="password-changed">
             <p
                 v-if="done"
-                class="mt-3 rounded border border-emerald-800 bg-emerald-950 p-3 text-sm text-emerald-200"
+                class="mt-3 rounded border border-(--ds-success-text) bg-(--ds-success-bg) p-3 text-sm text-(--ds-success-text)"
             >
                 {{ copy.done }}
                 <a v-if="sentHere" href="/" class="font-semibold underline">{{ copy.continue }}</a>
@@ -141,7 +141,7 @@ async function submit(): Promise<void> {
                     <p
                         v-for="message in errors.current ?? []"
                         :key="message"
-                        class="mt-1 text-sm text-red-300"
+                        class="mt-1 text-sm text-(--ds-danger-text)"
                     >
                         {{ message }}
                     </p>
@@ -164,7 +164,7 @@ async function submit(): Promise<void> {
                     <p
                         v-for="message in errors.password ?? []"
                         :key="message"
-                        class="mt-1 text-sm text-red-300"
+                        class="mt-1 text-sm text-(--ds-danger-text)"
                     >
                         {{ message }}
                     </p>
@@ -172,7 +172,7 @@ async function submit(): Promise<void> {
                 <div
                     id="change-password-needs"
                     data-testid="password-needs"
-                    class="mt-2 text-xs text-slate-400"
+                    class="mt-2 text-xs text-(--ds-text-muted)"
                 >
                     <p class="font-semibold">{{ copy.needsTitle }}</p>
                     <ul class="mt-1 list-disc space-y-0.5 ps-4">
@@ -195,21 +195,21 @@ async function submit(): Promise<void> {
                     <p
                         v-for="message in errors.confirmation ?? []"
                         :key="message"
-                        class="mt-1 text-sm text-red-300"
+                        class="mt-1 text-sm text-(--ds-danger-text)"
                     >
                         {{ message }}
                     </p>
                 </div>
             </div>
 
-            <p v-if="problem" role="alert" class="text-sm text-red-300">{{ problem }}</p>
+            <p v-if="problem" role="alert" class="text-sm text-(--ds-danger-text)">{{ problem }}</p>
 
             <button
                 type="submit"
                 :disabled="busy || current === '' || password === ''"
                 :aria-busy="busy"
                 data-testid="password-submit"
-                class="min-h-11 rounded bg-slate-100 px-4 py-2 text-sm font-medium text-slate-900 disabled:opacity-50"
+                class="min-h-11 rounded bg-(--ds-accent) px-4 py-2 text-sm font-medium text-(--ds-accent-contrast) disabled:opacity-50"
             >
                 {{ copy.submit }}
             </button>

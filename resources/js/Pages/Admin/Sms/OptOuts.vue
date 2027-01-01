@@ -49,7 +49,10 @@ async function refresh(): Promise<void> {
 }
 async function add(): Promise<void> {
     error.value = notice.value = null;
-    const r = await door('POST', '/admin/sms/api/optouts', { phone: phone.value, reason: reason.value });
+    const r = await door('POST', '/admin/sms/api/optouts', {
+        phone: phone.value,
+        reason: reason.value,
+    });
     if (!r.ok) {
         error.value = String(r.json.detail ?? r.status);
         return;

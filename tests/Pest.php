@@ -270,6 +270,10 @@ function cleanupTenants(array $tenantIds): void
     $platform->table('forms')->whereIn('tenant_id', $tenantIds)->update(['current_version_id' => null]);
 
     foreach ([
+        // Doc 16: nothing references these tables; they name users, roles and languages.
+        'config_transfer_rows', 'config_transfers', 'pending_changes', 'parked_module_work', 'tenant_feature_flags', 'notification_deliveries',
+        'notification_role_defaults', 'notification_user_prefs', 'notification_profiles', 'translation_overrides', 'translation_hits',
+        'tenant_languages', 'theme_drafts', 'theme_versions', 'brand_assets', 'email_template_pins', 'sender_domains',
         // Docs 05/14: children before the bot / gateway / template they reference, and all of
         // them before customers, users, webhook credentials and tenant keys.
         'telegram_acquisitions', 'telegram_flow_targets', 'telegram_templates', 'telegram_menu_versions', 'telegram_menus',

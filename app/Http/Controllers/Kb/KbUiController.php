@@ -7,9 +7,13 @@ namespace App\Http\Controllers\Kb;
 use App\Domain\Kb\Categories\CategoryTree;
 use App\Domain\Kb\Editor\Locks;
 use App\Domain\Kb\Sanitizer\PublishSanitizer;
+use App\Domain\Modules\ModuleGate;
+use App\Domain\Settings\ListShape;
+use App\Domain\Translations\Languages;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Support\Rbac\CapabilityMapProvider;
+use App\Support\Settings\SettingsRepository;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
@@ -35,6 +39,8 @@ final class KbUiController extends Controller
         private readonly PublishSanitizer $sanitizer,
         private readonly CategoryTree $tree,
         private readonly Locks $locks,
+        private readonly SettingsRepository $settings,
+        private readonly ModuleGate $modules,
     ) {}
 
     public function manager(Request $request): Response
@@ -159,6 +165,8 @@ final class KbUiController extends Controller
                 'version' => (int) $current->version, 'note' => $current->note, 'published_at' => $current->published_at, 'author_name' => $current->author_name,
                 'override_kept' => $current->sanitizer_override !== null,
             ],
+            'features' => ['translation' => $this->modules->on('translation.enabled'), 'uploads' => $this->modules->on('uploads.enabled')], // Doc 16 FR-12
+            'checklist' => ListShape::in($this->settings->get('kb.review.checklist'), app()->getLocale()), // Doc 16: the company's own list
             'languages' => $this->activeLanguages(),
             'lock' => ['holder_id' => $holderId, 'holder_name' => is_string($holderName) ? $holderName : null, 'mine' => $holderId !== null && $holderId === $user->identifier()],
             'can' => [
@@ -243,11 +251,11 @@ final class KbUiController extends Controller
         return $out;
     }
 
-    /** @return list<string> the platform's active languages (Doc 01 FR-10 `ref_languages`, not deprecated) */
+    /** @return list<string> the languages the company works in (Doc 16 FR-07) */
     private function activeLanguages(): array
     {
-        /** @var list<string> $codes */
-        $codes = DB::table('ref_languages')->whereNull('deprecated_at')->orderBy('code')->pluck('code')->all();
+        $codes = app(Languages::class)->enabled();
+        sort($codes);
 
         return $codes;
     }

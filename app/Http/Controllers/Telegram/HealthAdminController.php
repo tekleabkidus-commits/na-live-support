@@ -7,6 +7,7 @@ namespace App\Http\Controllers\Telegram;
 use App\Domain\Telegram\Api\TelegramApi;
 use App\Domain\Telegram\Direct\TemplateEditor;
 use App\Domain\Telegram\Direct\TemplateResolver;
+use App\Domain\Translations\Languages;
 use App\Domain\Telegram\Health\RawUpdateLog;
 use App\Domain\Telegram\Window\WindowSweep;
 use App\Http\Controllers\Telegram\Concerns\ActsOnOneBot;
@@ -65,7 +66,7 @@ final class HealthAdminController
             'chat_id' => ['required', 'string', 'regex:/^-?\d{1,20}$/'],
             // Which saved message to send, never words of the caller's own: this door writes to any chat id.
             'template_key' => ['sometimes', 'string', Rule::in(TemplateResolver::REQUIRED_KEYS)],
-            'language' => ['required_with:template_key', 'string', Rule::in(TemplateEditor::LANGUAGES)],
+            'language' => ['required_with:template_key', 'string', Rule::in(app(Languages::class)->enabled())],
         ], ['chat_id' => (string) __('telegram.error.chat_id')]);
 
         $text = (string) __('telegram.ui.health.test_message');

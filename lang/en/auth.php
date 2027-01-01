@@ -270,21 +270,4 @@ return [
         'need_not_breached' => 'Not found in a known data breach. This is checked privately; your password is never sent.',
     ],
 
-    // FR-16/FR-17 email copy (§14). :workspace is the operator's name — data,
-    // never copy (N-03). `link_fallback` prefixes the raw URL for clients that
-    // don't render the button.
-    'mail' => [
-        'reset_subject' => 'Reset your :workspace password',
-        'reset_line1' => 'Someone asked to reset the password for your :workspace account.',
-        'reset_action' => 'Choose a new password',
-        'reset_valid' => 'This link works once and expires in :minutes minutes.',
-        'reset_ignore' => 'If this wasn\'t you, you can ignore this email — your password is unchanged.',
-        'invite_subject' => 'You\'ve been invited to :workspace',
-        'invite_line1' => 'An administrator created an account for you on :workspace.',
-        'invite_action' => 'Set your password',
-        'invite_valid' => 'This link works once and expires in :days days.',
-        'invite_ignore' => 'If you weren\'t expecting this, you can ignore this email.',
-        'link_fallback' => 'If the button doesn\'t work, copy this address into your browser:',
-    ],
-
 ];

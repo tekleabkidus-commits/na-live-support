@@ -522,6 +522,8 @@ return [
         'mute' => 'Mute',
         'muted' => 'Muted',
         'mute_1h' => 'Mute for 1 hour',
+        'mute_2h' => 'Mute for 2 hours',
+        'settings' => 'Choose what reaches you',
         'mute_today' => 'Mute for today',
         'unmute' => 'Unmute',
         'unread_label' => ':count unread notifications',

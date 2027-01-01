@@ -236,6 +236,7 @@ function lowCodesText(): string {
 
 <template>
     <AuthCard
+        v-slot="{ welcome }"
         :locale="locale"
         :copy="{
             forgot: copy.forgot,
@@ -247,26 +248,23 @@ function lowCodesText(): string {
         <Transition name="step" mode="out-in" @after-enter="focusStepHeading">
             <!-- ── Credentials step ─────────────────────────────────────── -->
             <section v-if="step === 'credentials'" key="credentials">
-                <h1
-                    ref="credentialsHeading"
-                    tabindex="-1"
-                    class="text-xl font-semibold focus:outline-none"
-                >
+                <h1 ref="credentialsHeading" tabindex="-1" class="focus:outline-none">
                     {{ copy.title }}
                 </h1>
+                <p v-if="welcome" class="door-lead" data-testid="welcome">{{ welcome }}</p>
 
                 <p
                     v-if="sessionExpired"
                     role="status"
                     data-testid="session-expired-notice"
-                    class="mt-4 rounded border border-amber-800 bg-amber-950 p-3 text-sm text-amber-200"
+                    class="door-note warn"
                 >
                     {{ copy.expiredNotice }}
                 </p>
 
-                <form class="mt-6 space-y-4" novalidate @submit.prevent="submitCredentials">
+                <form class="door-form" novalidate @submit.prevent="submitCredentials">
                     <div>
-                        <label class="block text-sm font-medium" for="login-email">
+                        <label class="door-label" for="login-email">
                             {{ copy.emailLabel }}
                         </label>
                         <input
@@ -277,7 +275,7 @@ function lowCodesText(): string {
                             required
                             :disabled="busy"
                             :aria-describedby="error ? 'login-error' : undefined"
-                            class="mt-1 w-full rounded border border-slate-700 bg-slate-950 p-3 text-slate-100"
+                            class="door-input"
                         />
                     </div>
 
@@ -291,13 +289,8 @@ function lowCodesText(): string {
                         :described-by="error ? 'login-error' : undefined"
                     />
 
-                    <label class="flex min-h-11 items-center gap-2 text-sm text-slate-300">
-                        <input
-                            v-model="remember"
-                            type="checkbox"
-                            :disabled="busy"
-                            class="size-4 rounded border-slate-700 bg-slate-950"
-                        />
+                    <label class="door-check">
+                        <input v-model="remember" type="checkbox" :disabled="busy" />
                         {{ copy.remember }}
                     </label>
 
@@ -306,7 +299,7 @@ function lowCodesText(): string {
                         id="login-error"
                         role="alert"
                         data-testid="login-error"
-                        class="rounded border border-red-800 bg-red-950 p-3 text-sm text-red-200"
+                        class="door-note bad"
                     >
                         {{ error }}
                     </p>
@@ -316,7 +309,7 @@ function lowCodesText(): string {
                         :disabled="busy"
                         :aria-busy="busy"
                         data-testid="login-submit"
-                        class="flex min-h-11 w-full items-center justify-center gap-2 rounded bg-slate-100 p-3 font-medium text-slate-900 disabled:opacity-60"
+                        class="door-btn"
                     >
                         <span v-if="busy" class="spinner" aria-hidden="true"></span>
                         {{ busy ? copy.submitting : copy.submit }}
@@ -330,18 +323,18 @@ function lowCodesText(): string {
                     ref="challengeHeading"
                     tabindex="-1"
                     data-testid="challenge-heading"
-                    class="text-xl font-semibold focus:outline-none"
+                    class="focus:outline-none"
                 >
                     {{ copy.challengeTitle }}
                 </h1>
-                <p class="mt-2 text-sm text-slate-400">{{ copy.challengeIntro }}</p>
+                <p class="door-lead">{{ copy.challengeIntro }}</p>
 
                 <p
                     v-if="error"
                     id="challenge-error"
                     role="alert"
                     data-testid="challenge-error"
-                    class="mt-4 rounded border border-red-800 bg-red-950 p-3 text-sm text-red-200"
+                    class="door-note bad"
                 >
                     {{ error }}
                 </p>
@@ -358,13 +351,13 @@ function lowCodesText(): string {
                     />
                     <!-- EC-01: the clock-drift help line, above the recovery
                          escape route as the frozen design orders them. -->
-                    <p data-testid="time-sync-help" class="mt-4 text-sm text-slate-400">
+                    <p data-testid="time-sync-help" class="door-hint">
                         {{ copy.timeSyncHelp }}
                     </p>
                     <button
                         type="button"
                         data-testid="use-recovery"
-                        class="mt-4 min-h-11 text-sm text-slate-300 underline"
+                        class="door-link"
                         @click="switchChallengeMode('recovery')"
                     >
                         {{ copy.useRecovery }}
@@ -373,11 +366,11 @@ function lowCodesText(): string {
 
                 <form
                     v-else
-                    class="mt-4 space-y-4"
+                    class="door-form"
                     @submit.prevent="submitChallenge({ recovery_code: recoveryCode })"
                 >
                     <div>
-                        <label class="block text-sm text-slate-300" for="challenge-recovery">
+                        <label class="door-label" for="challenge-recovery">
                             {{ copy.recoveryLabel }}
                         </label>
                         <input
@@ -389,7 +382,7 @@ function lowCodesText(): string {
                             required
                             :disabled="busy"
                             :aria-describedby="error ? 'challenge-error' : undefined"
-                            class="mt-1 w-full rounded border border-slate-700 bg-slate-950 p-3 font-mono text-slate-100"
+                            class="door-input font-mono"
                             data-testid="recovery-input"
                         />
                     </div>
@@ -398,7 +391,7 @@ function lowCodesText(): string {
                         :disabled="busy"
                         :aria-busy="busy"
                         data-testid="recovery-submit"
-                        class="flex min-h-11 w-full items-center justify-center gap-2 rounded bg-slate-100 p-3 font-medium text-slate-900 disabled:opacity-60"
+                        class="door-btn"
                     >
                         <span v-if="busy" class="spinner" aria-hidden="true"></span>
                         {{ copy.recoverySubmit }}
@@ -406,7 +399,7 @@ function lowCodesText(): string {
                     <button
                         type="button"
                         data-testid="use-totp"
-                        class="min-h-11 text-sm text-slate-300 underline"
+                        class="door-link"
                         @click="switchChallengeMode('totp')"
                     >
                         {{ copy.useTotp }}
@@ -420,7 +413,7 @@ function lowCodesText(): string {
                     ref="doneHeading"
                     tabindex="-1"
                     data-testid="recovery-done-heading"
-                    class="text-xl font-semibold focus:outline-none"
+                    class="focus:outline-none"
                 >
                     {{ recoveryUsedText() }}
                 </h1>
@@ -428,15 +421,11 @@ function lowCodesText(): string {
                     v-if="recoveryLow"
                     role="status"
                     data-testid="low-codes-banner"
-                    class="mt-4 rounded border border-amber-800 bg-amber-950 p-3 text-sm text-amber-200"
+                    class="door-note warn"
                 >
                     {{ lowCodesText() }}
                 </p>
-                <a
-                    :href="returnTo"
-                    data-testid="continue-link"
-                    class="mt-6 flex min-h-11 w-full items-center justify-center rounded bg-slate-100 p-3 font-medium text-slate-900"
-                >
+                <a :href="returnTo" data-testid="continue-link" class="door-btn mt-6">
                     {{ copy.continue }}
                 </a>
             </section>

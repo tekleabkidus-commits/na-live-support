@@ -15,6 +15,7 @@ use App\Domain\Conversations\Adapters\InboundSender;
 use App\Domain\Conversations\Adapters\LimitsRevisions;
 use App\Domain\Conversations\Adapters\NormalizedInbound;
 use App\Domain\Conversations\Adapters\OutboundMessage;
+use App\Domain\Conversations\Adapters\RemembersDeletions;
 use App\Domain\Conversations\Adapters\SendResult;
 use App\Domain\Conversations\Adapters\SplitsLongText;
 use App\Domain\Conversations\Adapters\SupportsDelete;
@@ -30,7 +31,9 @@ use App\Domain\Telegram\Api\TelegramTransportError;
 use App\Domain\Telegram\Direct\OperatorTexts;
 use App\Domain\Telegram\Direct\SurveyPrompt;
 use App\Domain\Telegram\Inbound\ContentLine;
+use App\Domain\Telegram\Inbound\EarlyDeletions;
 use App\Models\Conversation;
+use App\Models\Message;
 use Carbon\CarbonImmutable;
 use Closure;
 use DomainException;
@@ -61,7 +64,7 @@ use Throwable;
  * - Telegram's `date` is METADATA (EC-13/ADR 0010): preserved exact in
  *   occurredAt/channel_meta, never an ordering input.
  */
-final class TelegramAdapter implements CarriesFiles, ChannelAdapter, LimitsRevisions, SplitsLongText, SupportsDelete, SupportsEdit, SupportsTyping, WordsHandoff, WordsSurvey
+final class TelegramAdapter implements CarriesFiles, ChannelAdapter, LimitsRevisions, RemembersDeletions, SplitsLongText, SupportsDelete, SupportsEdit, SupportsTyping, WordsHandoff, WordsSurvey
 {
     /** The Bot API's own limits for a file that a bot uploads. */
     private const MAX_CAPTION = 1024;
@@ -97,6 +100,14 @@ final class TelegramAdapter implements CarriesFiles, ChannelAdapter, LimitsRevis
         private readonly ?Closure $openFile = null,
         private readonly ?Closure $callbackData = null,
     ) {}
+
+    public function applyEarlyDeletion(string $channelRefId, string $externalChatId, Message $message, Closure $delete): bool
+    {
+        $line = $message->channel_meta['connection_id'] ?? null;
+
+        return is_string($line) && is_string($message->external_message_id)
+            && app(EarlyDeletions::class)->apply($channelRefId, $externalChatId, $message->external_message_id, $line, $delete);
+    }
 
     public function handleWebhook(array $raw): NormalizedInbound
     {

@@ -74,7 +74,8 @@ export interface ConfigEnvelope {
             theme: 'light' | 'dark' | 'auto';
             font: string;
             launcher_icon: string;
-            brand: { accent: string } | null;
+            /** accent_dark: the shade of the same color that reads on the dark chat (an older server sends none). */
+            brand: { accent: string; accent_dark?: string } | null;
         };
         content: {
             welcome: Record<string, string>;
@@ -115,6 +116,9 @@ export interface ConfigEnvelope {
     hours: { open: boolean; opens_at: string | null; timezone: string };
     language: string;
     languages: string[];
+    language_names?: Record<string, string>;
+    /** Doc 16 FR-01: the company's footer links, in this language. */
+    links?: { label: string; url: string }[];
     strings: Record<string, unknown>;
     settings: {
         agent_identity: string;

@@ -46,13 +46,14 @@ it('sends anyone who may open the inbox to the inbox, whatever else they may ope
 });
 
 it('sends a person without the inbox to the first page they may open, and that page opens', function (string $page): void {
-    $permission = collect(landingDoors())->firstWhere('name', $page)['permission'];
-    $user = landingUser([$permission]);
+    foreach (app(LandingPage::class)->rightsOf($page) as $right) {
+        $user = landingUser([$right]);
 
-    $landed = $this->actingAs($user, 'staff')->get('https://localhost/');
-    $landed->assertRedirect();
-    $this->actingAs($user, 'staff')->get((string) $landed->headers->get('Location'))->assertOk();
-    expect($landed->headers->get('Location'))->not->toBe(route(LandingPage::FALLBACK));
+        $landed = $this->actingAs($user, 'staff')->get('https://localhost/');
+        $landed->assertRedirect();
+        $this->actingAs($user, 'staff')->get((string) $landed->headers->get('Location'))->assertOk();
+        expect($landed->headers->get('Location'))->not->toBe(route(LandingPage::FALLBACK), $right);
+    }
 })->with(LandingPage::PAGES);
 
 it('sends a person with no page at all to their own Security page, and it opens', function (): void {
@@ -63,7 +64,7 @@ it('sends a person with no page at all to their own Security page, and it opens'
 });
 
 it('leaves no staff page out: whoever may open a page never lands on the fallback', function (): void {
-    $covered = array_map(fn (string $name): string => collect(landingDoors())->firstWhere('name', $name)['permission'], LandingPage::PAGES);
+    $covered = array_merge(...array_map(app(LandingPage::class)->rightsOf(...), LandingPage::PAGES));
     $every = landingUser(array_values(array_unique(array_column(landingDoors(), 'permission'))));
 
     $pages = 0;

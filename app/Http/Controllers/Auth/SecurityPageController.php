@@ -72,6 +72,8 @@ final class SecurityPageController extends Controller
                 ],
             ],
 
+            'picture' => __('branding.my_picture'), // R-D10-2
+
             // Step 13: the sentinel (§8 timeout toast + EC-02 re-login modal).
             // The email is the caller's OWN — the modal re-authenticates the
             // same person; there is no account chooser in a session-recovery

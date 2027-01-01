@@ -9,6 +9,8 @@ use App\Domain\Ai\Copilot\CopilotPanel;
 use App\Domain\Ai\KillSwitch\KillSwitches;
 use App\Domain\Ai\KillSwitch\SwitchScope;
 use App\Domain\Inbox\ReadModels\ListReadModel;
+use App\Domain\Modules\ModuleGate;
+use App\Domain\Modules\ModuleOffAnswer;
 use App\Http\Controllers\Controller;
 use App\Jobs\Ai\CopilotTaskJob;
 use App\Models\Conversation;
@@ -84,6 +86,9 @@ final class CopilotController extends Controller
     {
         if (! in_array($action, ['improve', 'translate', 'summarize'], true)) {
             return $this->notFound();
+        }
+        if ($action === 'translate' && ! app(ModuleGate::class)->on('translation.enabled')) {
+            return app(ModuleOffAnswer::class)->problem('translation.enabled'); // Doc 16 FR-12: one door, three tasks, and this one has its own switch
         }
 
         try {

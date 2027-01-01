@@ -4,10 +4,14 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Inbox;
 
+use App\Domain\Branding\Assets\StaffPictures;
 use App\Domain\Inbox\Health\ChannelHealthState;
 use App\Domain\Inbox\ReadModels\ProjectorStatus;
 use App\Domain\Inbox\Sync\SyncReader;
 use App\Domain\Inbox\Views\SystemViewRail;
+use App\Domain\Modules\ModuleGate;
+use App\Domain\Notifications\Choices;
+use App\Domain\Settings\CompanyName;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Support\BuildId;
@@ -60,11 +64,12 @@ final class WorkspaceController extends Controller
         $prefs = DB::table('inbox_user_prefs')->where('user_id', $user->identifier())->value('prefs');
 
         $map = $capabilities->mapFor($user);
+        $modules = app(ModuleGate::class);
+        $copilot = $modules->on('ai_copilot.enabled');
 
         $states = $health->all();
 
-        $tenantName = DB::table('tenants')->where('id', $context->tenantId())->value('name');
-        $tenantName = is_string($tenantName) ? $tenantName : '';
+        $tenantName = app(CompanyName::class)->now();
 
         return Inertia::render('Inbox/Workspace', [
             // C-08: every visible string is an i18n key resolved server-side
@@ -89,6 +94,8 @@ final class WorkspaceController extends Controller
                 'own' => $row->owner_user_id === $user->identifier(),
                 'shared' => $row->shared_to_type !== null,
             ], $saved),
+            'faces' => (object) app(StaffPictures::class)->all(), // R-D10-2: a picture beside a colleague's name
+            'mutedUntil' => app(Choices::class)->profile($user->identifier())['muted_until']?->toIso8601ZuluString(), // Doc 16 FR-09
             'prefs' => $prefs !== null ? json_decode($prefs, true, 16, JSON_THROW_ON_ERROR) : (object) [],
             'health' => [
                 'states' => (object) $states,
@@ -152,8 +159,8 @@ final class WorkspaceController extends Controller
                 // tickets.close key, catalog untouched.
                 'tickets_close' => $map->allows('tickets.close'),
                 // S09 step 12 (countersigned packet): Doc 09's render-gates, DERIVED from existing keys.
-                'ai_copilot_use' => $map->allows('ai.copilot.use'),
-                'ai_copilot_insert' => $map->allows('ai.copilot.insert_draft'),
+                'ai_copilot_use' => $copilot && $map->allows('ai.copilot.use'),
+                'ai_copilot_insert' => $copilot && $map->allows('ai.copilot.insert_draft'),
             ],
             // FR-03/FR-23: the other staff pages this person may open.
             'links' => app(WorkspaceLinks::class)->for($user),
@@ -184,11 +191,14 @@ final class WorkspaceController extends Controller
             // a server count, never a client derivation).
             'agentStatus' => $this->statusWithAttribution($user),
             'awayIdleMinutes' => is_numeric($idle = app(\App\Support\Settings\SettingsRepository::class)->get('inbox.away.idle_minutes')) ? (int) $idle : 10,
-            'bellUnread' => DB::table('inbox_notifications')->where('user_id', $user->identifier())->whereNull('read_at')->count(),
+            'bellUnread' => DB::table('inbox_notifications')->where('user_id', $user->identifier())->whereNull('read_at')->whereRaw("NOT jsonb_exists(payload, 'quiet')")->count(),
             'initialThread' => $initialThread,
             // N-19: the flag hides the RENDER only (FR-18's voice button).
             'features' => [
-                'voice_recording' => app(\App\Support\Flags\FeatureRegistry::class)->active('inbox.voice_recording'),
+                'voice_recording' => $modules->on('inbox.voice_recording'),
+                // Doc 16 FR-12: what a module that is off takes off the page.
+                'sla' => $modules->on('sla.enabled'),
+                'translation' => $modules->on('translation.enabled'),
             ],
         ]);
     }

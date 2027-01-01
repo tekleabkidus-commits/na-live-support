@@ -12,7 +12,7 @@ will notice; a consumer can see what it is entitled to receive.
 missing key AND one with an extra key — the second is how PII leaks into an event stream
 that is retained for 13 months (SEC-07, NFR-07).
 
-170 event(s).
+176 event(s).
 
 ## `agent.status_changed`
 
@@ -284,6 +284,24 @@ Doc 12 EC-13: a webhook destination exhausted retry ×8 and AUTO-DISABLED — th
 - **Producers:** Doc12/Automation
 - **Consumers:** Doc15/Reporting, Doc16/Notifications, Doc17/Audit
 
+## `branding.published`
+
+A theme version became the company's look (Doc 16 FR-03); a rollback is a publish too.
+
+- **Schema version:** 1
+- **Payload:** `tenant_id`, `version`, `kind`, `actor_id`
+- **Producers:** Doc16/ThemePublisher
+- **Consumers:** Doc17/Audit
+
+## `branding.sender_state_changed`
+
+The records of a sender domain were seen, or stopped being seen (Doc 16 EC-11).
+
+- **Schema version:** 1
+- **Payload:** `tenant_id`, `domain`, `old_state`, `new_state`
+- **Producers:** Doc16/SenderDomains
+- **Consumers:** Doc16/Notifications, Doc17/Audit
+
 ## `channel.health.changed`
 
 FS-01's health signal, fired on TRANSITION only (A-22 is the canonical home of transition-only): a channel endpoint crossed a health threshold or recovered. Status vocabulary healthy|degraded|down (v2, ruling A-22). Event name filed as interpretation A-4.
@@ -292,6 +310,15 @@ FS-01's health signal, fired on TRANSITION only (A-22 is the canonical home of t
 - **Payload:** `tenant_id`, `channel`, `channel_ref_id`, `status`
 - **Producers:** Doc04/ChannelHealthTracker, Doc05/HealthRollup
 - **Consumers:** Doc05/ChannelSurfaces, Doc07/Inbox, Doc13/ChannelSurfaces, Doc18/Alerting
+
+## `config.imported`
+
+A configuration file was applied (Doc 16 FR-13).
+
+- **Schema version:** 1
+- **Payload:** `tenant_id`, `transfer_id`, `applied`, `failed`
+- **Producers:** Doc16/ConfigImport
+- **Consumers:** Doc17/Audit
 
 ## `conversation.blocked`
 
@@ -473,6 +500,15 @@ FR-22/FR-01: profile attributes changed (display_name, language, country, tags�
 - **Producers:** Doc08/CustomerProfile
 - **Consumers:** Doc08/SearchIndexer, Doc07/ListProjector, Doc17/Audit
 
+## `features.toggled`
+
+A module switch moved (Doc 16 FR-12); `cascade_from` names the switch that took it along.
+
+- **Schema version:** 1
+- **Payload:** `tenant_id`, `feature_key`, `is_on`, `cascade_from`, `actor_id`
+- **Producers:** Doc16/ModuleSwitches
+- **Consumers:** Doc01/FlagCache, Doc17/Audit
+
 ## `field.changed`
 
 Doc 12 FR-17/FR-18: a field definition changed (kind: created|updated|deactivated|reactivated|option_changed). Keys never reuse; types never change — grant physics.
@@ -598,6 +634,15 @@ Doc 10 FR-07: a variant entered review — reviewers (kb.articles.publish holder
 - **Payload:** `tenant_id`, `article_id`, `variant_id`, `actor_id`
 - **Producers:** Doc10/Transitions
 - **Consumers:** Doc07/Inbox
+
+## `languages.changed`
+
+A language was switched on or off, for the team or for customers (Doc 16 FR-07).
+
+- **Schema version:** 1
+- **Payload:** `tenant_id`, `language_code`, `is_enabled`, `is_customer_enabled`
+- **Producers:** Doc16/LanguageAdmin
+- **Consumers:** Doc17/Audit
 
 ## `macro.changed`
 
@@ -948,7 +993,7 @@ Doc 11 FR-16a: routing.rescue.auto returned a heartbeat-lost agent's ticket to i
 - **Schema version:** 1
 - **Payload:** `tenant_id`, `ticket_id`, `conversation_id`, `queue_id`, `previous_assignee_id`
 - **Producers:** Doc11/Rescue
-- **Consumers:** Doc07/Inbox, Doc15/Reporting, Doc17/Audit
+- **Consumers:** Doc07/Inbox, Doc15/Reporting, Doc17/Audit, Doc16/Notifications
 
 ## `rescue.flagged`
 
@@ -993,7 +1038,7 @@ Doc 12 FR-10: a stage reached 100% of its target. Same honesty shape as sla.warn
 - **Schema version:** 1
 - **Payload:** `tenant_id`, `ticket_id`, `instance_id`, `stage`, `due_at`, `late_fired`
 - **Producers:** Doc12/Sla
-- **Consumers:** Doc07/Inbox, Doc11/Routing, Doc12/Automation, Doc15/Reporting
+- **Consumers:** Doc07/Inbox, Doc11/Routing, Doc12/Automation, Doc15/Reporting, Doc16/Notifications
 
 ## `sla.instance.armed`
 
@@ -1020,7 +1065,7 @@ Doc 12 FR-10: a stage crossed its warning threshold. due_at is the COMPUTED inst
 - **Schema version:** 1
 - **Payload:** `tenant_id`, `ticket_id`, `instance_id`, `stage`, `due_at`, `late_fired`
 - **Producers:** Doc12/Sla
-- **Consumers:** Doc07/Inbox, Doc11/Routing, Doc12/Automation, Doc15/Reporting
+- **Consumers:** Doc07/Inbox, Doc11/Routing, Doc12/Automation, Doc15/Reporting, Doc16/Notifications
 
 ## `sms.broadcast.canceled`
 
@@ -1281,16 +1326,16 @@ A tenant hit a quota ceiling and a request was refused with 429.
 - **Schema version:** 1
 - **Payload:** `tenant_id`, `quota`
 - **Producers:** Doc01/QuotaManager
-- **Consumers:** Doc16/Backoffice, Doc18/Alerting
+- **Consumers:** Doc16/Backoffice, Doc18/Alerting, Doc16/Notifications
 
 ## `tenant.quota_threshold_reached`
 
 A tenant crossed a quota warning threshold (NFR-06: alert at 80%).
 
 - **Schema version:** 1
-- **Payload:** `tenant_id`, `quota`, `threshold_percent`
-- **Producers:** Doc01/QuotaManager
-- **Consumers:** Doc16/Backoffice, Doc18/Alerting
+- **Payload:** `tenant_id`, `quota`, `threshold_percent`, `window`
+- **Producers:** Doc16/QuotaThresholds
+- **Consumers:** Doc16/Backoffice, Doc18/Alerting, Doc16/Notifications
 
 ## `tenant.setting_changed`
 
@@ -1543,3 +1588,12 @@ A watermarked conversation transcript was produced (FR-24, SEC-05) — notes exc
 - **Payload:** `tenant_id`, `conversation_id`, `exporter_id`, `format`
 - **Producers:** Doc04/TranscriptExporter
 - **Consumers:** Doc17/Audit, Doc15/Reporting
+
+## `translations.changed`
+
+Texts were changed or put back; the number only, never a text (SEC-07).
+
+- **Schema version:** 1
+- **Payload:** `tenant_id`, `language_code`, `keys_changed`
+- **Producers:** Doc16/TranslationOverrides
+- **Consumers:** Doc17/Audit

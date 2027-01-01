@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Telegram;
 
 use App\Domain\Telegram\Direct\TemplateEditor;
 use App\Domain\Telegram\Direct\TemplateResolver;
+use App\Domain\Translations\Languages;
 use App\Domain\Telegram\Direct\TypedText;
 use App\Domain\Telegram\Direct\WordingRefused;
 use App\Http\Controllers\Telegram\Concerns\ActsOnOneBot;
@@ -30,8 +31,8 @@ final class TemplateAdminController
         $bot = $this->bot($botId);
         /** @var array{changes: list<array{language: string, key: string, reset?: bool, body?: string|null, seen?: string|null}>} $input */
         $input = $request->validate([
-            'changes' => ['required', 'list', 'min:1', 'max:'.(count(TemplateEditor::LANGUAGES) * count(TemplateResolver::REQUIRED_KEYS))],
-            'changes.*.language' => ['required', 'string', Rule::in(TemplateEditor::LANGUAGES)],
+            'changes' => ['required', 'list', 'min:1', 'max:'.(count(app(Languages::class)->enabled()) * count(TemplateResolver::REQUIRED_KEYS))],
+            'changes.*.language' => ['required', 'string', Rule::in(app(Languages::class)->enabled())],
             'changes.*.key' => ['required', 'string', Rule::in(TemplateResolver::REQUIRED_KEYS)],
             // TemplateEditor checks the words and answers in the reader's language. An empty box reaches us as
             // null, so going back to the shipped wording is said by itself.

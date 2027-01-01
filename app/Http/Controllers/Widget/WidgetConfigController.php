@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Widget;
 
 use App\Domain\Auth\Widget\WidgetVisitor;
+use App\Domain\Branding\WidgetLook;
 use App\Domain\Conversations\Adapters\AdapterRegistry;
 use App\Domain\Routing\Estimator\Estimator;
 use App\Domain\Routing\Hours\HoursContract;
 use App\Domain\Routing\Intake\TenantDefaultDepartment;
+use App\Domain\Translations\Languages;
 use App\Domain\Webchat\Config\VoiceNotes;
 use App\Domain\Webchat\Config\WidgetConfigReader;
 use App\Domain\Webchat\Realtime\WebchatPusher;
@@ -47,6 +49,8 @@ final class WidgetConfigController
         private readonly \App\Domain\Ai\Pipeline\ChatbotEnablement $enablement,
         private readonly TenantContext $context,
         private readonly VoiceNotes $voice,
+        private readonly FeatureRegistry $features,
+        private readonly WidgetLook $look,
     ) {}
 
     public function show(Request $request): JsonResponse
@@ -55,7 +59,16 @@ final class WidgetConfigController
         $live = $this->reader->live($widget);
         $capabilities = $this->adapters->adapter(WebchatAdapter::CHANNEL)->capabilities();
         $now = $this->hours->now();
-        $config = $live['config'];
+        $config = $this->look->on($live['config']);
+        // Doc 16 FR-12: what belongs to a module that is off is not on the website either.
+        if (! $this->features->active('uploads.enabled')) {
+            $config['behavior'] = ['file_upload' => false] + (is_array($config['behavior'] ?? null) ? $config['behavior'] : []);
+        }
+        if (! $this->features->active('kb.enabled')) {
+            $content = is_array($config['content'] ?? null) ? $config['content'] : [];
+            $config['content'] = ['tabs' => ['help' => false] + (is_array($content['tabs'] ?? null) ? $content['tabs'] : [])] + $content;
+        }
+        $behavior = is_array($config['behavior'] ?? null) ? $config['behavior'] : [];
         $department = $this->departmentFrom($config);
         $language = $this->resolveLanguage($request, $config);
         $open = $this->hours->isOpen($department, $now);
@@ -111,7 +124,9 @@ final class WidgetConfigController
                 'timezone' => $this->hours->timezone(),
             ],
             'language' => $language,
-            'languages' => $this->offeredLanguages($config),
+            'languages' => app(Languages::class)->forCustomers(),
+            'language_names' => $this->names(),
+            'links' => $this->look->links($language),
             'strings' => $this->strings($language),
             'settings' => [
                 'agent_identity' => $this->settings->get('widget.agent_identity'),
@@ -123,6 +138,17 @@ final class WidgetConfigController
         ];
 
         return (new JsonResponse($payload))->setCache(['private' => true, 'max_age' => 60]);
+    }
+
+    /** @return array<string, string> language => what its own readers call it */
+    private function names(): array
+    {
+        $names = [];
+        foreach (app(Languages::class)->forCustomers() as $code) {
+            $names[$code] = (string) __('ref.language_own.'.$code);
+        }
+
+        return $names;
     }
 
     private function resolvedWidget(Request $request): Widget
@@ -195,6 +221,14 @@ final class WidgetConfigController
     /** @param array<string, mixed> $config */
     private function departmentFrom(array $config): ?string
     {
+        // Doc 16 FR-12: what belongs to a module that is off is not on the website either.
+        if (! $this->features->active('uploads.enabled')) {
+            $config['behavior'] = ['file_upload' => false] + (is_array($config['behavior'] ?? null) ? $config['behavior'] : []);
+        }
+        if (! $this->features->active('kb.enabled')) {
+            $content = is_array($config['content'] ?? null) ? $config['content'] : [];
+            $config['content'] = ['tabs' => ['help' => false] + (is_array($content['tabs'] ?? null) ? $content['tabs'] : [])] + $content;
+        }
         $behavior = is_array($config['behavior'] ?? null) ? $config['behavior'] : [];
         $source = $behavior['hours_source'] ?? 'tenant';
 
@@ -204,14 +238,14 @@ final class WidgetConfigController
     /**
      * §14: explicit visitor choice (the client sends ?language= from its persisted
      * choice or setLanguage()) → Accept-Language → the widget default → tenant
-     * default → en. A language cannot be OFFERED incomplete (the completeness
-     * gate is the Designer's; here an unoffered language falls through).
+     * default → en. Only the languages the company offers to customers count
+     * (Doc 16 FR-07; each passed the completeness check when it was offered).
      *
      * @param  array<string, mixed>  $config
      */
     private function resolveLanguage(Request $request, array $config): string
     {
-        $offered = $this->offeredLanguages($config);
+        $offered = app(Languages::class)->forCustomers();
         $candidates = [];
         $explicit = $request->query('language');
         if (is_string($explicit) && preg_match('/^[a-z]{2,8}$/', $explicit) === 1) {
@@ -235,15 +269,6 @@ final class WidgetConfigController
         }
 
         return 'en';
-    }
-
-    /**
-     * @param  array<string, mixed>  $config
-     * @return list<string>
-     */
-    private function offeredLanguages(array $config): array
-    {
-        return ['en', 'am']; // the platform's shipped pair (C-08); operator content gates per language at the Designer
     }
 
     /** @return array<string, mixed> the widget.* namespace for one language, keys intact (N-03) — shared with the Designer's preview */

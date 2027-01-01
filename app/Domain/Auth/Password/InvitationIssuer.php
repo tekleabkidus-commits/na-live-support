@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace App\Domain\Auth\Password;
 
 use App\Domain\Auth\Login\StaffLoginResolver;
+use App\Domain\Branding\Emails\Emails;
 use App\Domain\Foundation\Tenancy\TenantState;
+use App\Domain\Settings\CompanyName;
 use App\Mail\InvitationMail;
 use App\Models\User;
 use App\Support\Settings\SettingsRepository;
@@ -54,6 +56,8 @@ final class InvitationIssuer
         private readonly SettingsRepository $settings,
         private readonly UniformResponseFloor $floor,
         private readonly TenantContext $context,
+        private readonly Emails $emails,
+        private readonly CompanyName $company,
     ) {}
 
     /**
@@ -82,12 +86,15 @@ final class InvitationIssuer
                 $request,
             );
 
+            $link = route('auth.invitation.form', ['token' => $plaintext]);
+            $language = $this->recipientLocale($user);
             Mail::to($email)->send(
                 (new InvitationMail(
-                    inviteUrl: route('auth.invitation.form', ['token' => $plaintext]),
-                    workspaceName: $this->workspaceName($user),
+                    inviteUrl: $link,
+                    workspaceName: $this->company->now(),
                     validDays: self::VALIDITY_DAYS,
-                ))->locale($this->recipientLocale($user)),
+                    email: $this->emails->make('invitation', $language, ['link' => $link, 'days' => self::VALIDITY_DAYS]),
+                ))->locale($language),
             );
 
             $this->recorder->invitationIssued(
@@ -142,12 +149,5 @@ final class InvitationIssuer
         $tenantDefault = $this->settings->get('tenant.default_language');
 
         return is_string($tenantDefault) && $tenantDefault !== '' ? $tenantDefault : 'en';
-    }
-
-    private function workspaceName(User $user): string
-    {
-        $name = $user->tenant()->first()?->getAttribute('name');
-
-        return is_string($name) && $name !== '' ? $name : 'Support';
     }
 }

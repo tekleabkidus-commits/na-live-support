@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Admin;
 
+use App\Domain\Translations\Languages;
 use App\Domain\Webchat\Bundle\WidgetBundleResolver;
 use App\Domain\Webchat\Config\CustomerStrings;
 use App\Domain\Webchat\Config\VoiceNotes;
@@ -105,7 +106,7 @@ final class WidgetDesignerScreensController extends Controller
             'history' => $this->publisher->history($widget),
             'health' => $this->health->read($widget, CarbonImmutable::now('UTC')),
             'install' => $this->install->forWidget($widget),
-            'languages' => ['en', 'am'],
+            'languages' => app(Languages::class)->enabled(),
         ]);
     }
 
@@ -116,7 +117,7 @@ final class WidgetDesignerScreensController extends Controller
     public function preview(Request $request, string $widgetId): Response
     {
         $widget = $this->widget($widgetId);
-        $language = in_array($request->query('language'), ['en', 'am'], true) ? (string) $request->query('language') : 'en';
+        $language = in_array($request->query('language'), app(Languages::class)->enabled(), true) ? (string) $request->query('language') : 'en';
         $theme = in_array($request->query('theme'), ['light', 'dark'], true) ? (string) $request->query('theme') : 'light';
         $live = $this->reader->live($widget);
         $bundle = $this->bundles->forWidget($widget);
@@ -135,7 +136,7 @@ final class WidgetDesignerScreensController extends Controller
             'home' => ['band' => 'short'],
             'hours' => ['open' => true, 'opens_at' => null, 'timezone' => 'Africa/Addis_Ababa'],
             'language' => $language,
-            'languages' => ['en', 'am'],
+            'languages' => app(Languages::class)->enabled(),
             'strings' => CustomerStrings::for($language),
             'settings' => [
                 'agent_identity' => is_string($identity = $this->settings->get('widget.agent_identity')) ? $identity : 'first_name',

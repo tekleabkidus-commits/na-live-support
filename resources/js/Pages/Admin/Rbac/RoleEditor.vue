@@ -413,10 +413,7 @@ const totalKeyCount = computed(() => props.catalog.reduce((n, m) => n + m.keys.l
                                 >
                                     {{ entry.label }}
                                 </span>
-                                <RiskBadge
-                                    v-if="entry.high"
-                                    :label="copy.high_risk_badge ?? 'high-risk'"
-                                />
+                                <RiskBadge v-if="entry.high" :label="copy.high_risk_badge ?? ''" />
                                 <span
                                     class="ms-auto font-mono text-[10px]"
                                     :style="{ color: 'var(--ds-text-faint)' }"

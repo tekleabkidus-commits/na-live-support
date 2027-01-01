@@ -695,6 +695,14 @@ return [
         'owning_doc' => 'Doc04',
     ],
     [
+        // Doc 13 SEC-06, Doc 16 T-02: a visitor had their own chat sent to an address they typed. The address is not kept.
+        'action_key' => 'conversation.transcript_emailed',
+        'entity' => 'conversation',
+        'actor_types' => ['system'],
+        'required_fields' => ['conversation_id', 'lines'],
+        'owning_doc' => 'Doc16',
+    ],
+    [
         // FR-03: blocking changes what every pipeline does with this thread —
         // the reason is required, the actor may be staff or an automation.
         'action_key' => 'conversation.blocked',
@@ -2180,5 +2188,199 @@ return [
         'actor_types' => ['staff'],
         'required_fields' => ['hold_all_sends'],
         'owning_doc' => 'Doc14',
+    ],
+
+    // ── Doc 16 (White-label, settings, switches) ─────────────────────────────
+    [
+        // FR-12/SEC-01: one entry for each switch that moved, also for those that moved with another one.
+        'action_key' => 'features.toggled',
+        'entity' => 'feature_flag',
+        'actor_types' => ['staff'],
+        'required_fields' => ['key', 'old_value', 'new_value'],
+        'owning_doc' => 'Doc16',
+    ],
+    [
+        // FR-03/SEC-01: a publish and a rollback are the same act; `kind` says which, `changes` lists the fields.
+        'action_key' => 'branding.published',
+        'entity' => 'theme',
+        'actor_types' => ['staff'],
+        'required_fields' => ['version', 'kind', 'changes'],
+        'owning_doc' => 'Doc16',
+    ],
+    [
+        // FR-03: the draft is thrown away; the published look is untouched.
+        'action_key' => 'branding.draft_discarded',
+        'entity' => 'theme',
+        'actor_types' => ['staff'],
+        'required_fields' => ['base_version'],
+        'owning_doc' => 'Doc16',
+    ],
+    [
+        // EC-07: taking the draft from somebody who holds it.
+        'action_key' => 'branding.draft_taken_over',
+        'entity' => 'theme',
+        'actor_types' => ['staff'],
+        'required_fields' => ['previous_holder_id'],
+        'owning_doc' => 'Doc16',
+    ],
+    [
+        // SEC-06: what was taken in, and by its fingerprint.
+        'action_key' => 'branding.asset_uploaded',
+        'entity' => 'brand_asset',
+        'actor_types' => ['staff'],
+        'required_fields' => ['kind', 'sha256'],
+        'owning_doc' => 'Doc16',
+    ],
+    [
+        // FS-02: one email goes back to an earlier version by itself.
+        'action_key' => 'branding.email_template_pinned',
+        'entity' => 'email_template',
+        'actor_types' => ['staff'],
+        'required_fields' => ['template', 'pinned_version'],
+        'owning_doc' => 'Doc16',
+    ],
+    [
+        // FS-02: the email follows the published look again.
+        'action_key' => 'branding.email_template_released',
+        'entity' => 'email_template',
+        'actor_types' => ['staff'],
+        'required_fields' => ['template', 'pinned_version'],
+        'owning_doc' => 'Doc16',
+    ],
+    [
+        // EC-11: what the address book of the internet says about the sender.
+        'action_key' => 'branding.sender_state_changed',
+        'entity' => 'sender_domain',
+        'actor_types' => ['staff', 'system'],
+        'required_fields' => ['domain', 'old_state', 'new_state'],
+        'owning_doc' => 'Doc16',
+    ],
+    [
+        // FR-07: on, off, or offered to customers.
+        'action_key' => 'languages.changed',
+        'entity' => 'tenant_language',
+        'actor_types' => ['staff'],
+        'required_fields' => ['language', 'old_value', 'new_value'],
+        'owning_doc' => 'Doc16',
+    ],
+    [
+        // FR-06: `new_value` null is the way back to the shipped text.
+        'action_key' => 'translation.override_changed',
+        'entity' => 'translation_override',
+        'actor_types' => ['staff'],
+        'required_fields' => ['key', 'language', 'old_value', 'new_value'],
+        'owning_doc' => 'Doc16',
+    ],
+    [
+        // FR-06b: a text of the company's own, saved from the text page through its module's door.
+        'action_key' => 'translation.own_text_changed',
+        'entity' => 'operator_text',
+        'actor_types' => ['staff'],
+        'required_fields' => ['kind', 'which', 'language', 'old_value', 'new_value'],
+        'owning_doc' => 'Doc16',
+    ],
+    [
+        // EC-03: changes for texts a release took away, cleaned by a person.
+        'action_key' => 'translation.orphans_removed',
+        'entity' => 'translation_override',
+        'actor_types' => ['staff'],
+        'required_fields' => ['count', 'keys'],
+        'owning_doc' => 'Doc16',
+    ],
+    [
+        // FR-06: the file of a translator. Each text that changed has its own entry beside this one.
+        'action_key' => 'translation.imported',
+        'entity' => 'translation_override',
+        'actor_types' => ['staff'],
+        'required_fields' => ['rows', 'applied', 'refused'],
+        'owning_doc' => 'Doc16',
+    ],
+    [
+        // FR-06: the file for a translator left the platform.
+        'action_key' => 'translation.exported',
+        'entity' => 'translation_override',
+        'actor_types' => ['staff'],
+        'required_fields' => ['language', 'rows'],
+        'owning_doc' => 'Doc16',
+    ],
+    [
+        // FR-09: a colleague gave or took back their consent to SMS. Two digits, so that a wrong number can be recognised and not read.
+        'action_key' => 'notification.sms_consent_changed',
+        'entity' => 'user',
+        'actor_types' => ['staff'],
+        'required_fields' => ['consent', 'number_ends_with'],
+        'owning_doc' => 'Doc16',
+    ],
+    [
+        // FR-09: the middle layer.
+        'action_key' => 'notification.role_default_changed',
+        'entity' => 'notification_default',
+        'actor_types' => ['staff'],
+        'required_fields' => ['role_id', 'family', 'channel', 'old_value', 'new_value'],
+        'owning_doc' => 'Doc16',
+    ],
+    [
+        // FR-09/SEC-01/BR-06: who made it compulsory, and why.
+        'action_key' => 'notification.mandate_changed',
+        'entity' => 'notification_default',
+        'actor_types' => ['staff'],
+        'required_fields' => ['role_id', 'family', 'channel', 'mandated', 'reason'],
+        'owning_doc' => 'Doc16',
+    ],
+    [
+        // R-D10-2: a person took their own picture down. Putting one up is branding.asset_uploaded with its kind.
+        'action_key' => 'staff.picture_removed',
+        'entity' => 'user',
+        'actor_types' => ['staff'],
+        'required_fields' => ['asset_id'],
+        'owning_doc' => 'Doc16',
+    ],
+    [
+        // FR-13, BR-07: one field of the look came into the draft from a file. A picture is named by its number.
+        'action_key' => 'branding.draft_imported',
+        'entity' => 'theme',
+        'actor_types' => ['staff'],
+        'required_fields' => ['field', 'old_value', 'new_value'],
+        'owning_doc' => 'Doc16',
+    ],
+    [
+        // FR-13: the configuration left the platform (never a secret, T-07).
+        'action_key' => 'config.exported',
+        'entity' => 'config_transfer',
+        'actor_types' => ['staff'],
+        'required_fields' => ['file_name', 'counts'],
+        'owning_doc' => 'Doc16',
+    ],
+    [
+        // FR-13/SEC-01: the run as one act. Each row that was applied has its own entry beside this one (BR-07).
+        'action_key' => 'config.imported',
+        'entity' => 'config_transfer',
+        'actor_types' => ['staff'],
+        'required_fields' => ['file_name', 'source', 'counts'],
+        'owning_doc' => 'Doc16',
+    ],
+    [
+        // SEC-01, four eyes: the change waits for a second person.
+        'action_key' => 'change.requested',
+        'entity' => 'pending_change',
+        'actor_types' => ['staff'],
+        'required_fields' => ['action', 'summary'],
+        'owning_doc' => 'Doc16',
+    ],
+    [
+        // SEC-01, four eyes: the second person's yes or no.
+        'action_key' => 'change.decided',
+        'entity' => 'pending_change',
+        'actor_types' => ['staff'],
+        'required_fields' => ['action', 'decision'],
+        'owning_doc' => 'Doc16',
+    ],
+    [
+        // B6-S16: "Hold all sends", with the reason the person gave. The setting's own entry stands beside it.
+        'action_key' => 'messaging.hold_all.changed',
+        'entity' => 'stop_control',
+        'actor_types' => ['staff'],
+        'required_fields' => ['held', 'reason'],
+        'owning_doc' => 'Doc16',
     ],
 ];

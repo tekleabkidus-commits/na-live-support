@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import StopButton from '../Backoffice/StopButton.vue';
 import { Link } from '@inertiajs/vue3';
 // SESSION-F1 [B8] — the Settings › AI shell the frozen B8-S04…S10 frames draw
 // (B6-S11 law, context only): one panel with the crumb bar "Settings · AI · Page"
@@ -40,7 +41,7 @@ defineProps<{
                     <span aria-hidden="true">·</span>
                     <span>{{ extra }}</span>
                 </template>
-                <span class="ai-crumb-right"><slot name="chip" /></span>
+                <span class="ai-crumb-right"><slot name="chip" /><StopButton /></span>
             </div>
 
             <!-- K04 (B8-S11 §D): the empty state is a to-do list with its finished rows showing -->

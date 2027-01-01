@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Webchat\Designer;
 
+use App\Domain\Translations\Languages;
 use App\Domain\Webchat\Config\WidgetConfigReader;
 use App\Domain\Webchat\Visitor\VisitorConversation;
 use App\Events\Webchat\WidgetConfigPush;
@@ -15,6 +16,7 @@ use App\Support\Theme\ContrastValidator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 
 /**
  * Doc 13 FR-20 / NFR-04 / EC-11 (S13 step 10): versioned publishes with instant rollback.
@@ -79,7 +81,7 @@ final class WidgetConfigPublisher
             'content.shortcuts.*.target' => ['required', 'string', 'max:500'],
             'content.tabs.home' => ['required', 'boolean'],
             'content.tabs.help' => ['required', 'boolean'],
-            'content.default_language' => ['nullable', 'in:en,am'],
+            'content.default_language' => ['nullable', Rule::in(app(Languages::class)->forCustomers())],
             'content.pre_chat_form_id' => ['nullable', 'uuid'],
             'content.pre_chat_mode' => ['required', 'in:off,optional,required'],
             'content.offline_form_id' => ['nullable', 'uuid'],

@@ -10,6 +10,7 @@ use App\Domain\Telegram\Bots\BotProvisioner;
 use App\Domain\Telegram\Bots\BotRefused;
 use App\Domain\Telegram\Direct\TemplateEditor;
 use App\Domain\Telegram\Direct\TemplateResolver;
+use App\Domain\Translations\Languages;
 use App\Domain\Telegram\ModePolicy;
 use App\Models\TelegramBot;
 use App\Support\Audit\AuditActor;
@@ -112,7 +113,7 @@ final class BotAdminController
             'mode' => $input['mode'],
             // BR-06: a business bot answers who writes to it directly with this message. Without it they get no answer.
             'redirect_missing' => $input['mode'] === 'business' && array_any(
-                TemplateEditor::LANGUAGES,
+                app(Languages::class)->forCustomers(),
                 static fn (string $language): bool => in_array('redirect', $templates->missing($bot->id, $language), true),
             ),
         ]);

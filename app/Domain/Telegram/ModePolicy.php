@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Telegram;
 
+use App\Domain\Notifications\NotificationGate;
 use App\Domain\Telegram\Bots\BotRefused;
 use App\Domain\Telegram\Direct\TemplateResolver;
 use App\Support\Events\CausationTrace;
@@ -28,11 +29,7 @@ use Illuminate\Support\Facades\Log;
  */
 final class ModePolicy
 {
-    public function __construct(
-        private readonly TemplateResolver $templates,
-        private readonly EventPublisher $events,
-        private readonly TenantContext $context,
-    ) {}
+    public function __construct(private readonly TemplateResolver $templates, private readonly NotificationGate $notices) {}
 
     /** Whether an update of the given line (business|direct) is CONFIGURED for this mode. */
     public function classifyInbound(string $mode, string $line): string
@@ -52,25 +49,7 @@ final class ModePolicy
             'bot_id' => $botId,
             'connection_id' => $connectionId,
         ]);
-        if ($connectionId === null) {
-            return;
-        }
-
-        // The bell of the people who manage bots (notify.telegram.misconfigured_source), once a day
-        // for each account: a busy account must not ring for every message. Two messages at the same
-        // moment can ring twice.
-        DB::transaction(function () use ($connectionId): void {
-            $today = DB::selectOne("SELECT to_char(clock_timestamp(), 'YYYY-MM-DD') AS day");
-            $day = CausationTrace::idFor('telegram-unconfigured-source', $connectionId, is_object($today) && is_string($today->day ?? null) ? $today->day : '');
-            if (! CausationTrace::seen('telegram.connection.notified', $day)) {
-                $this->events->publish('telegram.connection.notified', [
-                    'tenant_id' => $this->context->tenantId(),
-                    'connection_id' => $connectionId,
-                    'state' => 'unconfigured_source',
-                    'delivery' => 'immediate',
-                ], $day);
-            }
-        });
+        $this->notices->tellHoldersOnceADay('telegram.bots.manage', 'notify.telegram.misconfigured_source', $botId, ['bot_id' => $botId]);
     }
 
     /**

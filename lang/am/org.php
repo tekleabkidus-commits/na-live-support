@@ -96,6 +96,8 @@ return [
         'fallback_nearest_body' => 'የቋንቋ መስፈርቱ ይወርዳል፤ በትንሽ ጫና ያለው ወኪል ይወስዳል።',
         'holding_now' => 'አሁን :count ትኬቶች ለመዛመድ እየጠበቁ ናቸው።',
         'boosts_title' => 'የቅድሚያ ማበልጸጊያዎች',
+        'boost_up' => ':name ወደ ላይ አንሳ',
+        'boost_down' => ':name ወደ ታች አውርድ',
         'starvation_label' => 'የመራብ ገደብ',
         'starvation_caption' => 'ከ30 ደቂቃ ጥበቃ በኋላ ማንኛውም ትኬት ወረፋውን ይዘላል። ሁልጊዜ በርቷል።',
         'vip_warning' => '▲ ምንጩን ያረጋግጡ',

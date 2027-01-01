@@ -270,11 +270,17 @@ it('BR-07: the same pull-in recurring ≥ routing.pull_in.recurrence_hint (3) ti
     [, , $queue, $granter] = pullInScene();
     $agent = s7Actor(['tickets.view'], 'All', 'S7 Recurring Agent');
     $hints = [];
+    $told = [];
+    $supervisor = s7Actor(['tickets.view', 'reports.supervisor.live'], 'All', 'S7 Floor Supervisor');
     for ($i = 1; $i <= 3; $i++) {
         $hints[] = app(PullIn::class)->create($granter, $queue, $agent->identifier(), null, sprintf('Recurring pull-in #%d fixture reason.', $i))['hint'];
+        $told[] = array_column(app(App\Domain\Notifications\Recipients::class)->of('queue.temporary_grant.created', ['queue_id' => $queue, 'user_id' => $agent->identifier()]), 'user', 'category');
         app(PullIn::class)->end($granter, $queue, $agent->identifier());
     }
     expect($hints)->toBe([null, null, 'routing.notify.pull_in_recurring']);
+    // Doc 16 H-12: the person always hears of it; who can make it lasting hears of it when it keeps happening.
+    $person = ['notify.inbox.pulled_in' => $agent->identifier()];
+    expect($told)->toBe([$person, $person, $person + ['notify.routing.pull_in_recurring' => $supervisor->identifier()]]);
     expect(DB::table('queue_members')->where('queue_id', $queue)->where('user_id', $agent->identifier())->where('kind', 'direct')->count())->toBe(0, 'BR-07: the hint converted a pull-in')
         ->and(DB::table('queue_members')->where('queue_id', $queue)->where('user_id', $agent->identifier())->where('kind', 'temporary')->count())->toBe(3);
     expect(__('routing.notify.pull_in_recurring', [], 'en'))->not->toBe('routing.notify.pull_in_recurring')

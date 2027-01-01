@@ -46,3 +46,34 @@ for (const scheme of ['light', 'dark'] as const) {
         await expect(panel.locator('.nlw-band span').last()).not.toHaveText('');
     });
 }
+
+// Doc 16 FR-01: a company's color is chosen on white. At night the chat takes the shade of it that reads.
+for (const [scheme, color] of [
+    ['light', '#7a1fa2'],
+    ['dark', '#b75ce0'],
+] as const) {
+    test(`the color of the company reads in the ${scheme} chat`, async ({ page }) => {
+        await page.emulateMedia({ colorScheme: scheme });
+        await page.addInitScript(() => {
+            const real = window.fetch;
+            window.fetch = async (...asked) => {
+                const answer = await real(...asked);
+                const url = asked[0] instanceof Request ? asked[0].url : String(asked[0]);
+                if (!url.includes('/api/widget/v1/config') || !answer.ok) return answer;
+                const json = (await answer.json()) as {
+                    config: { appearance: { brand: Record<string, string> | null } };
+                };
+                json.config.appearance.brand = { accent: '#7a1fa2', accent_dark: '#b75ce0' };
+                return new Response(JSON.stringify(json), answer);
+            };
+        });
+        const { panel } = await openWidget(page);
+        const accent = () =>
+            panel
+                .locator('html')
+                .evaluate((html) => html.style.getPropertyValue('--ds-accent').trim());
+        await expect.poll(accent).toBe(color);
+        const results = await new AxeBuilder({ page }).include('iframe#nlw-panel').analyze();
+        expect(results.violations.filter((v) => v.id === 'color-contrast')).toEqual([]);
+    });
+}

@@ -47,6 +47,9 @@ abstract class TestCase extends BaseTestCase
 
         $this->failFastInsteadOfHanging();
 
+        // Doc 16: a process may keep a company's switches, theme and texts for two seconds; a test keeps nothing.
+        \App\Support\Cache\HeldCopy::flushHere();
+
         DB::connection('pgsql')->beginTransaction();
     }
 

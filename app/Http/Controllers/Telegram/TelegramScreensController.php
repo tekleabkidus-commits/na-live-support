@@ -4,12 +4,16 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Telegram;
 
+use App\Domain\Settings\PendingChanges;
+use App\Domain\Settings\SettingsCatalog;
+use App\Domain\Settings\SettingsPage;
 use App\Domain\Telegram\Direct\MenuDesigner;
 use App\Domain\Telegram\Direct\MenuEditor;
 use App\Domain\Telegram\Direct\MenuTargets;
 use App\Domain\Telegram\Direct\TemplateEditor;
 use App\Domain\Telegram\Direct\TemplateResolver;
 use App\Domain\Telegram\Window\WindowObservations;
+use App\Domain\Translations\Languages;
 use App\Models\TelegramBot;
 use App\Models\User;
 use App\Support\Audit\AuditActor;
@@ -143,8 +147,11 @@ final class TelegramScreensController
         return $user instanceof User ? $this->capabilities->for($user, $page) : [];
     }
 
-    /** B6-S03 (D01–D04): the reply window, a company setting with what Telegram has shown about it. */
-    public function window(Request $request, SettingsRepository $settings, WindowObservations $observations): Response
+    /**
+     * B6-S03 (D01–D04): the reply window, with what Telegram has shown about it. Its keys are rows of the settings
+     * engine (Doc 16 FR-08), shown where the window is explained.
+     */
+    public function window(Request $request, SettingsPage $settings, SettingsCatalog $catalog, PendingChanges $pending, WindowObservations $observations): Response
     {
         $bots = $this->activeBots();
         $staging = ! app()->environment('production');
@@ -153,10 +160,10 @@ final class TelegramScreensController
             't' => __('telegram.ui.window'),
             ...$this->frame($request, 'reply-window'),
             'can' => $this->can($request, 'Admin/Telegram/WindowSettings'),
-            'hours' => $this->setting($settings, 'telegram.business.window_hours'),
-            'notify' => $this->setting($settings, 'telegram.window.closing_notify'),
-            // FR-22 fixes this number for everybody (settings registry: tenant_editable false), so it is shown and not asked.
-            'closingHours' => $settings->get('telegram.window.closing_hours'),
+            'rows' => fn (): array => $settings->rows(array_map($catalog->find(...), ['telegram.business.window_hours', 'telegram.window.closing_hours', 'telegram.window.closing_notify'])),
+            'may' => $this->can($request, 'Admin/Settings/Group')['settings.edit'] ?? false,
+            'fourEyes' => $pending->needed(),
+            'copy' => __('settings.screen'), 'shell' => __('settings.shell'), 'words' => ['confirm' => __('settings.confirm')],
             'mostHours' => $observations->mostHours(),
             'record' => $observations->latest(),
             'bots' => array_map(static fn (TelegramBot $bot): array => ['username' => $bot->username, 'mode' => $bot->mode], $bots),
@@ -184,17 +191,18 @@ final class TelegramScreensController
             'options' => $options,
             'suggestions' => $menus->suggestions($options),
             // AC-08: the previews show the very lines that the bot puts around the menu (BotTurn::menu, BotReply).
-            'botLines' => array_combine(TemplateEditor::LANGUAGES, array_map(static fn (string $language): array => [
+            'botLines' => Languages::each(['en', 'am'], static fn (string $language): array => [
                 'above' => __('telegram.bot.menu', [], $language),
                 'below' => __('workflow.flow.choose_number', [], $language),
-            ], TemplateEditor::LANGUAGES)),
+            ]),
             'limits' => ['buttons' => MenuDesigner::MAX_BUTTONS, 'row' => MenuDesigner::MAX_ROW, 'label' => MenuEditor::MAX_LABEL, 'note' => MenuEditor::MAX_NOTE],
         ]);
     }
 
     /** B6-S05 (E07–E11): templates, variables, commands, the /language gate. */
-    public function templates(Request $request, TemplateEditor $templates, TemplateResolver $resolver, MenuEditor $menus, ?string $botId = null): Response
+    public function templates(Request $request, TemplateEditor $templates, TemplateResolver $resolver, MenuEditor $menus, Languages $known, ?string $botId = null): Response
     {
+        $languages = $known->enabled();
         [$bot, $bots] = $this->chosenBot($botId);
         $model = $bot === null ? null : TelegramBot::query()->find($bot['id']);
 
@@ -205,20 +213,18 @@ final class TelegramScreensController
             'bots' => $bots,
             'requiredKeys' => TemplateResolver::REQUIRED_KEYS,
             'switchedKeys' => TemplateResolver::SWITCHED,
+            'languages' => $languages,
             'templates' => $model === null ? [] : $templates->state($model),
             // §14: what keeps a language out of /language. The same rule the bot itself asks (CommandHandler).
-            'missing' => $model === null ? [] : array_combine(
-                TemplateEditor::LANGUAGES,
-                array_map(static fn (string $language): array => $resolver->missing($model->id, $language), TemplateEditor::LANGUAGES),
-            ),
+            'missing' => $model === null ? [] : Languages::each($languages, static fn (string $language): array => $resolver->missing($model->id, $language)),
             'menuInEnglish' => $model === null ? 0 : MenuEditor::untranslated($menus->state($model->id)['live']),
             'commands' => ['start', 'menu', 'status', 'human', 'language'],
             'variables' => TemplateEditor::VARIABLES,
             // The preview fills the braces in the language of the message, not of the reader.
-            'samples' => array_combine(TemplateEditor::LANGUAGES, array_map(static fn (string $language): array => [
+            'samples' => Languages::each($languages, static fn (string $language): array => [
                 'first_name' => trans('telegram.ui.templates.sample_first_name', [], $language),
                 'queue_wait' => trans('telegram.ui.templates.sample_queue_wait', [], $language),
-            ], TemplateEditor::LANGUAGES)),
+            ]),
             'maxLength' => TemplateEditor::MAX_LENGTH,
         ]);
     }
@@ -257,26 +263,6 @@ final class TelegramScreensController
         $user = $request->user();
 
         return ['nav' => $this->shellWords(), 'shared' => __('telegram.ui.shared'), 'tabs' => $user instanceof User ? $this->nav->tabs($user, $page) : []];
-    }
-
-    /**
-     * One setting with its provenance line (Doc 01 §8): the value, who changed it and when, and the version that a
-     * save has to name (EC-06).
-     *
-     * @return array{value: mixed, version: int|null, changed: bool, by: string|null, at: string|null}
-     */
-    private function setting(SettingsRepository $settings, string $key): array
-    {
-        $row = DB::table('tenant_settings as s')->leftJoin('users as u', 'u.id', '=', 's.updated_by')
-            ->where('s.key', $key)->first(['s.updated_at', 'u.name']);
-
-        return [
-            'value' => $settings->get($key),
-            'version' => $settings->version($key),
-            'changed' => $row !== null,
-            'by' => $row !== null && is_string($row->name) ? $row->name : null,
-            'at' => $row === null ? null : $this->iso($row->updated_at),
-        ];
     }
 
     /**

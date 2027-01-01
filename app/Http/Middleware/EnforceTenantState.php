@@ -6,6 +6,8 @@ namespace App\Http\Middleware;
 
 use App\Domain\Foundation\Tenancy\ReadOnlyDoors;
 use App\Domain\Foundation\Tenancy\TenantState;
+use App\Domain\Modules\ModuleOffAnswer;
+use App\Domain\Translations\TextHits;
 use App\Models\Tenant;
 use App\Support\Problem\ErrorCode;
 use App\Support\Problem\ProblemDetails;
@@ -40,7 +42,11 @@ final class EnforceTenantState
     /** In the fresh session of somebody who was just signed out: why (read by ShareStanding). */
     public const CLOSED_STATE = 'auth.tenant_closed';
 
-    public function __construct(private readonly TenantContext $context, private readonly ReadOnlyDoors $doors) {}
+    public function __construct(
+        private readonly TenantContext $context,
+        private readonly ReadOnlyDoors $doors,
+        private readonly ModuleOffAnswer $modules,
+    ) {}
 
     /**
      * @param  Closure(Request): Response  $next
@@ -97,7 +103,11 @@ final class EnforceTenantState
             }
         }
 
-        return $next($request);
+        // Doc 16 FR-12: every company door passes here, so a module that is off is off everywhere.
+        $answer = $this->modules->for($request) ?? $next($request);
+        app(TextHits::class)->hold(); // which texts were reached, while the company is still bound (Doc 16 US-07)
+
+        return $answer;
     }
 
     /**

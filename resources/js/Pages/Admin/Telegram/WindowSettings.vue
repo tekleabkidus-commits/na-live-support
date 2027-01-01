@@ -1,23 +1,17 @@
 <script setup lang="ts">
-// B6-S03 — the reply window (FR-21/FR-22, BR-05; rows D01–D04). Two values are the company's:
-// the hours, and whether the assignee is notified. They are saved through the settings door
-// (Doc 01 FR-07: checked, audited, one version per save). What Telegram has shown stands next to
-// the number, because it wins over it. Read-only under 1024 px (row J19).
-import { computed, ref, watch } from 'vue';
-import { router } from '@inertiajs/vue3';
+// B6-S03 — the reply window (FR-21/FR-22, BR-05; rows D01–D04). Its values are rows of the settings engine
+// (Doc 16 FR-08), so four eyes, history and "back to the default" work as everywhere. What Telegram has
+// shown stands below them, because it wins over the number. Read-only under 1024 px (row J19).
+import { computed } from 'vue';
+import SettingConfirm from '@/Components/Settings/SettingConfirm.vue';
+import SettingRow, { type Row } from '@/Components/Settings/SettingRow.vue';
+import { useSettingRows } from '@/Components/Settings/settingRows';
+import { choice, text, type Texts } from '@/Components/Settings/screens';
 import SimulateExpiry from '../../../Components/Telegram/SimulateExpiry.vue';
 import TelegramScreen from '../../../Components/Telegram/TelegramScreen.vue';
 import WindowChip from '../../../Components/Telegram/WindowChip.vue';
-import { fill, useLeaveGuard, useWide, when } from '../../../Components/Telegram/designer';
-import { useTelegramAdmin } from '../../../Components/Telegram/telegramAdmin';
+import { fill, useWide, when } from '../../../Components/Telegram/designer';
 
-type Setting<T> = {
-    value: T;
-    version: number | null;
-    changed: boolean;
-    by: string | null;
-    at: string | null;
-};
 type Observation = {
     account: string;
     at: string;
@@ -27,9 +21,12 @@ type Observation = {
 };
 
 const props = defineProps<{
-    hours: Setting<number>;
-    notify: Setting<boolean>;
-    closingHours: number;
+    rows: Row[];
+    may: boolean;
+    fourEyes: boolean;
+    copy: Texts;
+    shell: Texts;
+    words: Texts;
     mostHours: number | null; // BR-05: no connected account can use more than this
     record: Observation[];
     bots: { username: string; mode: 'direct' | 'business' | 'hybrid' }[];
@@ -43,27 +40,18 @@ const props = defineProps<{
     tabs: { key: string; href: string; label: string; active: boolean }[];
 }>();
 
-const DEFAULT_HOURS = 24;
 const wide = useWide();
 const readonly = computed(() => !wide.value);
-const canEdit = computed(() => !readonly.value && (props.can['settings.edit'] ?? false));
-const hours = ref<number | string>(props.hours.value);
-watch(
-    () => [props.hours.value, props.hours.version],
-    () => (hours.value = props.hours.value),
-);
-const { busy, notice, problem, errors, send } = useTelegramAdmin(() => props.shared.failed ?? '');
-
-const max = computed(() => props.mostHours ?? DEFAULT_HOURS);
-const unsaved = computed(() => Number(hours.value) !== props.hours.value || hours.value === '');
-const outOfRange = computed(
-    () =>
-        hours.value === '' ||
-        !Number.isInteger(Number(hours.value)) ||
-        Number(hours.value) < 1 ||
-        Number(hours.value) > max.value,
-);
-useLeaveGuard(unsaved);
+const canEdit = computed(() => !readonly.value && props.may);
+const says = (key: string, vars: Record<string, string | number> = {}): string =>
+    text(props.copy, key, vars);
+const desk = useSettingRows({
+    rows: () => props.rows,
+    shell: () => props.shell,
+    say: says,
+    reload: ['rows', 'mostHours', 'record'],
+});
+const { chosen, panels, problems, waits, note, busy, changes, partly } = desk;
 const applies = computed(() => props.bots.some((b) => b.mode !== 'direct'));
 
 /** Accounts whose learned limit is under the number in force: there the number does not count. */
@@ -71,7 +59,8 @@ const capped = computed(() => {
     const shortest = new Map<string, number>();
     for (const o of props.record.filter((r) => r.limits))
         shortest.set(o.account, Math.min(o.observed_seconds, shortest.get(o.account) ?? Infinity));
-    return [...shortest].filter(([, seconds]) => seconds < props.hours.value * 3600);
+    const hours = Number(props.rows.find((r) => r.key === 'telegram.business.window_hours')?.value);
+    return [...shortest].filter(([, seconds]) => seconds < hours * 3600);
 });
 const duration = (seconds: number): string =>
     fill(props.t.duration, {
@@ -79,37 +68,7 @@ const duration = (seconds: number): string =>
         m: Math.floor((seconds % 3600) / 60),
     });
 
-async function save(key: string, setting: Setting<unknown>, value: unknown): Promise<boolean> {
-    const answer = await send(key, 'PUT', `/api/staff/settings/${key}`, {
-        value,
-        version: setting.version,
-    });
-    // Also after a refusal: it may say that a colleague was faster.
-    router.reload({ only: ['hours', 'notify', 'mostHours', 'record'] });
-    return answer !== null;
-}
-async function saveHours(): Promise<void> {
-    if (await save('telegram.business.window_hours', props.hours, Number(hours.value)))
-        notice.value = props.t.saved ?? '';
-}
-async function saveNotify(e: Event): Promise<void> {
-    const box = e.target as HTMLInputElement;
-    if (await save('telegram.window.closing_notify', props.notify, box.checked))
-        notice.value = props.t.notify_saved ?? '';
-    else box.checked = props.notify.value;
-}
-async function reset(): Promise<void> {
-    const answer = await send(
-        'reset',
-        'DELETE',
-        '/api/staff/settings/telegram.business.window_hours',
-    );
-    router.reload({ only: ['hours', 'mostHours', 'record'] });
-    if (answer) notice.value = props.t.saved ?? '';
-}
-
 const pane = { borderColor: 'var(--ds-border)', background: 'var(--ds-panel-bg)' };
-const quiet = { borderColor: 'var(--ds-border-strong)', color: 'var(--ds-text-secondary)' };
 const muted = { color: 'var(--ds-text-secondary)' };
 const warn = {
     borderColor: 'var(--ds-warn-text)',
@@ -129,8 +88,8 @@ const chips = computed(() => ({
         :title="t.title ?? ''"
         :subtitle="t.intro ?? ''"
         :tabs="tabs"
-        :notice="notice"
-        :problem="errors.value ? '' : problem"
+        notice=""
+        problem=""
     >
         <div class="max-w-[760px]">
             <p
@@ -164,110 +123,51 @@ const chips = computed(() => ({
                 >
             </div>
 
-            <!-- D01 — window_hours with its provenance (Doc 01 §8) -->
-            <section data-frame="D01" class="mt-5 rounded-xl border p-5" :style="pane">
-                <form novalidate @submit.prevent="saveHours">
-                    <div class="flex items-start justify-between gap-4">
-                        <div class="min-w-0">
-                            <label class="block text-sm font-medium" for="win-hours">{{
-                                t.window_hours_label
-                            }}</label>
-                            <p class="mt-0.5 text-xs" :style="muted">{{ t.window_hours_help }}</p>
-                        </div>
-                        <span class="flex flex-none items-center gap-2 text-sm">
-                            <input
-                                id="win-hours"
-                                v-model="hours"
-                                type="number"
-                                inputmode="numeric"
-                                min="1"
-                                :max="max"
-                                step="1"
-                                :readonly="!canEdit"
-                                :aria-invalid="
-                                    (unsaved && outOfRange) || errors.value ? true : undefined
-                                "
-                                aria-describedby="win-hours-bounds win-hours-problem"
-                                data-setting="window_hours"
-                                class="min-h-[44px] w-20 rounded-lg border px-3 py-2 text-end text-sm"
-                                :style="{
-                                    borderColor:
-                                        (unsaved && outOfRange) || errors.value
-                                            ? 'var(--ds-danger-text)'
-                                            : 'var(--ds-border-strong)',
-                                    background: canEdit
-                                        ? 'var(--ds-panel-bg)'
-                                        : 'var(--ds-inset-bg)',
-                                    color: 'var(--ds-text-primary)',
-                                }"
-                            />
-                            {{ t.hours_unit }}
-                        </span>
-                    </div>
-                    <p id="win-hours-bounds" class="mt-2 text-[11px]" :style="muted">
-                        {{ fill(t.window_hours_bounds, { max }) }}
-                        <template v-if="mostHours === null">· {{ t.range_why }}</template>
-                    </p>
-                    <p
-                        id="win-hours-problem"
-                        role="alert"
-                        class="text-xs"
-                        :style="{ color: 'var(--ds-danger-text)' }"
+            <!-- D01, D02 — the keys of this screen, each the same row as on the settings pages (Doc 16 FR-08) -->
+            <section data-frame="D01" class="mt-5 text-[13px] leading-normal">
+                <p v-if="partly" class="set-bad" role="alert">{{ partly }}</p>
+                <p v-else-if="note" class="set-good" role="status" data-testid="saved">
+                    {{ note }}
+                </p>
+                <div class="set-card">
+                    <SettingRow
+                        v-for="row in rows"
+                        :key="row.key"
+                        :row="row"
+                        :copy="copy"
+                        :data-setting="row.key"
+                        :model-value="row.key in chosen ? chosen[row.key] : row.value"
+                        :changed="row.key in chosen"
+                        :may="canEdit"
+                        :panel="panels[row.key]"
+                        :problem="problems[row.key]"
+                        :waiting="waits[row.key]"
+                        @update:model-value="desk.change(row, $event)"
+                        @reset="desk.reset(row)"
+                    />
+                </div>
+                <p v-if="mostHours === null" class="mt-2 text-[11px]" :style="muted">
+                    {{ t.range_why }}
+                </p>
+                <div v-if="canEdit && changes.length" class="set-acts mt-3">
+                    <button
+                        type="button"
+                        class="set-btn p"
+                        :disabled="busy"
+                        data-testid="save"
+                        @click="desk.save"
                     >
-                        {{ errors.value || (unsaved && outOfRange ? fill(t.range, { max }) : '') }}
-                    </p>
-                    <div v-if="unsaved && canEdit" class="mt-3 flex flex-wrap items-center gap-2">
-                        <span class="text-xs" :style="muted">{{
-                            fill(t.unsaved, { value: props.hours.value })
-                        }}</span>
-                        <button
-                            type="button"
-                            data-action="discard"
-                            class="ms-auto min-h-[44px] rounded-lg border px-4 text-sm font-medium"
-                            :style="quiet"
-                            @click="hours = props.hours.value"
-                        >
-                            {{ t.discard }}
-                        </button>
-                        <button
-                            type="submit"
-                            data-action="save-hours"
-                            :disabled="outOfRange || busy !== ''"
-                            class="min-h-[44px] rounded-lg px-4 text-sm font-semibold"
-                            :style="
-                                outOfRange || busy
-                                    ? { background: 'var(--ds-inset-bg)', ...muted }
-                                    : {
-                                          background: 'var(--ds-accent)',
-                                          color: 'var(--ds-accent-contrast)',
-                                      }
-                            "
-                        >
-                            {{ busy === 'telegram.business.window_hours' ? t.saving : t.save }}
-                        </button>
-                    </div>
-                    <div v-else class="mt-2 flex flex-wrap items-center gap-3 text-[11px]">
-                        <span data-testid="provenance" :style="muted">{{
-                            props.hours.changed
-                                ? fill(t.changed_by, {
-                                      name: props.hours.by ?? '',
-                                      when: when(props.hours.at),
-                                  })
-                                : t.is_default
-                        }}</span>
-                        <button
-                            v-if="props.hours.changed && canEdit && max >= DEFAULT_HOURS"
-                            type="button"
-                            data-action="reset-hours"
-                            :disabled="busy !== ''"
-                            class="min-h-[44px] rounded-lg border px-3 text-xs font-medium"
-                            :style="quiet"
-                            @click="reset"
-                        >
-                            {{ t.reset }}
-                        </button>
-                    </div>
-                </form>
+                        {{ busy ? says('saving') : choice(says('save'), changes.length) }}
+                    </button>
+                    <button
+                        type="button"
+                        class="set-btn"
+                        data-testid="discard"
+                        @click="desk.discard"
+                    >
+                        {{ says('discard') }}
+                    </button>
+                </div>
 
                 <!-- D02 — Telegram allows less: said beside the number it overrules -->
                 <div
@@ -283,24 +183,11 @@ const chips = computed(() => ({
                 </div>
             </section>
 
-            <!-- D03 — the warning, and what an agent sees -->
+            <SettingConfirm :desk="desk" :words="words" :four-eyes="fourEyes" />
+
+            <!-- D03 — what an agent sees -->
             <section data-frame="D03" class="mt-5 rounded-xl border p-5" :style="pane">
-                <h2 class="text-sm font-medium">{{ t.closing_title }}</h2>
-                <p class="mt-0.5 text-xs" :style="muted">
-                    {{ fill(t.closing_help, { hours: closingHours }) }}
-                </p>
-                <label class="mt-2 flex min-h-[44px] items-center gap-2 text-sm">
-                    <input
-                        type="checkbox"
-                        data-setting="closing_notify"
-                        class="size-4 flex-none"
-                        :checked="notify.value"
-                        :disabled="!canEdit || busy !== ''"
-                        @change="saveNotify"
-                    />
-                    {{ t.notify_label }}
-                </label>
-                <h3 class="mt-3 text-xs font-semibold">{{ t.preview_title }}</h3>
+                <h2 class="text-sm font-medium">{{ t.preview_title }}</h2>
                 <div class="mt-2 flex flex-wrap items-center gap-2">
                     <WindowChip :expires-at="samples.open" state="open" :labels="chips" />
                     <WindowChip :expires-at="samples.closing" state="closing" :labels="chips" />
@@ -349,3 +236,5 @@ const chips = computed(() => ({
         </div>
     </TelegramScreen>
 </template>
+
+<style src="../../../../css/settings.css"></style>

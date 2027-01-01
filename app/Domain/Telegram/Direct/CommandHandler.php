@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Telegram\Direct;
 
+use App\Domain\Translations\Languages;
 use App\Support\Events\EventPublisher;
 use App\Support\Tenancy\TenantContext;
 use Illuminate\Support\Facades\DB;
@@ -28,6 +29,7 @@ final class CommandHandler
         private readonly EventPublisher $events,
         private readonly TenantContext $context,
         private readonly TemplateResolver $templates,
+        private readonly Languages $languages,
     ) {}
 
     /**
@@ -91,8 +93,8 @@ final class CommandHandler
     }
 
     /**
-     * FR-25 /language + §14: only languages whose template set is COMPLETE are
-     * offered. "Complete" = every FR-28 message exists for that bot in that
+     * FR-25 /language + §14: of the languages this company offers its customers (Doc 16 FR-07), only
+     * those whose template set is COMPLETE. "Complete" = every FR-28 message exists for that bot in that
      * language, in the operator's wording or the shipped one (ADR 0080).
      *
      * @return list<string>
@@ -100,7 +102,7 @@ final class CommandHandler
     public function availableLanguages(string $botId): array
     {
         return array_values(array_filter(
-            TemplateEditor::LANGUAGES,
+            $this->languages->forCustomers(),
             fn (string $language): bool => $this->templates->missing($botId, $language) === [],
         ));
     }

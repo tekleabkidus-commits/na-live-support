@@ -150,6 +150,13 @@ final class ComposerController extends Controller
             return ProblemDetails::response(ErrorCode::BlankVariable, 422, (string) __(ErrorCode::BlankVariable->titleI18nKey()), extra: ['unresolved' => $blank]);
         }
 
+        // Doc 16 FR-12: the module of this chat is off, so nothing new is taken for it. The text stays
+        // with the person who wrote it; the same words go when the module is on again.
+        $module = app(\App\Domain\Modules\ModuleGate::class)->offModuleOf($conversation->channel);
+        if ($module !== null) {
+            return app(\App\Domain\Modules\ModuleOffAnswer::class)->problem($module);
+        }
+
         // ADR 0045: the ticket on the page, else the newest live one — inside the person's scope. A
         // ticket outside it is not claimed, not opened again and not named (C-10).
         $ticket = $this->ticketFor($user, $conversationId, $about);

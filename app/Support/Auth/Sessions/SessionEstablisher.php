@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Support\Auth\Sessions;
 
+use App\Domain\Auth\Devices\NewDeviceNotice;
 use App\Domain\Auth\Lockout\LockoutManager;
 use App\Domain\Auth\Login\LoginRecorder;
 use App\Models\User;
@@ -37,6 +38,7 @@ final class SessionEstablisher
         private readonly SessionLifetimePolicy $lifetime,
         private readonly DeviceRegistrar $devices,
         private readonly SessionMetadataStore $sessionMetadata,
+        private readonly NewDeviceNotice $newDevice,
     ) {}
 
     /**
@@ -118,10 +120,10 @@ final class SessionEstablisher
             'signed_in_at' => $now->toIso8601String(),
         ]);
 
-        // T-03's notice itself is deferred with the notification pipeline
-        // (Docs 07/14); newDevice is recorded so the trail already says when a
-        // machine was first seen.
         $this->recorder->succeeded($user, $request, deviceId: $device->identifier(), newDevice: $newDevice);
+        if ($newDevice) {
+            $this->newDevice->tell($user, $device, $request); // T-03: the owner of the account hears of it by email
+        }
 
         $response = $request->expectsJson()
             // No tenant id, no workspace name, no candidate count: a successful

@@ -24,6 +24,7 @@ use App\Domain\Macros\PaletteReader;
 use App\Domain\Sla\ExampleSentence;
 use App\Domain\Sla\Policies\PolicyWriter;
 use App\Domain\Tickets\Storage\TicketScope;
+use App\Domain\Translations\Languages;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Support\Database\OwnRow;
@@ -364,9 +365,9 @@ final class WorkflowScreensController extends Controller
             $target = max(60, self::i($request->input('target_seconds', 2400)));
             $createdAt = new DateTimeImmutable(self::s($request->input('created_at', '2026-09-01T17:00:00+03:00')));
             $tz = new DateTimeZone($this->tenantTimezone());
-            // SESSION-F1 [B12] G03: the editor asks for both launch languages; the locale is
+            // SESSION-F1 [B12] G03: the editor asks for each language of the company; the locale is
             // an optional, closed input — anything else falls back to the request locale.
-            $locale = in_array($request->input('locale'), ['en', 'am'], true) ? self::s($request->input('locale')) : app()->getLocale();
+            $locale = in_array($request->input('locale'), app(Languages::class)->enabled(), true) ? self::s($request->input('locale')) : app()->getLocale();
             $sentence = $example->render($calendar, $target, $createdAt, $tz, $locale);
 
             return ['ok' => true, 'sentence' => $sentence, 'reachable' => $sentence !== Lang::get('workflow.sla.example_unreachable', [], $locale)];

@@ -36,6 +36,9 @@ const t = computed<Record<string, string>>(() => ({
 /* B1-DS desktop density, 12.5 px type — tokens only; sms-* is this batch's prefix. */
 .sms-page {
     display: grid;
+    /* As wide as the screen, never as its longest word: the page stands still, a wide table moves in its card. */
+    grid-template-columns: minmax(0, 1fr);
+    overflow-wrap: break-word;
     gap: 12px;
     font-size: 12.5px;
     color: var(--ds-text-primary);
@@ -45,6 +48,7 @@ const t = computed<Record<string, string>>(() => ({
     border: 1px solid var(--ds-border);
     border-radius: 10px;
     padding: 14px;
+    overflow-x: auto;
 }
 .sms-muted {
     color: var(--ds-text-secondary);
@@ -58,6 +62,8 @@ const t = computed<Record<string, string>>(() => ({
 }
 .sms-field {
     display: grid;
+    min-width: 0;
+    max-width: 100%;
     gap: 4px;
 }
 .sms-field > span {
@@ -67,6 +73,7 @@ const t = computed<Record<string, string>>(() => ({
 .sms-field input,
 .sms-field select,
 .sms-field textarea {
+    max-width: 100%;
     min-height: 36px;
     padding: 6px 10px;
     border: 1px solid var(--ds-border);
@@ -156,12 +163,12 @@ const t = computed<Record<string, string>>(() => ({
 }
 .sms-grid-cards {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
     gap: 12px;
 }
 .sms-dl {
     display: grid;
-    grid-template-columns: max-content 1fr;
+    grid-template-columns: fit-content(50%) minmax(0, 1fr);
     gap: 4px 12px;
     margin: 0;
 }
@@ -187,6 +194,9 @@ const t = computed<Record<string, string>>(() => ({
     .sms-table th:nth-child(n + 4),
     .sms-table td:nth-child(n + 4) {
         display: none;
+    }
+    .sms-pill {
+        white-space: normal;
     }
 }
 </style>

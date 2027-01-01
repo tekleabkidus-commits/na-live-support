@@ -124,3 +124,30 @@ it('closing row 11: BoostMatcher\'s sla_at_risk reads the REAL warned stage — 
     DB::table('sla_instance_stages')->where('instance_id', $instance->id)->where('stage', 'first_response')->update(['warned' => true]);
     expect(in_array('sla_at_risk', $matcher->matches($row), true))->toBeTrue('a warned stage did not boost — closing row 11 not real');
 });
+
+it('Doc 16 FR-12: with the module off a due clock tells nobody, does not stand in the way of others, and is told late when the module is back', function (): void {
+    [$tenant, $ticket, $instance] = timerScene(60);
+    commitFixtures();
+    DB::connection('pgsql_migrator')->statement("SELECT set_config('app.tenant_id', ?, false)", [$tenant->identifier()]);
+    DB::connection('pgsql_migrator')->table('sla_instance_stages')->where('instance_id', $instance->id)->where('stage', 'first_response')
+        ->update(['clock_start_at' => DB::raw("clock_timestamp() - interval '10 minutes'")]);
+    /** @var object{id: string} $stage */
+    $stage = DB::table('sla_instance_stages')->where('instance_id', $instance->id)->where('stage', 'first_response')->first();
+    app(StageLifecycle::class)->recomputeTicket($ticket->identifier());
+    $by = ticketActor(['features.toggle'], 'Switcher');
+    bindTenant($tenant);
+    app(App\Domain\Modules\ModuleSwitches::class)->flip('sla.enabled', false, $by->identifier(), null, []);
+    commitFixtures();
+
+    expect(slaSweepUnbound()['warned'])->toBe(0);
+    bindTenant($tenant);
+    expect(DB::table('outbox')->whereIn('name', ['sla.warned', 'sla.breached'])->count())->toBe(0)
+        ->and(slaTimerScore($stage->id))->toBeGreaterThan((int) (microtime(true) * 1e6));
+
+    app(App\Domain\Modules\ModuleSwitches::class)->flip('sla.enabled', true, $by->identifier(), null, []);
+    commitFixtures();
+    Redis::connection('durable')->zadd(SlaTimers::ZSET, [$stage->id => 1]); // five minutes later
+    slaSweepUnbound();
+    bindTenant($tenant);
+    expect(json_decode((string) DB::table('outbox')->where('name', 'sla.warned')->value('payload'), true)['late_fired'])->toBeTrue();
+});

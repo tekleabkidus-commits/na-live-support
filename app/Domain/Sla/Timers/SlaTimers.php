@@ -26,6 +26,8 @@ use Illuminate\Support\Facades\Redis;
  */
 final class SlaTimers
 {
+    private const LATER_US = 300_000_000;
+
     public const ZSET = 'sla_timers';
 
     private const CONNECTION = 'durable';
@@ -138,6 +140,12 @@ final class SlaTimers
             ->zrangebyscore(self::ZSET, '-inf', (string) $nowUs, ['limit' => ['offset' => 0, 'count' => $limit]]);
 
         return $members;
+    }
+
+    /** Look at this one again after a while: its company has the module off now (Doc 16 FR-12), and nobody else may wait behind it. */
+    public function later(string $stageId, int $nowUs): void
+    {
+        Redis::connection(self::CONNECTION)->zadd(self::ZSET, [$stageId => $nowUs + self::LATER_US]);
     }
 
     public function drop(string $stageId): void

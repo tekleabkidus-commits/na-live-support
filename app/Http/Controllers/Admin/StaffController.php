@@ -8,6 +8,7 @@ use App\Domain\Auth\Staff\StaffEmailTaken;
 use App\Domain\Auth\Staff\StaffInviter;
 use App\Domain\Rbac\GrantExceedsActor;
 use App\Domain\Rbac\RoleCeiling;
+use App\Domain\Translations\Languages;
 use App\Http\Controllers\Controller;
 use App\Models\Role;
 use App\Models\User;
@@ -84,7 +85,7 @@ final class StaffController extends Controller
             'initials' => $this->initials($actor),
             'people' => $people,
             'roles' => array_values($roles),
-            'languages' => StaffInviter::LANGUAGES,
+            'languages' => app(Languages::class)->enabled(),
             'next_url' => $page->nextPageUrl(),
             'first_page' => $page->onFirstPage(),
         ]);
@@ -96,7 +97,7 @@ final class StaffController extends Controller
         $input = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'email' => ['required', 'string', 'email:rfc', 'max:255'],
-            'locale' => ['required', 'string', Rule::in(StaffInviter::LANGUAGES)],
+            'locale' => ['required', 'string', Rule::in(app(Languages::class)->enabled())],
             'role_id' => ['required', 'string', 'uuid'],
         ], [
             // C-08: the framework's own messages exist in English only.

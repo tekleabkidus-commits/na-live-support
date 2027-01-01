@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Widget;
 
+use App\Domain\Branding\WidgetLook;
+use App\Domain\Translations\Languages;
 use App\Domain\Webchat\Bundle\WidgetBundleResolver;
 use App\Domain\Webchat\Config\VoiceNotes;
 use App\Domain\Webchat\Config\WidgetConfigReader;
@@ -54,7 +56,7 @@ final class WidgetShimController
         if ($loader === false) {
             return $this->silent404();
         }
-        $live = $this->config->live($widget)['config'];
+        $live = app(WidgetLook::class)->on($this->config->live($widget)['config']);
         /** @var array{position?: string, offset?: array{side?: int, bottom?: int}} $appearance */
         $appearance = is_array($live['appearance'] ?? null) ? $live['appearance'] : [];
         /** @var array{proactive?: list<array<string, mixed>>} $behavior */
@@ -74,9 +76,8 @@ final class WidgetShimController
             'proactive' => $behavior['proactive'] ?? [],
             'voice' => $this->voice->offered($live), // the loader gives the microphone to the panel frame only then
 
-            // The copy the panel needs BEFORE any session exists (K03's last-resort card + its header), both languages.
-
-            'strings' => ['en' => self::minimalStrings('en'), 'am' => self::minimalStrings('am')],
+            // The copy the panel needs BEFORE any session exists (K03's last-resort card + its header), in every language on offer.
+            'strings' => Languages::each(app(Languages::class)->forCustomers(), self::minimalStrings(...)),
         ];
         $body = ';(function(){var __NLW_CFG='.json_encode($cfg, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP).";\n".$loader."\n})();\n";
 
@@ -132,15 +133,15 @@ final class WidgetShimController
      */
     private function launcherDocument(Widget $widget, array $bundle, string $nonce): Response
     {
-        $live = $this->config->live($widget)['config'];
+        $live = app(WidgetLook::class)->on($this->config->live($widget)['config']);
         /** @var array<string, mixed> $appearance */
         $appearance = is_array($live['appearance'] ?? null) ? $live['appearance'] : [];
         /** @var array<string, mixed> $content */
         $content = is_array($live['content'] ?? null) ? $live['content'] : [];
-        $language = is_string($content['default_language'] ?? null) && in_array($content['default_language'], ['en', 'am'], true) ? $content['default_language'] : 'en';
+        $language = is_string($content['default_language'] ?? null) && in_array($content['default_language'], app(Languages::class)->forCustomers(), true) ? $content['default_language'] : 'en';
         $theme = is_string($appearance['theme'] ?? null) && in_array($appearance['theme'], ['light', 'dark', 'auto'], true) ? $appearance['theme'] : 'auto';
         $strings = [];
-        foreach (['en', 'am'] as $lang) {
+        foreach (app(Languages::class)->forCustomers() as $lang) {
             $v = trans('widget.launcher', [], $lang);
             $strings[$lang] = is_array($v) ? $v : [];
         }

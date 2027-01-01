@@ -11,6 +11,7 @@ import NotificationBell from './NotificationBell.vue';
 import HealthIndicator from './HealthIndicator.vue';
 import StatusControl from './StatusControl.vue';
 import PageLinks, { type PageLink } from './PageLinks.vue';
+import HouseMark from '../Branding/HouseMark.vue';
 import type { ConnectionAlert } from '../Telegram/ConnectionAlerts.vue';
 
 defineProps<{
@@ -37,7 +38,7 @@ const emit = defineEmits<{
     (e: 'connection-alerts', alerts: ConnectionAlert[]): void;
     (e: 'set-density', value: 'comfortable' | 'compact'): void;
     (e: 'open-thread', payload: { ticketId: string; conversationId: string | null }): void;
-    (e: 'mute', until: string | null): void;
+    (e: 'mute', during: '1h' | '2h' | 'today' | null): void;
     (e: 'open-palette'): void;
     (e: 'new-ticket'): void;
 }>();
@@ -60,7 +61,7 @@ function toggleDensity(value: 'comfortable' | 'compact'): void {
             :style="{ color: 'var(--ds-text-primary)' }"
             data-testid="tenant-name"
         >
-            {{ tenantName }}
+            <HouseMark :fallback="tenantName" />
         </span>
 
         <button
@@ -89,7 +90,7 @@ function toggleDensity(value: 'comfortable' | 'compact'): void {
             v-if="canCreateTicket"
             type="button"
             data-testid="new-ticket"
-            class="shrink-0 rounded-md px-3 py-1.5 text-sm font-semibold"
+            class="min-w-0 truncate rounded-md px-3 py-1.5 text-sm font-semibold sm:shrink-0"
             :style="{ background: 'var(--ds-accent)', color: 'var(--ds-accent-contrast)' }"
             :aria-label="t.topbar.new_ticket"
             @click="emit('new-ticket')"

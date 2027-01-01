@@ -73,16 +73,16 @@ final class EventCatalog
         ],
         'tenant.quota_threshold_reached' => [
             'schema_version' => 1,
-            'payload' => ['tenant_id', 'quota', 'threshold_percent'],
-            'producers' => ['Doc01/QuotaManager'],
-            'consumers' => ['Doc16/Backoffice', 'Doc18/Alerting'],
+            'payload' => ['tenant_id', 'quota', 'threshold_percent', 'window'],
+            'producers' => ['Doc16/QuotaThresholds'],
+            'consumers' => ['Doc16/Backoffice', 'Doc18/Alerting', 'Doc16/Notifications'],
             'description' => 'A tenant crossed a quota warning threshold (NFR-06: alert at 80%).',
         ],
         'tenant.quota_exceeded' => [
             'schema_version' => 1,
             'payload' => ['tenant_id', 'quota'],
             'producers' => ['Doc01/QuotaManager'],
-            'consumers' => ['Doc16/Backoffice', 'Doc18/Alerting'],
+            'consumers' => ['Doc16/Backoffice', 'Doc18/Alerting', 'Doc16/Notifications'],
             'description' => 'A tenant hit a quota ceiling and a request was refused with 429.',
         ],
 
@@ -1226,14 +1226,14 @@ final class EventCatalog
             'schema_version' => 1,
             'payload' => ['tenant_id', 'ticket_id', 'instance_id', 'stage', 'due_at', 'late_fired'],
             'producers' => ['Doc12/Sla'],
-            'consumers' => ['Doc07/Inbox', 'Doc11/Routing', 'Doc12/Automation', 'Doc15/Reporting'],
+            'consumers' => ['Doc07/Inbox', 'Doc11/Routing', 'Doc12/Automation', 'Doc15/Reporting', 'Doc16/Notifications'],
             'description' => 'Doc 12 FR-10: a stage crossed its warning threshold. due_at is the COMPUTED instant (RIDER 1: events carry the true timeline; the row carries detection time); late_fired flags a recovery fire (FS-02).',
         ],
         'sla.breached' => [
             'schema_version' => 1,
             'payload' => ['tenant_id', 'ticket_id', 'instance_id', 'stage', 'due_at', 'late_fired'],
             'producers' => ['Doc12/Sla'],
-            'consumers' => ['Doc07/Inbox', 'Doc11/Routing', 'Doc12/Automation', 'Doc15/Reporting'],
+            'consumers' => ['Doc07/Inbox', 'Doc11/Routing', 'Doc12/Automation', 'Doc15/Reporting', 'Doc16/Notifications'],
             'description' => 'Doc 12 FR-10: a stage reached 100% of its target. Same honesty shape as sla.warned; the FR-08 breach-escalation hook consumes it.',
         ],
         'field.changed' => [
@@ -1303,7 +1303,7 @@ final class EventCatalog
             'schema_version' => 1,
             'payload' => ['tenant_id', 'ticket_id', 'conversation_id', 'queue_id', 'previous_assignee_id'],
             'producers' => ['Doc11/Rescue'],
-            'consumers' => ['Doc07/Inbox', 'Doc15/Reporting', 'Doc17/Audit'],
+            'consumers' => ['Doc07/Inbox', 'Doc15/Reporting', 'Doc17/Audit', 'Doc16/Notifications'],
             'description' => "Doc 11 FR-16a: routing.rescue.auto returned a heartbeat-lost agent's ticket to its queue with a system note.",
         ],
 
@@ -1427,6 +1427,49 @@ final class EventCatalog
             'producers' => ['Doc14/Sms'],
             'consumers' => ['Doc14/Sms', 'Doc17/Audit'],
             'description' => 'Doc 14 / C-07: the routing table changed — the in-memory prefix trie\'s documented invalidation event (SCHEMA AMENDMENT 8 item 4). NOT an FR-20 event; feeds no report.',
+        ],
+        // ── Doc 16 ──────────────────────────────────────────────────────────────
+        'features.toggled' => [
+            'schema_version' => 1,
+            'payload' => ['tenant_id', 'feature_key', 'is_on', 'cascade_from', 'actor_id'],
+            'producers' => ['Doc16/ModuleSwitches'],
+            'consumers' => ['Doc01/FlagCache', 'Doc17/Audit'],
+            'description' => 'A module switch moved (Doc 16 FR-12); `cascade_from` names the switch that took it along.',
+        ],
+        'branding.published' => [
+            'schema_version' => 1,
+            'payload' => ['tenant_id', 'version', 'kind', 'actor_id'],
+            'producers' => ['Doc16/ThemePublisher'],
+            'consumers' => ['Doc17/Audit'],
+            'description' => 'A theme version became the company\'s look (Doc 16 FR-03); a rollback is a publish too.',
+        ],
+        'branding.sender_state_changed' => [
+            'schema_version' => 1,
+            'payload' => ['tenant_id', 'domain', 'old_state', 'new_state'],
+            'producers' => ['Doc16/SenderDomains'],
+            'consumers' => ['Doc16/Notifications', 'Doc17/Audit'],
+            'description' => 'The records of a sender domain were seen, or stopped being seen (Doc 16 EC-11).',
+        ],
+        'languages.changed' => [
+            'schema_version' => 1,
+            'payload' => ['tenant_id', 'language_code', 'is_enabled', 'is_customer_enabled'],
+            'producers' => ['Doc16/LanguageAdmin'],
+            'consumers' => ['Doc17/Audit'],
+            'description' => 'A language was switched on or off, for the team or for customers (Doc 16 FR-07).',
+        ],
+        'translations.changed' => [
+            'schema_version' => 1,
+            'payload' => ['tenant_id', 'language_code', 'keys_changed'],
+            'producers' => ['Doc16/TranslationOverrides'],
+            'consumers' => ['Doc17/Audit'],
+            'description' => 'Texts were changed or put back; the number only, never a text (SEC-07).',
+        ],
+        'config.imported' => [
+            'schema_version' => 1,
+            'payload' => ['tenant_id', 'transfer_id', 'applied', 'failed'],
+            'producers' => ['Doc16/ConfigImport'],
+            'consumers' => ['Doc17/Audit'],
+            'description' => 'A configuration file was applied (Doc 16 FR-13).',
         ],
     ];
 

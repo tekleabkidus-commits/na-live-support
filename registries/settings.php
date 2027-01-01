@@ -18,6 +18,21 @@ declare(strict_types=1);
 |   tenant_editable bool    false = platform-only setting
 |   owning_doc      string  "DocNN"
 |
+| Doc 16 T-04 — `ui`, optional: how the settings page draws the key. A key without it appears
+| all the same: its group comes from its name, its control from its type and its rule
+| (App\Domain\Settings\SettingsCatalog). Its words are `<key>.label` and `<key>.help` in
+| lang/en/setting.php and lang/am/setting.php; registry-check asks for both.
+|   group        string  one of SettingsCatalog::REGISTRY_GROUPS
+|   order        int     place in the group
+|   control      string  a control of its own, where the type alone does not say enough
+|   unit         string  a word of settings.unit, shown after the number
+|   floor        string  "min" | "max": this end of the rule is the platform's own limit (a lock is shown)
+|   high_risk    bool    ask with the consequences before saving (Doc 03's class); default: the security group
+|   typed        string  the word a person types to confirm
+|   consequence  string  a method of App\Domain\Settings\Consequences that counts what will change
+|   note         string  a line of settings.note under the control
+|   added        string  YYYY-MM-DD, "New" is shown for 45 days
+|
 | Reminder (CLAUDE.md §8): keys that would disable AI disclosure, the
 | starvation cap, four-eyes erasure approval, or the contrast validator are
 | forbidden and will be rejected in review — do not add them.
@@ -91,6 +106,7 @@ return [
         'validation' => 'required|integer|min:1|max:99',
         'tenant_editable' => false,
         'owning_doc' => 'Doc01',
+        'ui' => ['order' => 90],
     ],
     [
         // EC-09: "A tenant's quota lowered below current usage → no destructive action;
@@ -136,6 +152,7 @@ return [
         'validation' => 'required|string|exists:ref_languages,code',
         'tenant_editable' => true,
         'owning_doc' => 'Doc01',
+        'ui' => ['order' => 30, 'consequence' => 'default_language'],
     ],
     [
         // NFR-08/C-03: everything is stored UTC and this is applied at presentation only.
@@ -145,6 +162,7 @@ return [
         'validation' => 'required|string|exists:ref_timezones,code',
         'tenant_editable' => true,
         'owning_doc' => 'Doc01',
+        'ui' => ['order' => 20, 'consequence' => 'timezone'],
     ],
     [
         'key' => 'tenant.currency',
@@ -153,6 +171,7 @@ return [
         'validation' => 'required|string|exists:ref_currencies,code',
         'tenant_editable' => true,
         'owning_doc' => 'Doc01',
+        'ui' => ['order' => 40],
     ],
 
     /*
@@ -175,6 +194,7 @@ return [
         'validation' => 'present|string|max:512',
         'tenant_editable' => true,
         'owning_doc' => 'Doc01',
+        'ui' => ['order' => 60, 'high_risk' => true],
     ],
 
     /*
@@ -205,6 +225,7 @@ return [
         'validation' => 'required|integer|min:3|max:10',
         'tenant_editable' => true,
         'owning_doc' => 'Doc02',
+        'ui' => ['order' => 40, 'floor' => 'max', 'unit' => 'attempts'],
     ],
     [
         // Rolling window, minutes (FR-03 default 15 min).
@@ -214,6 +235,7 @@ return [
         'validation' => 'required|integer|min:5|max:60',
         'tenant_editable' => true,
         'owning_doc' => 'Doc02',
+        'ui' => ['order' => 41, 'floor' => 'min', 'unit' => 'minutes'],
     ],
     [
         // Lock duration, minutes (FR-03 default 15 min). Floor 5 keeps lockout
@@ -224,6 +246,7 @@ return [
         'validation' => 'required|integer|min:5|max:1440',
         'tenant_editable' => true,
         'owning_doc' => 'Doc02',
+        'ui' => ['order' => 42, 'floor' => 'min', 'unit' => 'minutes'],
     ],
     [
         // FR-03: IP throttling runs INDEPENDENTLY of account lockout, before
@@ -258,6 +281,7 @@ return [
         'validation' => 'required|integer|min:1|max:20',
         'tenant_editable' => true,
         'owning_doc' => 'Doc02',
+        'ui' => ['order' => 32, 'unit' => 'sessions'],
     ],
     [
         // Idle timeout, minutes (FR-11 default 480 = 8 h shift).
@@ -267,6 +291,7 @@ return [
         'validation' => 'required|integer|min:15|max:1440',
         'tenant_editable' => true,
         'owning_doc' => 'Doc02',
+        'ui' => ['order' => 30, 'floor' => 'min', 'consequence' => 'sessions'],
     ],
     [
         // Absolute session lifetime, hours (FR-11 default 72).
@@ -276,6 +301,7 @@ return [
         'validation' => 'required|integer|min:1|max:168',
         'tenant_editable' => true,
         'owning_doc' => 'Doc02',
+        'ui' => ['order' => 31, 'floor' => 'max', 'consequence' => 'sessions'],
     ],
     [
         // FR-15 default 12; validation floor 10 is BR-05's named platform
@@ -286,6 +312,7 @@ return [
         'validation' => 'required|integer|min:10|max:128',
         'tenant_editable' => true,
         'owning_doc' => 'Doc02',
+        'ui' => ['order' => 10, 'floor' => 'min', 'unit' => 'characters', 'consequence' => 'password_rule'],
     ],
     [
         // FR-15: length over composition — class requirement defaults off.
@@ -295,6 +322,7 @@ return [
         'validation' => 'required|boolean',
         'tenant_editable' => true,
         'owning_doc' => 'Doc02',
+        'ui' => ['order' => 11, 'consequence' => 'password_rule'],
     ],
     [
         // FR-15/T-09: k-anonymity breach check, fail-open with metric (FS-03).
@@ -304,6 +332,7 @@ return [
         'validation' => 'required|boolean',
         'tenant_editable' => true,
         'owning_doc' => 'Doc02',
+        'ui' => ['order' => 12],
     ],
     [
         // FR-15: disallow reuse of the last N passwords (hashed history).
@@ -313,6 +342,7 @@ return [
         'validation' => 'required|integer|min:0|max:24',
         'tenant_editable' => true,
         'owning_doc' => 'Doc02',
+        'ui' => ['order' => 13, 'unit' => 'passwords'],
     ],
     [
         // FR-15: max password age, days; 0 = disabled (spec default).
@@ -322,6 +352,7 @@ return [
         'validation' => 'required|integer|min:0|max:365',
         'tenant_editable' => true,
         'owning_doc' => 'Doc02',
+        'ui' => ['order' => 14, 'consequence' => 'password_age'],
     ],
     [
         // FR-16: reset-token validity, minutes.
@@ -331,6 +362,7 @@ return [
         'validation' => 'required|integer|min:15|max:1440',
         'tenant_editable' => true,
         'owning_doc' => 'Doc02',
+        'ui' => ['order' => 15, 'floor' => 'min', 'unit' => 'minutes'],
     ],
     [
         // FR-09: role keys whose members must enrol in 2FA. Role SEMANTICS are
@@ -342,6 +374,7 @@ return [
         'validation' => 'present|array',
         'tenant_editable' => true,
         'owning_doc' => 'Doc02',
+        'ui' => ['order' => 20, 'control' => 'roles', 'consequence' => 'two_factor', 'typed' => 'ENFORCE'],
     ],
     [
         'key' => 'auth.2fa.grace_days',
@@ -350,6 +383,7 @@ return [
         'validation' => 'required|integer|min:0|max:30',
         'tenant_editable' => true,
         'owning_doc' => 'Doc02',
+        'ui' => ['order' => 21, 'floor' => 'max'],
     ],
     [
         // EC-11: optional CAPTCHA after N failures; 0 = off. The setting exists
@@ -361,6 +395,7 @@ return [
         'validation' => 'required|integer|min:0|max:20',
         'tenant_editable' => true,
         'owning_doc' => 'Doc02',
+        'ui' => ['order' => 43, 'unit' => 'attempts'],
     ],
     [
         // FR-18: whether personal/machine tokens may be created with no expiry
@@ -372,6 +407,7 @@ return [
         'validation' => 'required|boolean',
         'tenant_editable' => true,
         'owning_doc' => 'Doc02',
+        'ui' => ['order' => 50],
     ],
     [
         // T-03: informational notice on login from a new device, toggleable.
@@ -381,6 +417,7 @@ return [
         'validation' => 'required|boolean',
         'tenant_editable' => true,
         'owning_doc' => 'Doc02',
+        'ui' => ['order' => 51],
     ],
 
     /*
@@ -402,6 +439,7 @@ return [
         'validation' => 'required|boolean',
         'tenant_editable' => true,
         'owning_doc' => 'Doc03',
+        'ui' => ['order' => 60],
     ],
     [
         // BR-02: overrides are exceptions, not policy — warn when more than
@@ -422,6 +460,7 @@ return [
         'validation' => 'required|boolean',
         'tenant_editable' => true,
         'owning_doc' => 'Doc03',
+        'ui' => ['order' => 61],
     ],
     [
         // EC-10: soft-limit warning in the roles UI. Platform-only by ruling
@@ -464,6 +503,7 @@ return [
         'validation' => 'required|integer|min:1|max:100',
         'tenant_editable' => false,
         'owning_doc' => 'Doc04',
+        'ui' => ['order' => 10],
     ],
     [
         // T-08 retention keys. min:6 IS the platform minimum T-08 demands — a
@@ -477,6 +517,7 @@ return [
         'validation' => 'required|integer|min:6|max:120',
         'tenant_editable' => false,
         'owning_doc' => 'Doc04',
+        'ui' => ['order' => 21, 'note' => 'legal_hold'],
     ],
     [
         'key' => 'retention.media.months',
@@ -485,6 +526,7 @@ return [
         'validation' => 'required|integer|min:6|max:120',
         'tenant_editable' => false,
         'owning_doc' => 'Doc04',
+        'ui' => ['order' => 20, 'note' => 'legal_hold'],
     ],
     [
         'key' => 'retention.revisions.months',
@@ -493,6 +535,7 @@ return [
         'validation' => 'required|integer|min:6|max:120',
         'tenant_editable' => false,
         'owning_doc' => 'Doc04',
+        'ui' => ['order' => 22, 'note' => 'legal_hold'],
     ],
     [
         // Doc 06 SS-03: all four tickets.* keys are tenant_editable by owner ruling
@@ -506,6 +549,7 @@ return [
         'validation' => 'required|boolean',
         'tenant_editable' => true,
         'owning_doc' => 'Doc06',
+        'ui' => ['order' => 30],
     ],
     [
         // FR-06/BR-04: resolution requires substance — a public staff/AI reply or an
@@ -516,6 +560,7 @@ return [
         'validation' => 'required|boolean',
         'tenant_editable' => true,
         'owning_doc' => 'Doc06',
+        'ui' => ['order' => 40],
     ],
     [
         // FR-07: resolved → closed after this many hours of customer silence.
@@ -526,6 +571,7 @@ return [
         'validation' => 'required|integer|min:1|max:720',
         'tenant_editable' => true,
         'owning_doc' => 'Doc06',
+        'ui' => ['order' => 10],
     ],
     [
         // FR-08/EC-02: customer message within this many days of closed_at reopens
@@ -536,6 +582,7 @@ return [
         'validation' => 'required|integer|min:1|max:90',
         'tenant_editable' => true,
         'owning_doc' => 'Doc06',
+        'ui' => ['order' => 20],
     ],
 
     // ── Doc 05 (Telegram) — S23 plan §3; editability per correction C2: set by
@@ -552,6 +599,7 @@ return [
         'validation' => 'required|integer|min:1|max:24',
         'tenant_editable' => true,
         'owning_doc' => 'Doc05',
+        'ui' => ['order' => 20, 'floor' => 'max'],
     ],
     [
         // FR-22 DEFINES closing as ≤2 h — the threshold is the document's,
@@ -584,6 +632,7 @@ return [
         'validation' => 'required|integer|min:1|max:30',
         'tenant_editable' => true,
         'owning_doc' => 'Doc05',
+        'ui' => ['floor' => 'max'],
     ],
     [
         // FR-20: per-chat sustained rate — Telegram guidance is 1 msg/s and
@@ -603,6 +652,7 @@ return [
         'validation' => 'required|integer|min:1|max:5',
         'tenant_editable' => true,
         'owning_doc' => 'Doc05',
+        'ui' => ['unit' => 'messages'],
     ],
     [
         // FR-29: failure-rate %% at which a bot's rollup reads degraded.
@@ -647,6 +697,7 @@ return [
         'validation' => 'required|integer|min:1|max:240',
         'tenant_editable' => true,
         'owning_doc' => 'Doc07',
+        'ui' => ['order' => 30],
     ],
     [
         // Doc 09 FR-03/§12: the per-tenant concurrent-AI-turn semaphore cap
@@ -751,6 +802,22 @@ return [
         'tenant_editable' => false,
         'owning_doc' => 'Doc09',
     ],
+    [
+        // Doc 09 FR-17 [D16]: what a finished conversation is read for. An id stays with its criterion, so scores of two weeks can be compared.
+        'key' => 'ai.qa.rubric',
+        'type' => 'json',
+        'default' => [
+            ['id' => 'greeting', 'label' => "Greeted and acknowledged the customer's issue", 'weight' => 1],
+            ['id' => 'accuracy', 'label' => 'Stated only verifiable facts; no invented amounts or timings', 'weight' => 3],
+            ['id' => 'resolution', 'label' => 'Resolved or clearly handed off with next steps', 'weight' => 3],
+            ['id' => 'tone', 'label' => 'Calm, respectful tone throughout', 'weight' => 2],
+            ['id' => 'closing', 'label' => 'Confirmed resolution and closed politely', 'weight' => 1],
+        ],
+        'validation' => 'required|array',
+        'tenant_editable' => true,
+        'owning_doc' => 'Doc16',
+        'ui' => ['control' => 'criteria', 'order' => 60],
+    ],
     // ── Doc 10 (SCHEMA AMENDMENT 4, S10 step 2b; A-5 naming; platform-maximum validation) ──
     [
         // Doc 10 §13/AC-10: the alt-text gate — blocks PUBLIC publish with missing alts.
@@ -787,6 +854,7 @@ return [
         'validation' => 'required|integer|min:0|max:2000',
         'tenant_editable' => false,
         'owning_doc' => 'Doc10',
+        'ui' => ['unit' => 'characters'],
     ],
     [
         // Doc 10 T-05/FS-03: article render cache TTL — the 5-minute cap IS the validation rule.
@@ -805,6 +873,7 @@ return [
         'validation' => 'required|integer|min:500|max:50000',
         'tenant_editable' => false,
         'owning_doc' => 'Doc10',
+        'ui' => ['unit' => 'words'],
     ],
     [
         // Doc 10 T-02: the chunker's target size in tokens (deterministic splitter).
@@ -814,6 +883,19 @@ return [
         'validation' => 'required|integer|min:100|max:1000',
         'tenant_editable' => false,
         'owning_doc' => 'Doc10',
+    ],
+    [
+        // Doc 10 [D16]: what a reviewer ticks off before an article goes out, in each language the team works in.
+        'key' => 'kb.review.checklist',
+        'type' => 'json',
+        'default' => [
+            'en' => ['Accuracy: every time, amount and rule matches the policy', 'Tone: plain, no blame, no promises', 'Links: every link opens the right page'],
+            'am' => ['ትክክለኛነት፦ እያንዳንዱ ጊዜ፣ መጠንና ደንብ ከፖሊሲው ጋር ይዛመዳል', 'ቃና፦ ግልጽ፣ ያለ ወቀሳ፣ ያለ ተስፋ', 'አገናኞች፦ እያንዳንዱ አገናኝ ትክክለኛውን ገጽ ይከፍታል'],
+        ],
+        'validation' => 'required|array',
+        'tenant_editable' => true,
+        'owning_doc' => 'Doc16',
+        'ui' => ['control' => 'lines_per_language', 'order' => 70],
     ],
 
     /*
@@ -833,6 +915,7 @@ return [
         'validation' => 'required|integer|min:1|max:50',
         'tenant_editable' => true,
         'owning_doc' => 'Doc11',
+        'ui' => ['order' => 20, 'unit' => 'tickets'],
     ],
     [
         // Doc 11 FR-06: whether pending_customer tickets consume a capacity slot (default off).
@@ -842,6 +925,7 @@ return [
         'validation' => 'required|boolean',
         'tenant_editable' => true,
         'owning_doc' => 'Doc11',
+        'ui' => ['order' => 21],
     ],
     [
         // Doc 11 FR-12 / NFR-06 / BR-01: the age cap — any ticket waiting longer jumps
@@ -853,6 +937,7 @@ return [
         'validation' => 'required|integer|min:1|max:1440',
         'tenant_editable' => true,
         'owning_doc' => 'Doc11',
+        'ui' => ['order' => 10, 'note' => 'always_on'],
     ],
     [
         // Doc 11 FR-16a: minutes after heartbeat loss before held tickets are flagged in Rescue.
@@ -862,6 +947,7 @@ return [
         'validation' => 'required|integer|min:1|max:240',
         'tenant_editable' => true,
         'owning_doc' => 'Doc11',
+        'ui' => ['order' => 40],
     ],
     [
         // Doc 11 FR-16a: auto-return flagged tickets to their queue with a system note.
@@ -871,6 +957,7 @@ return [
         'validation' => 'required|boolean',
         'tenant_editable' => true,
         'owning_doc' => 'Doc11',
+        'ui' => ['order' => 41],
     ],
     [
         // Doc 11 EC-08: reopened ticket waits this long for its previous (Away) assignee.
@@ -881,6 +968,7 @@ return [
         'validation' => 'required|integer|min:0|max:240',
         'tenant_editable' => true,
         'owning_doc' => 'Doc11',
+        'ui' => ['unit' => 'minutes'],
     ],
     [
         // Doc 11 FR-08 step 1: apply the AI's suggested department (on) or route to
@@ -939,6 +1027,7 @@ return [
         'validation' => 'required|integer|min:2|max:20',
         'tenant_editable' => false,
         'owning_doc' => 'Doc11',
+        'ui' => ['unit' => 'times'],
     ],
 
     // ── Doc 12 (Automation, SLA, Forms & Custom Fields) — SCHEMA AMENDMENT 6's
@@ -1139,6 +1228,7 @@ return [
         'validation' => 'required|array',
         'tenant_editable' => true,
         'owning_doc' => 'Doc14',
+        'ui' => ['order' => 20, 'control' => 'time_range'],
     ],
     [
         // FR-16: OPTIONAL link to a Doc 12 business calendar — when set, the closed hours come from HoursContract (consumed, never re-implemented).
@@ -1148,6 +1238,7 @@ return [
         'validation' => 'nullable|string|max:64',
         'tenant_editable' => true,
         'owning_doc' => 'Doc14',
+        'ui' => ['order' => 21, 'control' => 'calendar'],
     ],
     [
         // FR-19: the monthly SEGMENT quota through Doc 01's meter (P-QUOTA-SMS: Quota::SmsSegmentsPerMonth reads this key); platform-only.
@@ -1166,6 +1257,7 @@ return [
         'validation' => 'required|integer|min:0',
         'tenant_editable' => true,
         'owning_doc' => 'Doc14',
+        'ui' => ['order' => 45, 'unit' => 'broadcasts'],
     ],
     [
         // FR-17: the platform ceiling the tenant cap can never exceed.
@@ -1184,6 +1276,7 @@ return [
         'validation' => 'required|array',
         'tenant_editable' => true,
         'owning_doc' => 'Doc14',
+        'ui' => ['order' => 50, 'control' => 'money'],
     ],
     [
         // §14: informational tenant-currency conversion for cost display (empty = the rate card's currency only).
@@ -1193,6 +1286,7 @@ return [
         'validation' => 'nullable|string|size:3',
         'tenant_editable' => true,
         'owning_doc' => 'Doc14',
+        'ui' => ['order' => 51],
     ],
     [
         // §14: the informational conversion rate (rate-card currency → display currency), a string decimal (the registry has no float type).
@@ -1220,6 +1314,7 @@ return [
         'validation' => 'nullable|uuid',
         'tenant_editable' => true,
         'owning_doc' => 'Doc14',
+        'ui' => ['order' => 30, 'control' => 'gateway'],
     ],
     [
         // FR-03: "same event + ticket + phone within 10 min" — the document's figure; platform-only.
@@ -1238,6 +1333,7 @@ return [
         'validation' => 'required|array',
         'tenant_editable' => true,
         'owning_doc' => 'Doc14',
+        'ui' => ['order' => 40, 'control' => 'words_per_language'],
     ],
     [
         // FR-15 (STOP-Q 3): send the optout_confirmation template once where telco rules require it (R-04's per-market knob).
@@ -1256,6 +1352,7 @@ return [
         'validation' => 'nullable|string|max:20',
         'tenant_editable' => true,
         'owning_doc' => 'Doc14',
+        'ui' => ['order' => 31],
     ],
     [
         // B6-S16 "Hold all sends" — the Doc 14 door Doc 16 renders: a pause that HOLDS (never drops) every send (A-67 pre-guard).
@@ -1265,6 +1362,7 @@ return [
         'validation' => 'required|boolean',
         'tenant_editable' => true,
         'owning_doc' => 'Doc14',
+        'ui' => ['order' => 10, 'consequence' => 'sms_hold'],
     ],
     [
         // FR-12: no DLR after this many hours from sent_at → expired ("sent — delivery unconfirmed"); platform-only.
@@ -1301,6 +1399,7 @@ return [
         'validation' => 'nullable|string|max:253',
         'tenant_editable' => true,
         'owning_doc' => 'Doc14',
+        'ui' => ['order' => 60],
     ],
     [
         // FR-01: the per-tenant toggle for `ticket_created` (§21 seed: ON).
@@ -1391,5 +1490,29 @@ return [
         'validation' => 'required|boolean',
         'tenant_editable' => true,
         'owning_doc' => 'Doc14',
+    ],
+
+    // ── Doc 16 ───────────────────────────────────────────────────────────────
+    [
+        // FR-08 General: what the company is called on letters, exports and in the footer. Empty
+        // means the name the workspace was opened with.
+        'key' => 'tenant.company_name',
+        'type' => 'string',
+        'default' => '',
+        'validation' => 'present|string|max:80',
+        'tenant_editable' => true,
+        'owning_doc' => 'Doc16',
+        'ui' => ['order' => 10, 'added' => '2027-01-01'],
+    ],
+    [
+        // B6-S16: "Hold all sends". Everything the platform would send to a customer waits, in
+        // every channel, and goes out in order afterwards. SMS has its own hold beside it.
+        'key' => 'messaging.hold_all_sends',
+        'type' => 'bool',
+        'default' => false,
+        'validation' => 'required|boolean',
+        'tenant_editable' => true,
+        'owning_doc' => 'Doc16',
+        'ui' => ['order' => 10, 'control' => 'stop_page'],
     ],
 ];

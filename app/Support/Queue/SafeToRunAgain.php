@@ -24,6 +24,7 @@ use App\Jobs\Kb\KbIndexMaintenanceConsumer;
 use App\Jobs\Kb\KbSearchIndexer;
 use App\Jobs\Kb\KbTranslationStateConsumer;
 use App\Jobs\Kb\KnowledgeBaseSeederConsumer;
+use App\Jobs\Notifications\NotifyConsumer;
 use App\Jobs\Routing\AssigneeDeactivatedRouter;
 use App\Jobs\Routing\AssignmentStatsConsumer;
 use App\Jobs\Routing\AvailabilityConsumer;
@@ -63,6 +64,7 @@ final class SafeToRunAgain
 {
     /** @var array<class-string, string> */
     public const WHY = [
+        NotifyConsumer::class => 'Each notice is one row for each event, person and channel, and the table refuses the second. The mail belongs to that row.',
         RouteTelegramUpdate::class => 'It hands a message on, and the update has one place in the dedupe store: a second hand-over is dropped. A deletion skips what is deleted, a deep link is stored once, a block or unblock is told once for each update. A change of an account connection is one transaction and finds itself done; only the number behind the "many changes" notice can count it again. A pressed button names its update: the nonce lets the same press pass again, and what the press did is one transaction that remembers it on the message of the button; a survey score that is stored already changes nothing.',
         NormalizeInbound::class => 'The dedupe place belongs to this job and lets it pass again. Row and events are one transaction, found again by the number of the message; what follows the save is made up for (fanOut again). For a company that is suspended for long only a number is kept, and that can count a message again.',
         CsatArmConsumer::class => 'Survey, message and events are one transaction with one key for each resolution.',

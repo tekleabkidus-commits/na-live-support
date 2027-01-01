@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Domain\Telegram\Direct;
 
 use App\Domain\Telegram\ModePolicy;
+use App\Domain\Translations\Languages;
 use App\Models\TelegramBot;
 use App\Support\Tenancy\TenantContext;
 use DomainException;
@@ -22,8 +23,6 @@ use Illuminate\Support\Str;
  */
 final class TemplateEditor
 {
-    public const LANGUAGES = ['en', 'am'];
-
     /** FR-28: what may stand in double braces, with the longest text each can become. */
     public const VARIABLES = ['first_name' => 64, 'queue_wait' => 64];
 
@@ -34,10 +33,11 @@ final class TemplateEditor
         private readonly ShippedTemplates $shipped,
         private readonly ModePolicy $mode,
         private readonly TenantContext $context,
+        private readonly Languages $languages,
     ) {}
 
     /**
-     * Every message in every language: the words in force (null while the message is off, or has none in this
+     * Every message in every language this company works in (Doc 16 FR-07): the words in force (null while the message is off, or has none in this
      * language), the shipped ones, and who changed it last.
      *
      * @return array<string, array<string, array{body: string|null, shipped: string|null, on: bool, own: bool, edited: bool, by: string|null, at: string|null}>>
@@ -50,7 +50,7 @@ final class TemplateEditor
         $written = $rows->pluck('template_key')->all();
 
         $state = [];
-        foreach (self::LANGUAGES as $language) {
+        foreach ($this->languages->enabled() as $language) {
             foreach (TemplateResolver::REQUIRED_KEYS as $key) {
                 $row = $rows->get($language.'.'.$key);
                 $shipped = $this->shipped->text($bot->id, $language, $key);
@@ -112,7 +112,7 @@ final class TemplateEditor
 
             $after = $this->state($bot);
             $done = [];
-            foreach (self::LANGUAGES as $language) {
+            foreach (array_keys($after) as $language) {
                 foreach (TemplateResolver::REQUIRED_KEYS as $key) {
                     if ($before[$language][$key]['body'] !== $after[$language][$key]['body']) {
                         $done[] = ['language' => $language, 'template_key' => $key, 'old' => $before[$language][$key]['body'], 'new' => $after[$language][$key]['body']];

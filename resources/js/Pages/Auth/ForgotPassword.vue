@@ -3,6 +3,7 @@
 // (SEC-01/AC-01): it renders identically whether or not the address matched
 // anything, because the server told us nothing either way.
 import { ref } from 'vue';
+import AuthCard from '../../Components/Auth/AuthCard.vue';
 
 defineProps<{
     copy: {
@@ -45,39 +46,33 @@ async function submit(): Promise<void> {
 </script>
 
 <template>
-    <main class="mx-auto flex min-h-screen max-w-md flex-col justify-center p-6">
-        <h1 class="text-xl font-semibold">{{ copy.title }}</h1>
+    <AuthCard>
+        <h1>{{ copy.title }}</h1>
 
-        <p v-if="sent" class="mt-6 rounded bg-green-50 p-4 text-sm text-green-800" role="status">
+        <p v-if="sent" class="door-note good" role="status">
             {{ copy.sent }}
         </p>
 
         <template v-else>
-            <p class="mt-2 text-sm text-gray-600">{{ copy.intro }}</p>
+            <p class="door-lead">{{ copy.intro }}</p>
 
-            <form class="mt-6 space-y-4" @submit.prevent="submit">
+            <form class="door-form" @submit.prevent="submit">
                 <div>
-                    <label class="block text-sm font-medium" for="email">{{
-                        copy.emailLabel
-                    }}</label>
+                    <label class="door-label" for="email">{{ copy.emailLabel }}</label>
                     <input
                         id="email"
                         v-model="email"
                         type="email"
                         autocomplete="email"
                         required
-                        class="mt-1 w-full rounded border border-gray-300 p-2"
+                        class="door-input"
                     />
                 </div>
 
-                <button
-                    type="submit"
-                    :disabled="busy"
-                    class="w-full rounded bg-gray-900 p-2 text-white disabled:opacity-50"
-                >
+                <button type="submit" :disabled="busy" class="door-btn">
                     {{ copy.submit }}
                 </button>
             </form>
         </template>
-    </main>
+    </AuthCard>
 </template>

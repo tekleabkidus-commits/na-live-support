@@ -47,6 +47,12 @@ Schedule::command('partitions:check')->dailyAt('02:30')->timezone('UTC');
 
 // FS-05: Redis quota counters reconciled against the durable ledger.
 Schedule::command('quota:reconcile')->hourly();
+Schedule::command('quota:thresholds')->everyFifteenMinutes()->withoutOverlapping(10);
+Schedule::command('modules:release-parked')->everyMinute()->withoutOverlapping(5); // Doc 16 FR-12: what waited behind a switch
+Schedule::command('modules:release-parked --tidy')->dailyAt('03:40')->timezone('UTC');
+Schedule::command('branding:check-senders')->hourlyAt(20)->withoutOverlapping(30); // Doc 16 EC-11
+Schedule::command('translations:count-hits')->everyFiveMinutes()->withoutOverlapping(10); // Doc 16 US-07
+Schedule::command('translations:count-hits --forget')->dailyAt('03:50')->timezone('UTC');
 
 // Doc 02 FS-05: expired API tokens pruned nightly (platform role — the app
 // role cannot DELETE on that table, by grant). 03:00, after the partition

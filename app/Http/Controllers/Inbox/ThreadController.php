@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Inbox;
 
+use App\Domain\Branding\PaperLook;
 use App\Domain\Conversations\Revisions\HistoryReader;
 use App\Domain\Customers\Profile\CustomerNames;
 use App\Domain\Inbox\ReadModels\ListReadModel;
@@ -412,6 +413,7 @@ final class ThreadController extends Controller
         return view('inbox.print', [
             'messages' => $messages,
             'conversationId' => $conversation->identifier(),
+            'paper' => app(PaperLook::class)->now(),
             // SEC-05: watermark = user + timestamp, DB time (C-11).
             'watermark' => sprintf(
                 '%s · %s',
