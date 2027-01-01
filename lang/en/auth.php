@@ -119,6 +119,7 @@ return [
         // FR-08 admin reset.
         'user_not_found' => 'That user does not exist.',
         'confirm_name_mismatch' => 'The name you typed does not match this user. Nothing was changed.',
+        'reset_own_on_security_page' => 'Turn off your own two-factor authentication on your Security page.',
         'not_enabled_for_user' => 'This user does not have two-factor authentication turned on.',
 
         // Security-page section (§8/§9).
