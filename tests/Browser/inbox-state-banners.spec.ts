@@ -55,6 +55,42 @@ function ticketField(number: number, column: string): string {
     ).trim();
 }
 
+/** One step in the chat of #4817 (no other test uses it), through the real services. Returns what the step prints. */
+function inOwnChat(php: string): string {
+    return execFileSync(
+        'docker',
+        [
+            'compose',
+            '-f',
+            'docker/compose.yaml',
+            '-f',
+            'docker/compose.dev.yaml',
+            'exec',
+            '-T',
+            'app',
+            'php',
+            'artisan',
+            'tinker',
+            '--execute',
+            `use App\\Domain\\Tickets\\Transitions\\{TicketStatus, TicketTransitionService, TransitionContext};
+             use App\\Domain\\Tickets\\Creation\\{CreateTicket, NewTicket, TicketSource};
+             $tid = DB::connection("pgsql_platform")->table("tickets")->where("number", 4817)->value("tenant_id");
+             app(App\\Support\\Tenancy\\TenantContext::class)->bind($tid, App\\Support\\Tenancy\\ResolutionSource::Console);
+             app(App\\Support\\Tenancy\\RlsSession::class)->set($tid);
+             $chat = App\\Models\\Conversation::query()->findOrFail(App\\Models\\Ticket::query()->where("number", 4817)->value("conversation_id"));
+             $move = fn ($ticket, $to) => app(TicketTransitionService::class)->transition($ticket->refresh(), $to, TransitionContext::system("spec"));
+             $endOpenOne = function () use ($chat, $move) {
+                 $ticket = App\\Models\\Ticket::query()->where("conversation_id", $chat->id)->whereIn("status", ["new", "open"])->first();
+                 if ($ticket && $ticket->getAttribute("status") === "new") { $move($ticket, TicketStatus::Open); }
+                 if ($ticket) { $move($ticket, TicketStatus::Resolved); }
+             };
+             $newTicket = fn () => app(CreateTicket::class)->create(new NewTicket($chat->refresh(), TicketSource::Agent));
+             ${php}`,
+        ],
+        { encoding: 'utf8' },
+    ).trim();
+}
+
 test.beforeAll(() => {
     artisan('db:seed', '--class=Database\\Seeders\\BrowserFixtureSeeder', '--force');
     artisan('db:seed', '--class=Database\\Seeders\\InboxBrowserSeeder', '--force');
@@ -378,4 +414,46 @@ test("B1-S04 SPLIT + C7 UNMERGE: the selection strip counts picked bubbles, the 
     await page.getByTestId('unmerge-confirm').click();
     await expect(page.getByTestId('split-unmerge-dialog')).toHaveCount(0);
     expect(ticketField(4803, 'merged_into')).toBe('');
+});
+
+test('"Not spam" while the customer has a newer open ticket: the refusal is a sentence on the page, and the newer ticket is shown', async ({
+    page,
+}) => {
+    await openThread(page);
+    const ticketId = inOwnChat(
+        '$endOpenOne(); $ticket = $newTicket(); $move($ticket, TicketStatus::Spam); echo $ticket->id;',
+    );
+    try {
+        await expect // the doors know a ticket once it is in the list
+            .poll(
+                () =>
+                    inOwnChat(
+                        `echo DB::table("ticket_list_items")->where("ticket_id", "${ticketId}")->where("status", "spam")->count();`,
+                    ),
+                { timeout: 20_000 },
+            )
+            .toBe('1');
+        await page.goto(`/inbox/t/${ticketField(4817, 'id')}`); // the same chat; its newest ticket decides the banner
+        await expect(page.getByTestId('ticket-state-banner')).toContainText('Marked as spam');
+
+        // The customer's new ticket is opened in the moment between the click and the server's answer.
+        await page.route(`**/inbox/t/${ticketId}/unspam`, async (route) => {
+            inOwnChat('$newTicket();');
+            await route.continue();
+        });
+        await page.getByTestId('not-spam').click();
+        await page.getByTestId('banner-reason').fill('real customer, mis-flagged in triage');
+        await page.getByTestId('banner-reason-submit').click();
+
+        await expect(page.getByTestId('banner-refusal')).toHaveText(
+            'This conversation already has an open ticket. Open it instead of starting another.',
+            { timeout: 10_000 },
+        );
+        await expect(page.getByTestId('composer')).toBeVisible();
+        expect(
+            inOwnChat(`echo App\\Models\\Ticket::query()->findOrFail("${ticketId}")->status;`),
+        ).toBe('spam');
+    } finally {
+        inOwnChat('$endOpenOne();'); // the seeder opens #4817 again, and a chat has one open ticket
+    }
 });

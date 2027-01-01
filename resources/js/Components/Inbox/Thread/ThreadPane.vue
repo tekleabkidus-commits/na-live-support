@@ -354,8 +354,11 @@ function bannerXsrf(): string {
     const match = document.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]+)/);
     return match?.[1] ? decodeURIComponent(match[1]) : '';
 }
+// The server's own sentence when it refuses: the reload below can take the banner away with the button.
+const bannerRefusal = ref('');
 async function bannerPost(path: string, payload: Record<string, unknown>): Promise<void> {
-    await fetch(path, {
+    bannerRefusal.value = '';
+    const response = await fetch(path, {
         method: 'POST',
         headers: {
             Accept: 'application/json',
@@ -364,6 +367,15 @@ async function bannerPost(path: string, payload: Record<string, unknown>): Promi
         },
         body: JSON.stringify(payload),
     }).catch(() => null);
+    if (response?.status === 422) {
+        const body = (await response.json().catch(() => null)) as {
+            detail?: string;
+            refusal_code?: string;
+        } | null;
+        // Only this one is a sentence in the reader's language.
+        bannerRefusal.value =
+            body?.refusal_code === 'open_ticket_exists' ? (body.detail ?? '') : '';
+    }
     await load();
 }
 function onReopenNow(): void {
@@ -796,6 +808,16 @@ onMounted(async () => {
             :style="{ borderColor: 'var(--ds-border-soft)', color: 'var(--ds-text-primary)' }"
         >
             {{ t.retry_failed }}
+        </p>
+
+        <p
+            v-if="bannerRefusal"
+            role="alert"
+            data-testid="banner-refusal"
+            class="border-t px-4 py-2 text-xs"
+            :style="{ borderColor: 'var(--ds-border-soft)', color: 'var(--ds-text-primary)' }"
+        >
+            {{ bannerRefusal }}
         </p>
 
         <!-- B1-S04: the split-selection strip (count + verb + cancel). -->

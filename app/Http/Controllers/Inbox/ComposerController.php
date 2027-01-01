@@ -695,6 +695,9 @@ final class ComposerController extends Controller
                 ->withPendingReason($input['pending_reason'] ?? null);
             $result = $this->transitions->transition($ticket, $to, $context);
             $this->projector->recomputeTicket($ticket->identifier());
+        } catch (OpenTicketExists) {
+            // The chat has a newer open one (Doc 06 FR-10): the answer of the other doors (TicketOperationsController).
+            return ProblemDetails::response(ErrorCode::TransitionRejected, 422, (string) __('tickets.fail.'.OpenTicketExists::CODE), extra: ['refusal_code' => OpenTicketExists::CODE]);
         } catch (\App\Domain\Tickets\Transitions\TransitionNotPermitted|\App\Domain\Tickets\Transitions\IllegalTransition|DomainException|\LogicException $e) {
             return ProblemDetails::response(ErrorCode::TransitionRejected, 422, $e->getMessage());
         }

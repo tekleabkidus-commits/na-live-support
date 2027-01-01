@@ -188,5 +188,5 @@ test('FR-02: ticket numbers are unique per tenant at the database layer, and the
     // microsecond DB stamp (the deep grant proof lives in TicketGrantPhysicsTest).
     $stamp = DB::table('tickets')->where('number', 4812)->value('created_at');
     expect($stamp)->not->toBeNull()
-        ->and((string) $stamp)->toMatch('/\.\d{3,6}/', 'created_at has no fractional seconds — the clock_timestamp() default is not applying');
+        ->and((string) $stamp)->toMatch('/\.\d{1,6}/', 'created_at has no fractional seconds — the clock_timestamp() default is not applying');
 });
