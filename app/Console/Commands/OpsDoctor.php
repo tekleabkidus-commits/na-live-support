@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace App\Console\Commands;
 
 use App\Support\Operations\AlertMail;
-use App\Support\Operations\AuditChecks;
 use App\Support\Operations\Alerts;
+use App\Support\Operations\AuditChecks;
 use App\Support\Operations\Check;
 use App\Support\Operations\DatabaseChecks;
 use App\Support\Operations\Finding;
