@@ -196,7 +196,7 @@ final class BrandAssets
      */
     public function readOwn(string $id): ?array
     {
-        $path = DB::table('brand_assets')->where('id', $id)->whereNull('removed_at')->value(DB::raw('derivatives->>\''.self::STAFF_SIZE.'\''));
+        $path = DB::table('brand_assets')->where('id', $id)->whereNull('removed_at')->selectRaw('derivatives->>? AS small', [(string) self::STAFF_SIZE])->value('small');
         $bytes = is_string($path) ? $this->disk()->get($path) : null;
 
         return $bytes === null ? null : ['bytes' => $bytes, 'mime' => 'image/png'];

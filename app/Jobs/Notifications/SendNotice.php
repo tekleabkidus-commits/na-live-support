@@ -4,12 +4,8 @@ declare(strict_types=1);
 
 namespace App\Jobs\Notifications;
 
-use App\Domain\Branding\Emails\Emails;
 use App\Domain\Notifications\Choices;
-use App\Domain\Notifications\Families;
-use App\Domain\Notifications\NoticeWords;
-use App\Domain\Notifications\StaffSms;
-use App\Mail\WrittenMail;
+use App\Domain\Notifications\Ways\Way;
 use App\Models\User;
 use App\Support\Settings\SettingsRepository;
 use App\Support\Tenancy\TenantAware;
@@ -17,7 +13,6 @@ use App\Support\Values\Scalar;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Mail;
 use Throwable;
 
 /**
@@ -43,7 +38,7 @@ final class SendNotice implements ShouldQueue
         return [30, 300];
     }
 
-    public function handle(Choices $choices, NoticeWords $words, Emails $emails, StaffSms $sms, SettingsRepository $settings): void
+    public function handle(Choices $choices, SettingsRepository $settings): void
     {
         /** @var object{user_id: string, category: string, family: string, channel: string, event_id: string, payload: string}|null $row */
         $row = DB::table('notification_deliveries')->where('id', $this->deliveryId)->where('state', 'waiting')->first(['user_id', 'category', 'family', 'channel', 'event_id', 'payload']);
@@ -64,23 +59,7 @@ final class SendNotice implements ShouldQueue
         }
         $language = Scalar::text($user->getAttribute('locale')) ?: (Scalar::text($settings->get('tenant.default_language')) ?: 'en');
 
-        if ($row->channel === 'sms') {
-            // The door itself keeps an SMS from going out twice for one event, and says why one does not go out at all.
-            $phone = $choices->profile($row->user_id)['phone'];
-            $result = $phone === null ? null : $sms->send($phone, $language, $row->event_id);
-            $this->close(in_array($result?->status, ['queued', 'held'], true) ? 'sent' : 'skipped', $result === null ? 'phone' : $result->reason);
-
-            return;
-        }
-
-        /** @var array<string, mixed> $facts */
-        $facts = (array) json_decode($row->payload, true, 8, JSON_THROW_ON_ERROR);
-        $ticket = is_string($facts['ticket_id'] ?? null) ? $facts['ticket_id'] : null;
-        $said = $words->of($row->category, $facts, $ticket, $language);
-        $email = $emails->make(Families::all()[$row->family]['template'] ?? 'staff_notice', $language, ['title' => $said['title'], 'text' => $said['text'], 'link' => url($said['href'])]);
-        if ($this->close('sent')) {
-            Mail::to(Scalar::text($user->getAttribute('email')))->send((new WrittenMail($email))->locale($language));
-        }
+        app(Way::ALL[$row->channel])->carry($row, $user, $language, $this->close(...));
     }
 
     public function failed(?Throwable $e): void

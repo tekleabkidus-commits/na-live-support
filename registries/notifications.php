@@ -390,6 +390,15 @@ return [
         'owning_doc' => 'Doc16',
     ],
     [
+        // Doc 16 FS-02: the layout of an email broke; it still goes out, in plain words.
+        'category_key' => 'notify.workspace.email_plain',
+        'family' => 'workspace',
+        'label_i18n_key' => 'notifications.category.workspace_email_plain',
+        'default_channels' => ['in_app', 'email'],
+        'layer_model' => 'user',
+        'owning_doc' => 'Doc16',
+    ],
+    [
         // Doc 16 SEC-01: a change waits for a second person, and I may be it.
         'category_key' => 'notify.workspace.approval',
         'family' => 'workspace',

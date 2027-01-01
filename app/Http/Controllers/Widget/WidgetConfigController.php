@@ -61,10 +61,11 @@ final class WidgetConfigController
         $config = $this->look->on($live['config']);
         // Doc 16 FR-12: what belongs to a module that is off is not on the website either.
         if (! $this->features->active('uploads.enabled')) {
-            data_set($config, 'behavior.file_upload', false);
+            $config['behavior'] = ['file_upload' => false] + (is_array($config['behavior'] ?? null) ? $config['behavior'] : []);
         }
         if (! $this->features->active('kb.enabled')) {
-            data_set($config, 'content.tabs.help', false);
+            $content = is_array($config['content'] ?? null) ? $config['content'] : [];
+            $config['content'] = ['tabs' => ['help' => false] + (is_array($content['tabs'] ?? null) ? $content['tabs'] : [])] + $content;
         }
         $behavior = is_array($config['behavior'] ?? null) ? $config['behavior'] : [];
         $department = $this->departmentFrom($config);
@@ -221,10 +222,11 @@ final class WidgetConfigController
     {
         // Doc 16 FR-12: what belongs to a module that is off is not on the website either.
         if (! $this->features->active('uploads.enabled')) {
-            data_set($config, 'behavior.file_upload', false);
+            $config['behavior'] = ['file_upload' => false] + (is_array($config['behavior'] ?? null) ? $config['behavior'] : []);
         }
         if (! $this->features->active('kb.enabled')) {
-            data_set($config, 'content.tabs.help', false);
+            $content = is_array($config['content'] ?? null) ? $config['content'] : [];
+            $config['content'] = ['tabs' => ['help' => false] + (is_array($content['tabs'] ?? null) ? $content['tabs'] : [])] + $content;
         }
         $behavior = is_array($config['behavior'] ?? null) ? $config['behavior'] : [];
         $source = $behavior['hours_source'] ?? 'tenant';

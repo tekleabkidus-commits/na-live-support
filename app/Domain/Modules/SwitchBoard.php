@@ -8,6 +8,7 @@ use App\Domain\Translations\Languages;
 use App\Support\Flags\FeatureRegistry;
 use App\Support\Flags\TenantFlagStore;
 use App\Support\Settings\LocalTime;
+use Illuminate\Support\Facades\Lang;
 
 /**
  * The switch board as the page draws it (Doc 16 FR-11; B6-S13): finished sentences in the
@@ -20,6 +21,9 @@ use App\Support\Settings\LocalTime;
 final class SwitchBoard
 {
     /** Modules whose articles, bots or widgets have a wording of their own in "nothing is deleted". */
+    /** The first line about these says already what waits while they are off. */
+    private const SAYS_IT_WAITS = ['voice.enabled'];
+
     private const OWN_KEPT = ['kb.enabled' => 'kept_kb'];
 
     public function __construct(
@@ -44,7 +48,7 @@ final class SwitchBoard
 
         return [
             'modules' => array_map(fn (string $key): array => $this->card($key, $history, $waiting, $figures, $staff, $away), $this->catalog->modules()),
-            'others' => array_map(fn (string $key): array => $this->part($key), $this->catalog->partsOf('')),
+            'others' => array_map(fn (string $key): array => $this->part($key, $away), $this->catalog->partsOf('')),
             'edges' => $this->edges(),
             'store_away' => $away === null ? null : $this->time->clock($away),
         ];
@@ -135,7 +139,7 @@ final class SwitchBoard
                 'text' => trans_choice('flags.waiting.'.self::waitingWord($key), $count, ['count' => number_format($count)]),
                 'line' => (string) __($key === 'voice.enabled' ? 'flags.waiting.voice_line' : 'flags.waiting.line'),
             ],
-            'parts' => array_map(fn (string $part): array => $this->part($part), $this->catalog->partsOf($key)),
+            'parts' => array_map(fn (string $part): array => $this->part($part, $away), $this->catalog->partsOf($key)),
             'clauses' => [
                 (string) __('flags.screen.clause_nav', ['module' => $this->name($key)]),
                 (string) __('flags.screen.clause_api'),
@@ -147,11 +151,11 @@ final class SwitchBoard
     }
 
     /** @return array{key: string, name: string, on: bool, movable: bool, text: string, stop: bool, confirm: array<string, mixed>|null} */
-    private function part(string $key): array
+    private function part(string $key, ?int $away): array
     {
         $entry = $this->catalog->entry($key);
         $on = $this->flags->active($key);
-        $movable = $entry['tenant_toggleable'] ?? false;
+        $movable = ($entry['tenant_toggleable'] ?? false) && $away === null;
 
         return [
             'key' => $key,
@@ -204,12 +208,12 @@ final class SwitchBoard
             $open = $this->usage->openConversations($entry['channel']);
             $lines[] = trans_choice('flags.impact.channel_open', $open, ['count' => number_format($open)]);
         }
-        if ($short === 'telegram') {
-            $lines[] = (string) __('flags.impact.telegram_parks');
-        } elseif ($short === 'sms' && ($figures['unsent'] ?? 0) > 0) {
-            $lines[] = trans_choice('flags.impact.sms_unsent', (int) $figures['unsent'], ['count' => number_format($figures['unsent'])]);
-        } elseif (($entry['parks'] ?? []) !== [] && $short !== 'voice') {
-            $lines[] = (string) __('flags.impact.parks');
+        if (($entry['parks'] ?? []) !== [] && ! in_array($key, self::SAYS_IT_WAITS, true)) {
+            $own = "flags.impact.{$short}_parks"; // a module may have its own words for what waits
+            $lines[] = (string) __(Lang::has($own) ? $own : 'flags.impact.parks');
+        }
+        if (($figures['unsent'] ?? 0) > 0) {
+            $lines[] = trans_choice("flags.impact.{$short}_unsent", (int) $figures['unsent'], ['count' => number_format($figures['unsent'])]);
         }
         if ($plan->closesLastChannel) {
             $others = array_values(array_diff($this->catalog->customerChannels(), [$key]));
@@ -238,7 +242,7 @@ final class SwitchBoard
             'livechat.enabled' => (string) __('flags.impact.livechat', ['per_day' => $n('per_day')]),
             'ai_chatbot.enabled' => (string) __('flags.impact.ai_chatbot', ['share' => $n('share'), 'per_day' => $n('per_day')]),
             'automation.enabled' => trans_choice('flags.impact.automation', (int) ($figures['rules'] ?? 0), ['count' => $n('rules')]),
-            default => \Illuminate\Support\Facades\Lang::has($line = 'flags.impact.'.str_replace('.enabled', '', $module)) ? (string) __($line) : null,
+            default => Lang::has($line = 'flags.impact.'.str_replace('.enabled', '', $module)) ? (string) __($line) : null,
         };
     }
 
@@ -281,7 +285,7 @@ final class SwitchBoard
                 'missing' => trans_choice('flags.usage.translation_missing', (int) ($f['missing'] ?? 0), ['count' => number_format($f['missing'] ?? 0)]),
             ];
         }
-        $line = \Illuminate\Support\Facades\Lang::has('flags.usage.'.$short) ? trans_choice('flags.usage.'.$short, (int) $main, $replace) : (string) __('flags.usage.unknown');
+        $line = Lang::has('flags.usage.'.$short) ? trans_choice('flags.usage.'.$short, (int) $main, $replace) : (string) __('flags.usage.unknown');
 
         return $known['stale'] ? $line.' · '.__('flags.usage.stale', ['age' => $this->time->age($known['at'])]) : $line;
     }

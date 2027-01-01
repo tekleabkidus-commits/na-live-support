@@ -76,12 +76,12 @@ final class TransferController extends SettingsScreens
 
     public function apply(Request $request, string $id): JsonResponse
     {
+        $this->known($id); // first: an import that is not there is not found, whatever was sent with it
         $input = $this->read($request, ['rows' => ['required', 'array', 'max:20000'], 'rows.*' => ['uuid']]);
         if ($input instanceof JsonResponse) {
             return $input;
         }
         /** @var array{rows: list<string>} $input */
-        $this->known($id);
         try {
             $state = $this->transfers->apply($id, $input['rows'], $this->person($request));
         } catch (TransferRefused $refused) {
@@ -95,11 +95,11 @@ final class TransferController extends SettingsScreens
 
     public function again(Request $request, string $id): JsonResponse
     {
+        $this->known($id);
         $input = $this->read($request, ['row' => ['present', 'nullable', 'uuid']]);
         if ($input instanceof JsonResponse) {
             return $input;
         }
-        $this->known($id);
         try {
             $this->transfers->again($id, self::text($input['row']), $this->person($request));
         } catch (TransferRefused $refused) {

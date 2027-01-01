@@ -7,6 +7,7 @@ use App\Domain\Settings\SettingsCatalog;
 use App\Support\Quota\Quota;
 use App\Support\Quota\QuotaMeter;
 use App\Support\Quota\QuotaSurface;
+use App\Support\Settings\SettingsRegistry;
 use App\Support\Settings\SettingsRepository;
 use Illuminate\Support\Facades\DB;
 
@@ -161,4 +162,27 @@ it('NFR-06: near a limit the admins are told once per window, before the limit s
     } finally {
         cleanupTenants([$tenant->identifier()]);
     }
+});
+
+it('AC-05, T-04: a key that another document registers tomorrow is on its page without a line of page code', function (): void {
+    [, $user] = settingsScene();
+    $registry = app(SettingsRegistry::class);
+    $registry->keys(); // loaded
+    (function (): void {
+        $this->entries['tickets.tomorrow.minutes'] = ['key' => 'tickets.tomorrow.minutes', 'type' => 'int', 'default' => 15, 'validation' => 'required|integer|min:5|max:60', 'tenant_editable' => true, 'owning_doc' => 'Doc99', 'ui' => ['floor' => 'min']];
+        $this->entries['auth.tomorrow.strict'] = ['key' => 'auth.tomorrow.strict', 'type' => 'bool', 'default' => false, 'validation' => 'required|boolean', 'tenant_editable' => true, 'owning_doc' => 'Doc99'];
+    })->call($registry);
+    app()->instance(SettingsRegistry::class, $registry);
+    foreach ([SettingsCatalog::class, SettingsRepository::class] as $reads) {
+        app()->forgetInstance($reads);
+    }
+
+    $rows = static fn (string $group): array => collect(settingsPage($user, '/'.$group)->assertOk()->viewData('page')['props']['page']['rows'])->keyBy('key')->all();
+    expect($rows('tickets')['tickets.tomorrow.minutes']['floor'])->toBeString()
+        ->and($rows('tickets')['tickets.tomorrow.minutes'])->toMatchArray(['control' => 'number', 'unit' => 'minutes', 'min' => 5.0, 'max' => 60.0, 'default' => 15, 'editable' => true, 'high_risk' => false])
+        ->and($rows('security')['auth.tomorrow.strict'])->toMatchArray(['control' => 'toggle', 'high_risk' => true])
+        ->and($rows('security')['auth.tomorrow.strict'])->toHaveKey('label');
+    expect(saveSettings($user, ['tickets.tomorrow.minutes' => '4'])['tickets.tomorrow.minutes']['state'])->toBe('refused')
+        ->and(saveSettings($user, ['tickets.tomorrow.minutes' => '20'])['tickets.tomorrow.minutes']['state'])->toBe('saved')
+        ->and(collect(auditPayloads('tenant.setting_changed'))->last())->toMatchArray(['key' => 'tickets.tomorrow.minutes']);
 });

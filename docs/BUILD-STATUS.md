@@ -21,7 +21,7 @@ project actually stands. A row is only `DONE` when its acceptance criteria have 
 | 13 | Web Chat Widget | **CLOSED AND ACCEPTED — advisor acceptance at docs/S13-ACCEPTANCE.md (this row's commit); verdicts of record: Batch C run 33990000043 (f72da6d), 13b run 34155857302, 13c run 34180127974 (#320), all green on Doc 13's own terms (S10 Option-A), billing annotation none. Final registers recounted from rows by the advisor: 96 ids 72 DONE / 24 PARTIAL / 0 NOT DONE (every PARTIAL bucketed); 75 frames 69 PROVEN / 4 PARTIAL / 1 BUILT / 1 NOT BUILT; ledger 12/12; closing set 15/15; ten core-edit packets under countersign, P-STREAM refused, zero landed-then-escalated. Named findings carried by owner window (D07-N1/N2, D09-N1/N2 + risk row, F-13b-5/6, the AC-03 soak class, F-C4); Doc 13's own: two 0i-class sightings (threshold 3-in-10). Detail below.** |
 | 14 | SMS Notification Module | **BUILT — S14 close-out below (steps 1–14, four batches, commits `54a1cb2`…the close SHA). Final 90-id self-audit: 64 DONE / 26 PARTIAL / 0 NOT DONE — every PARTIAL in a pre-agreed bucket BY NAME ([OA]/[B14-batch]/[D15]/[D16]/[D17]/[D18]/[D19]); sabotage ledger 14/14; the [D14] closing set 16/16 dispositioned; six countersigned core-edit packets landed (P-DLR-AUTH, P-SCRUB-LIVE, P-EXPIRED-CARD, P-TIMELINE-SMS, P-NAV-SMS, P-QUOTA-SMS) + the three filed amendments. R-D14-1 stands: GeezSMS is the gateway of record as an `http_generic` mapping; the rows only a real gateway can prove ride [OA] (unblocker = GeezSMS credentials + a public callback URL); everything else proven against `docker/mocks/sms` named as a FIXTURE, never called the gateway. The full local browser battery is WAIVED by R-D14-8 (it restarts the owner's PC) — CI Stage 4 on the close SHA is its verdict-bearer** | S14 | AC-01…AC-06, AC-08…AC-10 covered; AC-07 PARTIAL [D19] (dev-scale drill in scope, 8,000 at L2 is Doc 19's) | was "NOT STARTED — needs Ethiopian gateway sandbox" since S0; CLOSED/ACCEPTED at acceptance (R-D14-4.16) |
 | 15 | Reporting, Analytics & Dashboards | NOT STARTED | — | — | |
-| 16 | White-Label, Settings & Feature Flags | NOT STARTED | — | — | |
+| 16 | White-Label, Settings & Feature Flags | **BUILT, waits for the owner to join and put it live.** Every requirement, every duty other documents handed over and every row of the two frozen designs is in [SESSION-16-CHECKLIST.md](SESSION-16-CHECKLIST.md), one line each; the decisions are in [SESSION-16-PLAN.md](SESSION-16-PLAN.md) | S16 (2027-01-01) | 8 covered, AC-02 and AC-07 partial | Open for the owner: font files for Latin letters, the mail service's DNS values, one key for configuration files on test and live, a native reader for the Amharic texts |
 | 17 | Audit Logging & Compliance | NOT STARTED | — | — | |
 | 18 | Infrastructure & DevOps | CONTINUOUS | all | — | gates added per session; Laravel Cloud launch prep below |
 | 19 | QA Strategy & Test Plans | CONTINUOUS | all | — | traceability grows per session |
@@ -2405,7 +2405,7 @@ out, because it could show gambling-help tickets to staff without the permission
 - The widget's switch for the survey (`behavior.csat`) does nothing.
 - After a failed "send and resolve" the reply clocks go on.
 - The number on the bell changes only when the page is loaded or the bell is opened.
-- No bell asks the notification preferences of Doc 16 T-05 yet, the new one neither.
+- ~~No bell asks the notification preferences of Doc 16 T-05 yet, the new one neither.~~ Done in S16: every bell row goes through `NotificationGate`.
 - "Send again" on a resolved ticket does not ask whether to open it (Doc 06 EC-08 asks this for new replies only).
 
 ## SEVEN UNSTABLE BROWSER TESTS — THE CAUSES, REPAIRED (2026-12-28; Doc 02 FR-10, Doc 07 FR-12/FR-16/FR-21/FR-29/T-01/T-04/T-07/SEC-01, Doc 12 FR-25/K05, Doc 13 T-08; ADR 0033 changed, ADR 0034; not a document close-out)
@@ -5266,7 +5266,7 @@ dev-hardware-indicative caveat's exact content — the formal profile is
 | 2 (Doc 07 slot + real badge) | CLOSED at escalation #3 part 2 (`74a76d4`); doc08 seam fixture retired, doc09's kept |
 | 3 (search customer section deepened) | CLOSED at part 1's landing (step 8 packet, rulings D1–D4) |
 | 4a (avatar seam SERVE half) | CLOSED at step 9 — FR-19 signs through `MediaStore::signedUrl`, one guard |
-| 4b (avatar STORE half) | **NOT BUILT — REASSIGNED to Doc 16 by owner ruling R-D10-2 (2026-08-27, `docs/ADVISOR-RULINGS-D10.md`): staff-avatar STORE lands in Doc 16's session (staff-profile/branding territory); this row stops being inherited by future kits. Was: owner-reassignment flag, Doc 02/16 territory** |
+| 4b (avatar STORE half) | **BUILT in S16** (`app/Domain/Branding/Assets/StaffPictures.php`, StaffPictureTest). Before: **NOT BUILT — REASSIGNED to Doc 16 by owner ruling R-D10-2 (2026-08-27, `docs/ADVISOR-RULINGS-D10.md`): staff-avatar STORE lands in Doc 16's session (staff-profile/branding territory); this row stops being inherited by future kits. Was: owner-reassignment flag, Doc 02/16 territory** |
 
 ### Inherited rows 0–11 (PROJECT-HANDOFF-v7 §4, disposed explicitly)
 

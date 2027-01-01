@@ -8,10 +8,14 @@ use App\Domain\Branding\Assets\BrandAssets;
 use App\Domain\Branding\Senders\SenderDomains;
 use App\Domain\Branding\ThemePayload;
 use App\Domain\Branding\ThemeStore;
+use App\Domain\Notifications\NotificationGate;
 use App\Domain\Translations\Languages;
 use App\Support\Tenancy\TenantContext;
 use Illuminate\Contracts\Config\Repository as Config;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Throwable;
 
 /**
  * The one door to an email in the company's look (Doc 16 FR-01, T-02, EC-11, FS-02). It is asked
@@ -30,6 +34,7 @@ final class Emails
         private readonly Languages $languages,
         private readonly TenantContext $context,
         private readonly Config $config,
+        private readonly NotificationGate $notices,
     ) {}
 
     /** @param array<string, mixed> $values */
@@ -38,8 +43,22 @@ final class Emails
         $live = $this->themes->live()['payload'];
         $email = $this->look($key, $language, $values, $this->pinned($key) ?? $live);
         [$address, $name] = $this->sender($live, EmailTemplates::get($key)['sender']);
+        if ($email->html === null) {
+            $this->tellWithoutItsLook($key);
+        }
 
         return new RenderedEmail($email->subject, $email->text, $email->html, $address, $name);
+    }
+
+    /** FS-02: the email goes out in plain words, and who can repair the look hears of it, once a day for each email. */
+    private function tellWithoutItsLook(string $key): void
+    {
+        try {
+            DB::transaction(fn () => $this->notices->tellHoldersOnceADay('branding.edit', 'notify.workspace.email_plain', $key, ['template' => $key]));
+        } catch (Throwable $e) {
+            // The news about an email never stops the email.
+            Log::error('nobody could be told that an email goes out without its look', ['metric' => 'email.layout_failed_untold', 'template' => $key, 'exception' => $e::class]);
+        }
     }
 
     /**

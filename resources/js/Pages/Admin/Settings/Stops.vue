@@ -51,7 +51,8 @@ interface Channel {
     by: string | null;
     why: string | null;
     waiting: string | null;
-    confirm: Confirm;
+    /** Null for somebody who cannot move it, or while the switches are away. */
+    confirm: Confirm | null;
 }
 const props = defineProps<{
     copy: Texts;
@@ -108,7 +109,7 @@ async function flip(x: Channel, given: { typed: string; reason: string }): Promi
     const r = await ask(props.shell, 'POST', '/admin/settings/flags/' + x.key, {
         on: !x.on,
         reason: given.reason || null,
-        confirmed: x.confirm.confirmed,
+        confirmed: x.confirm?.confirmed ?? [],
         typed: given.typed || null,
     });
     busy.value = '';
@@ -126,7 +127,7 @@ async function flip(x: Channel, given: { typed: string; reason: string }): Promi
 }
 /** Starting again is one press, unless it would bring other modules with it. */
 function resume(x: Channel): void {
-    if (x.confirm.confirmed.length) channel.value = x;
+    if (x.confirm?.confirmed.length) channel.value = x;
     else void flip(x, { typed: '', reason: '' });
 }
 </script>
@@ -321,7 +322,7 @@ function resume(x: Channel): void {
             <p class="set-muted">{{ t('recorded') }}</p>
         </AskDialog>
         <AskDialog
-            v-if="channel"
+            v-if="channel && channel.confirm"
             :key="channel.key + channel.confirm.confirmed.join()"
             :title="channel.confirm.title"
             :yes="channel.confirm.action"

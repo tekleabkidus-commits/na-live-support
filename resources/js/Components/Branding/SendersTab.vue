@@ -151,7 +151,7 @@ function seen(purpose: Purpose): string {
                     <table class="br-table">
                         <thead>
                             <tr>
-                                <th scope="col">DNS</th>
+                                <th scope="col">{{ s('record_kind') }}</th>
                                 <th scope="col">{{ s('record_name') }}</th>
                                 <th scope="col">{{ s('record_value') }}</th>
                             </tr>

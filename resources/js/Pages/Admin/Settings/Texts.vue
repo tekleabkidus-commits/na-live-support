@@ -8,6 +8,7 @@ import { router } from '@inertiajs/vue3';
 import AskDialog from '@/Components/Settings/AskDialog.vue';
 import SettingsShell, { type MenuRow } from '@/Components/Settings/SettingsShell.vue';
 import TextImport from '@/Components/Settings/TextImport.vue';
+import TextSample from '@/Components/Settings/TextSample.vue';
 import TextTabs from '@/Components/Settings/TextTabs.vue';
 import { ask, choice, text, useWide, type Texts } from '@/Components/Settings/screens';
 
@@ -370,6 +371,13 @@ const english = computed(() => props.language.code === 'en');
                             >
                                 ! {{ problem }}
                             </p>
+                            <TextSample
+                                :title="t('table.sample')"
+                                :value="draft"
+                                :rich="line.rich"
+                                :counted="line.english.includes('|')"
+                                :language="language.code"
+                            />
                             <p class="set-muted">
                                 {{ line.rich ? t('table.rich') : t('table.plain') }}
                                 <template v-if="line.keep.length">{{
@@ -546,6 +554,11 @@ const english = computed(() => props.language.code === 'en');
                             >
                                 ! {{ problem }}
                             </p>
+                            <TextSample
+                                :title="t('table.sample')"
+                                :value="draft"
+                                :language="language.code"
+                            />
                             <p class="set-muted">
                                 <template v-if="own.kind === 'bot'">{{
                                     t('own.variables')

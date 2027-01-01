@@ -57,11 +57,15 @@ final class StopControls
      */
     public function page(array $can): array
     {
-        $controls = [...$this->aiControls($can['ai.killswitch'] ?? false), $this->rules($can['features.toggle'] ?? false), $this->sends($can['settings.edit'] ?? false)];
+        // The AI and the sending are stopped elsewhere, so this page opens even while the switches are away.
+        $away = $this->board->storeAway() !== null;
+        $history = $away ? [] : $this->switches->history();
+        $waiting = $this->parked->counts();
+        $controls = [...$this->aiControls($can['ai.killswitch'] ?? false), $this->rules(! $away && ($can['features.toggle'] ?? false), $history, $waiting), $this->sends($can['settings.edit'] ?? false)];
 
         return [
             'controls' => $controls,
-            'channels' => array_map(fn (string $module): array => $this->channel($module, $can['features.toggle'] ?? false), $this->channels()),
+            'channels' => array_map(fn (string $module): array => $this->channel($module, ! $away && ($can['features.toggle'] ?? false), $history, $waiting), $this->channels()),
             'stopped' => count(array_filter($controls, static fn (array $c): bool => $c['stopped'] === true)) + count(array_filter($this->channels(), fn (string $m): bool => ! $this->flags->active($m))),
             'log' => $this->log(),
         ];
@@ -113,16 +117,20 @@ final class StopControls
         return $controls;
     }
 
-    /** @return array<string, mixed> */
-    private function rules(bool $may): array
+    /**
+     * @param  array<string, array{is_on: bool, changed_at: string, changed_by: ?string, reason: ?string, cascade_from: ?string}>  $history
+     * @param  array<string, int>  $waiting
+     * @return array<string, mixed>
+     */
+    private function rules(bool $may, array $history, array $waiting): array
     {
         $stopped = $this->flags->active('automation.rules_pause');
-        $last = $this->switches->history()['automation.rules_pause'] ?? null;
+        $last = $history['automation.rules_pause'] ?? null;
         $figures = $this->usage->of('automation.enabled');
 
         return $this->control('rules', 'automation', $may, $stopped, $last['changed_at'] ?? null, $last['changed_by'] ?? null, $last['reason'] ?? null, [
             'count' => number_format($figures['rules'] ?? 0), 'per_day' => number_format($figures['per_day'] ?? 0),
-        ], $this->parked->counts()['automation.rules_pause'] ?? 0)
+        ], $waiting['automation.rules_pause'] ?? 0)
             + ['partial' => null, 'module_off' => $this->flags->active('automation.enabled') ? null : (string) __('flags.stops.module_off', ['module' => $this->board->name('automation.enabled')])];
     }
 
@@ -176,12 +184,16 @@ final class StopControls
         ];
     }
 
-    /** @return array<string, mixed> */
-    private function channel(string $module, bool $may): array
+    /**
+     * @param  array<string, array{is_on: bool, changed_at: string, changed_by: ?string, reason: ?string, cascade_from: ?string}>  $history
+     * @param  array<string, int>  $waiting
+     * @return array<string, mixed>
+     */
+    private function channel(string $module, bool $may, array $history, array $waiting): array
     {
         $on = $this->flags->active($module);
-        $last = $this->switches->history()[$module] ?? null;
-        $waiting = $this->parked->counts()[$module] ?? 0;
+        $last = $history[$module] ?? null;
+        $held = $waiting[$module] ?? 0;
 
         return [
             'key' => $module,
@@ -192,8 +204,8 @@ final class StopControls
             'since' => ! $on && $last !== null ? (string) __('flags.stops.since', ['name' => $this->board->name($module), 'time' => $this->time->clock($last['changed_at'])]) : null,
             'by' => ! $on && $last !== null && $last['changed_by'] !== null ? (string) __('flags.stops.by', ['person' => $last['changed_by'], 'ago' => $this->time->age($last['changed_at'])]) : null,
             'why' => ! $on && ($last['reason'] ?? null) !== null ? (string) __('flags.stops.why', ['reason' => $last['reason']]) : null,
-            'waiting' => $waiting === 0 ? null : trans_choice($module === 'telegram.enabled' ? 'flags.waiting.telegram' : 'flags.waiting.other', $waiting, ['count' => number_format($waiting)]),
-            'confirm' => $this->board->confirm($module, ! $on),
+            'waiting' => $held === 0 ? null : trans_choice($module === 'telegram.enabled' ? 'flags.waiting.telegram' : 'flags.waiting.other', $held, ['count' => number_format($held)]),
+            'confirm' => $may ? $this->board->confirm($module, ! $on) : null,
         ];
     }
 

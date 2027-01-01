@@ -246,7 +246,9 @@ const ways = computed(() => {
             <h2>{{ t('other_title') }}</h2>
             <p v-for="o in board.others" :key="o.key">
                 {{ o.text }}
-                <span v-if="!o.movable" class="set-chip">🔒 {{ t('part_platform') }}</span>
+                <span v-if="!o.movable && !board.store_away" class="set-chip"
+                    >🔒 {{ t('part_platform') }}</span
+                >
             </p>
         </section>
 

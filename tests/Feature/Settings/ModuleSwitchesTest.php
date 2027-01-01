@@ -5,6 +5,8 @@ declare(strict_types=1);
 use App\Domain\Modules\ModuleCatalog;
 use App\Domain\Modules\ModuleGate;
 use App\Jobs\Modules\ReleaseParkedWork;
+use App\Support\Flags\TenantFlagStore;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 
 require_once __DIR__.'/SettingsSupport.php';
@@ -112,4 +114,26 @@ it('EC-06: work that waited is handed out when the module is on again, by one re
     Queue::fake();
     settingsApi($user, 'POST', '/flags/sla.enabled', ['on' => true])->assertOk();
     Queue::assertPushed(ReleaseParkedWork::class, 1);
+});
+
+it('FS-03: while the table of the switches is away every module keeps its state, and switching says honestly that it cannot', function (): void {
+    [, $user] = settingsScene();
+    settingsApi($user, 'POST', '/flags/sla.enabled', ['on' => false])->assertOk();
+    $gate = app(ModuleGate::class);
+    expect($gate->on('sla.enabled'))->toBeFalse();
+
+    app(TenantFlagStore::class)->forget();
+    DB::connection()->beforeExecuting(static function (string $query): void {
+        if (str_contains($query, '"tenant_feature_flags"')) {
+            throw new RuntimeException('the table is away');
+        }
+    });
+    expect($gate->on('sla.enabled'))->toBeFalse('off stays off')->and($gate->on('kb.enabled'))->toBeTrue('on stays on');
+    $page = settingsPage($user, '/flags')->assertOk()->viewData('page')['props']['board'];
+    expect($page['store_away'])->toBeString()->and($page['modules'])->toHaveCount(13);
+    $answer = settingsApi($user, 'POST', '/flags/kb.enabled', ['on' => false, 'confirmed' => ['ai_chatbot.enabled', 'ai_copilot.enabled']]);
+    expect($answer->status())->toBe(503)->and($answer->json('detail'))->not->toContain('tenant_feature_flags')->and($gate->on('kb.enabled'))->toBeTrue()
+        ->and(settingsApi($user, 'POST', '/flags/sla.enabled', ['on' => true])->status())->toBe(503);
+    // Somebody at two in the morning still reaches the stops that do not need the switches.
+    expect(settingsPage($user, '/stops')->assertOk()->viewData('page')['props']['page']['controls'])->toHaveCount(4);
 });

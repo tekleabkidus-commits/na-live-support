@@ -17,10 +17,11 @@ final class SpeakTestLanguage
     /** @param  Closure(Request): Response  $next */
     public function handle(Request $request, Closure $next): Response
     {
-        $translator = app('translator');
-        if (! $request->headers->has(self::HEADER) || ! app()->environment(['local', 'testing']) || ! $translator instanceof TelemetricTranslator) {
+        if (! $request->headers->has(self::HEADER) || ! app()->environment(['local', 'testing'])) {
             return $next($request);
         }
+        /** @var TelemetricTranslator $translator */
+        $translator = app('translator');
         $translator->speakTestLanguage(true);
         try {
             return $next($request);

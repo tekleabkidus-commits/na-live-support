@@ -6,6 +6,7 @@ import { choice, text, type Texts } from '../Settings/screens';
 import ChromeMock from './ChromeMock.vue';
 import FooterMock from './FooterMock.vue';
 import LoginMock from './LoginMock.vue';
+import TileBox from './TileBox.vue';
 import type { Draft, Language } from './types';
 
 export interface Tile {
@@ -46,28 +47,37 @@ const m = (key: string): string => text(props.copy, 'mock.' + key);
     <div class="br-wall">
         <article v-for="t in tiles" :key="t.key" class="br-tile" :data-testid="'tile-' + t.key">
             <div v-if="look" class="br-thumb" :style="style" aria-hidden="true">
-                <div v-if="t.key === 'login'" class="shrink">
-                    <LoginMock :look="look" :copy="copy" :language="first" :languages="languages" />
-                </div>
-                <ChromeMock v-else-if="t.key === 'chrome'" small :look="look" :copy="copy" />
-                <FooterMock
-                    v-else-if="t.key === 'emails'"
-                    :look="look"
-                    :address="draft.theme.email.address[first] ?? ''"
-                    :legal="draft.theme.email.legal[first] ?? ''"
-                    :color="draft.theme.colors.primary"
-                />
-                <div v-else-if="t.key === 'errors'" class="br-404">
-                    <b>404</b><span>{{ m('not_found') }}</span
-                    ><span class="btn">{{ m('back') }}</span>
-                </div>
-                <div v-else-if="t.key === 'widget'" class="br-chat"><i>●●●</i></div>
-                <div v-else-if="t.key === 'assistant'" class="br-ai">✦ AI</div>
-                <div v-else-if="t.key === 'documents'" class="br-doc">
-                    <b>{{ look.product }}</b
-                    ><i /><i /><i /><small>{{ look.copyright }}</small>
-                </div>
-                <div v-else class="br-count">{{ t.note }}</div>
+                <TileBox :broken="n('broken')">
+                    <div v-if="t.key === 'login'" class="shrink">
+                        <LoginMock
+                            :look="look"
+                            :copy="copy"
+                            :language="first"
+                            :languages="languages"
+                        />
+                    </div>
+                    <ChromeMock v-else-if="t.key === 'chrome'" small :look="look" :copy="copy" />
+                    <FooterMock
+                        v-else-if="t.key === 'emails'"
+                        :look="look"
+                        :address="draft.theme.email.address[first] ?? ''"
+                        :legal="draft.theme.email.legal[first] ?? ''"
+                        :color="draft.theme.colors.primary"
+                    />
+                    <div v-else-if="t.key === 'errors'" class="br-404">
+                        <b>404</b><span>{{ m('not_found') }}</span
+                        ><span class="btn">{{ m('back') }}</span>
+                    </div>
+                    <div v-else-if="t.key === 'widget'" class="br-chat"><i>●●●</i></div>
+                    <div v-else-if="t.key === 'assistant'" class="br-ai">
+                        ✦ {{ m('assistant') }}
+                    </div>
+                    <div v-else-if="t.key === 'documents'" class="br-doc">
+                        <b>{{ look.product }}</b
+                        ><i /><i /><i /><small>{{ look.copyright }}</small>
+                    </div>
+                    <div v-else class="br-count">{{ t.note }}</div>
+                </TileBox>
             </div>
             <h2>{{ t.label }}</h2>
             <p class="set-muted">

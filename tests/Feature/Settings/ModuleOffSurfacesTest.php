@@ -85,7 +85,7 @@ it('the website chat loses its help tab and its paper clip, and keeps the conver
     bindTenant($tenant);
     modulesOff($user, 'uploads.enabled', 'kb.enabled');
     $after = $config();
-    expect($after['config']['content']['tabs'])->toBe(['home' => true, 'help' => false])->and($after['config']['behavior']['file_upload'])->toBeFalse()->and($after['capabilities']['voice'])->toBeFalse();
+    expect($after['config']['content']['tabs'])->toEqual(['home' => true, 'help' => false])->and($after['config']['behavior']['file_upload'])->toBeFalse()->and($after['capabilities']['voice'])->toBeFalse();
 });
 
 it('with SLA off a mark from before gives a ticket no head start in the queue', function (): void {

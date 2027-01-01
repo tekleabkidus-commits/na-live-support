@@ -59,7 +59,7 @@ Route::middleware([
         Route::post('draft/take-over', [BrandingController::class, 'takeOver'])->middleware('audit:branding.draft_taken_over')->name('branding.take_over');
         Route::delete('draft', [BrandingController::class, 'discard'])->middleware('audit:branding.draft_discarded')->name('branding.discard');
         Route::post('publish', [BrandingController::class, 'publish'])->middleware('audit:branding.published')->name('branding.publish');
-        Route::post('versions/{version}/publish', [BrandingController::class, 'rollback'])->whereNumber('version')
+        Route::post('versions/{version}/publish', [BrandingController::class, 'rollback'])
             ->middleware('audit:branding.published')->name('branding.rollback');
         Route::post('preview', [BrandingController::class, 'preview'])->name('branding.preview');
         Route::post('pictures/{kind}', [BrandPartsController::class, 'upload'])->middleware('audit:branding.asset_uploaded')->name('branding.upload');
@@ -70,7 +70,7 @@ Route::middleware([
         Route::post('senders/check', [BrandPartsController::class, 'recheck'])->middleware('audit:branding.sender_state_changed')->name('branding.senders.check');
     });
     Route::post('branding/preview/exit', [BrandingController::class, 'exitPreview'])->name('branding.preview.exit');
-    Route::get('branding/versions/{version}', [BrandingController::class, 'version'])->whereNumber('version')->middleware('permission:settings.view')->name('branding.version');
+    Route::get('branding/versions/{version}', [BrandingController::class, 'version'])->middleware('permission:settings.view')->name('branding.version');
     Route::get('branding/emails/{template}', [BrandPartsController::class, 'email'])->middleware('permission:settings.view')->name('branding.email');
 
     // FR-09, B6-S12: who hears about what. The first page is everybody's own; the second is the role's.

@@ -191,6 +191,7 @@ return [
         'automation_problem' => 'ራስ-ሰር ደንብ ቆመ',
         'workspace_quota' => 'የዕቅዱ ገደብ ሊያልቅ ነው',
         'workspace_sender' => 'የላኪ አድራሻ ማረጋገጫውን አጣ',
+        'workspace_email_plain' => 'አንድ ኢሜይል ገጽታውን አጣ',
         'workspace_approval' => 'ለውጥ ሁለተኛ ሰው ይጠብቃል',
     ],
     'purpose' => [
@@ -396,6 +397,10 @@ return [
         'workspace_sender' => [
             'title' => ':domain ማረጋገጫውን ስላጣ ኢሜይል ከመድረኩ አድራሻ ይላካል',
             'text' => 'ሁሉም ኢሜይል አሁንም ይደርሳል። የትኛው መዝገብ እንደጎደለ ገጹ ያሳያል።',
+        ],
+        'workspace_email_plain' => [
+            'title' => '“:email” ያለ ገጽታው ይላካል',
+            'text' => 'ጽሑፉ አሁንም ይደርሳል። ገጽታው እስኪስተካከል ወደ ቀድሞ ቅጂ ይመልሱት።',
         ],
         'workspace_approval' => [
             'title' => 'ለውጥ ሁለተኛ ሰው ይጠብቃል',

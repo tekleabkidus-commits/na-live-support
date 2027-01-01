@@ -2964,3 +2964,107 @@ entries:
     status: covered
     justification: >-
       S14 close (steps 3/4/5): the credential write-only round-trip (stored as a vault://sms/ ref only — never on the row, in the audit, the mapping or any response; replace = a new ref with the predecessor retired; the write-only line proven in-browser at step 13), phone masking across the pipeline's logs and events (SmsPhoneMaskingTest — the B4-S08 drawn form byte-exact; OutboxPayloadMinimizationTest) and the {{link}} restriction (TemplateValidationTest: an arbitrary URL never publishes, SEC-05 — the sabotage k control, RED capture on file).
+  - ac_ref: "Doc16 AC-01"
+    suite_path: tests/Browser/theme-sweep.spec.ts
+    type: automated
+    tier: browser
+    cadence: every-push
+    environment: ci
+    owner: platform-engineering
+    status: covered
+    justification: >-
+      The string lint (ci/string-lint.php, a blocking gate) names file and line of a word in a template; the sweep opens every page of tests/Browser/support/surfaces.json at 1440 and 375 px with a loud color, a name of 59 letters and the made-up language of Support/I18n/TestLanguage, and the first test of the file shows it one wrong word, one wrong color and one page that is too wide. SurfaceInventoryTest fails the build for a page that is not in the list. widget-sweep.spec.ts does the same for the chat on a website.
+  - ac_ref: "Doc16 AC-02"
+    suite_path: tests/Feature/Branding/DraftAndPublishTest.php
+    type: automated
+    tier: integration
+    cadence: every-push
+    environment: ci
+    owner: platform-engineering
+    status: partial
+    gap: >-
+      the 60 seconds are proven by how the look travels (a version in the cache, a question every 45 s), not by a clock over several live servers.
+    justification: >-
+      Draft seen by its editor alone, every check before publishing, going back as a publish, history with what changed; LookOfPagesTest (sign-in page, guests, other companies), PicturesTest (pictures, the sign-in background), SendersAndEmailsTest (e-mails drawn before publishing); settings-branding.spec.ts walks the whole way in a browser.
+  - ac_ref: "Doc16 AC-03"
+    suite_path: tests/Feature/Branding/DraftAndPublishTest.php
+    type: automated
+    tier: integration
+    cadence: every-push
+    environment: ci
+    owner: platform-engineering
+    status: covered
+    justification: >-
+      A color that fails is refused with the nearest one that passes, and the suggestion passes when it is taken; no field, right or address leads past it. The unit half is tests/Unit/Theme.
+  - ac_ref: "Doc16 AC-04"
+    suite_path: tests/Feature/Settings/TextsTest.php
+    type: automated
+    tier: integration
+    cadence: every-push
+    environment: ci
+    owner: platform-engineering
+    status: covered
+    justification: >-
+      Own wording and back, badge, what customers missed first, the table file out and in again with a note on every refused row, texts whose key is gone, markup refused and escaped.
+  - ac_ref: "Doc16 AC-05"
+    suite_path: tests/Feature/Settings/SettingsScreenTest.php
+    type: automated
+    tier: integration
+    cadence: every-push
+    environment: ci
+    owner: platform-engineering
+    status: covered
+    justification: >-
+      A key that a test registers is on its page with control, floor and words without a line of page code; floors, warnings before saving, who and when, and one entry in the log for each kind of key.
+  - ac_ref: "Doc16 AC-06"
+    suite_path: tests/Unit/NoticeResolutionTest.php
+    type: automated
+    tier: unit
+    cadence: every-push
+    environment: ci
+    owner: platform-engineering
+    status: covered
+    justification: >-
+      The whole truth table of platform, role, person, mandate, quick mute and ways that are missing; tests/Feature/Notifications/NotificationsTest.php sends the events of documents 06, 07, 11, 12 and 14 through the one gate.
+  - ac_ref: "Doc16 AC-07"
+    suite_path: tests/Feature/Settings/ModuleOffSurfacesTest.php
+    type: automated
+    tier: integration
+    cadence: every-push
+    environment: ci
+    owner: platform-engineering
+    status: partial
+    gap: >-
+      the numbers on the cards are counted from the tables; comparing them with the realtime numbers of document 15 waits until both are joined. The drain was run with small numbers, not with 10,000.
+    justification: >-
+      Every door of every module from the route list, the inbox, the website chat, reply-time clocks; ModuleSwitchesTest (what needs what, the last way in), ParkedWorkTest (nothing lost, nothing overtaken), StopControlsTest; a store that is away changes nothing and refuses switching.
+  - ac_ref: "Doc16 AC-08"
+    suite_path: tests/Feature/Settings/TransferTest.php
+    type: automated
+    tier: integration
+    cadence: every-push
+    environment: ci
+    owner: platform-engineering
+    status: covered
+    justification: >-
+      A secret cannot be written into a file, a changed or newer file is refused with the versions named, the list compares with the values of now, a run that stops says what is done and goes on, every row has its own entry.
+  - ac_ref: "Doc16 AC-09"
+    suite_path: tests/Feature/Branding/SendersAndEmailsTest.php
+    type: automated
+    tier: integration
+    cadence: every-push
+    environment: ci
+    owner: platform-engineering
+    status: covered
+    justification: >-
+      An address that is not proven cannot be published; one that lapses falls back to the platform's address, keeps mail going and tells the people who can repair it. The DNS answers are given by the test; a real domain is part of the launch check.
+  - ac_ref: "Doc16 AC-10"
+    suite_path: tests/Feature/Settings/StopControlsTest.php
+    type: automated
+    tier: integration
+    cadence: every-push
+    environment: ci
+    owner: platform-engineering
+    status: covered
+    justification: >-
+      AI, rules, sending and the channels on one page, each with its own right, reason and entry; the button is in the top bar of every Backoffice page (settings-branding.spec.ts and the nav tests).

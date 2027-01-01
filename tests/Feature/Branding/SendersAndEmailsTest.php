@@ -128,12 +128,18 @@ it('sends a test in the look of the draft to the person who asked and to nobody 
 });
 
 it('sends the words alone when the look of an email cannot be drawn', function (): void {
-    brandScene();
-    Illuminate\Support\Facades\View::addNamespace('mail', '/nowhere');
+    [, $admin] = brandScene();
     $theme = app(ThemeStore::class)->live()['payload'];
     app('view')->composer('mail.frame', static fn () => throw new RuntimeException('the layout is broken'));
     $email = app(Emails::class)->look('reset', 'en', EmailTemplates::sample('reset', 'en'), $theme);
-    expect($email->html)->toBeNull()->and($email->text)->toContain('https://localhost/reset-password');
+    expect($email->html)->toBeNull()->and($email->text)->toContain('https://localhost/reset-password')
+        ->and(DB::table('inbox_notifications')->count())->toBe(0, 'a preview tells nobody');
+
+    // FS-02: a real one goes out the same way, and who can repair it hears of it once.
+    $send = static fn () => app(Emails::class)->make('reset', 'en', EmailTemplates::sample('reset', 'en'));
+    expect($send()->html)->toBeNull()->and($send()->text)->toContain('https://localhost/reset-password');
+    $told = DB::table('inbox_notifications')->get(['user_id', 'category', 'payload']);
+    expect($told)->toHaveCount(1)->and($told[0]->user_id)->toBe($admin->identifier())->and($told[0]->category)->toBe('notify.workspace.email_plain');
 });
 
 it('looks the addresses of every company up once an hour', function (): void {

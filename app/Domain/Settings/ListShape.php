@@ -20,14 +20,16 @@ final class ListShape
     /** @throws ChangeRefused */
     public static function criteria(mixed $value): void
     {
-        $fine = is_array($value) && array_is_list($value) && $value !== [] && count($value) <= self::MOST_CRITERIA;
+        $list = is_array($value) && array_is_list($value) ? $value : [];
+        $fine = $list !== [] && count($list) <= self::MOST_CRITERIA;
         $ids = [];
-        foreach ($fine ? $value : [] as $criterion) {
-            $id = is_array($criterion) ? ($criterion['id'] ?? null) : null;
-            $weight = is_array($criterion) ? ($criterion['weight'] ?? null) : null;
+        foreach ($fine ? $list : [] as $criterion) {
+            $criterion = is_array($criterion) ? $criterion : [];
+            $id = $criterion['id'] ?? null;
+            $weight = $criterion['weight'] ?? null;
             $fine = $fine && is_string($id) && preg_match('/^[a-z0-9_]{1,40}$/', $id) === 1 && ! in_array($id, $ids, true)
                 && is_int($weight) && $weight >= 1 && $weight <= 10
-                && is_array($criterion) && self::line($criterion['label'] ?? null, self::LONGEST) && count($criterion) === 3;
+                && self::line($criterion['label'] ?? null, self::LONGEST) && count($criterion) === 3;
             $ids[] = $id;
         }
         if (! $fine) {

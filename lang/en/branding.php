@@ -303,6 +303,7 @@ return [
             'languages' => 'Language',
             'not_found' => 'This page is not here',
             'back' => 'Back to the start',
+            'assistant' => 'AI',
         ],
         'identity' => [
             'sub' => 'Two names and three pictures. Every other page reads from here.',
@@ -436,12 +437,14 @@ return [
             'platform' => 'Goes from :platform',
             'records' => 'Records to add',
             'records_none' => 'The mail service of this installation has no records to show yet, so no address of your own can be verified. Ask the people who run it.',
+            'record_kind' => 'Kind',
             'record_name' => 'Name',
             'record_value' => 'Value',
             'no_button' => 'There is no “mark as verified” here. An address somebody can call good is an address somebody can pretend to be.',
             'sees' => 'What the reader sees',
         ],
         'inventory' => [
+            'broken' => 'This one cannot be drawn now',
             'sub' => 'Every place where your look shows, drawn from the draft.',
             'complete' => 'Complete',
             'all_complete' => 'Everything is complete',

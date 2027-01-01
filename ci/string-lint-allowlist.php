@@ -14,6 +14,10 @@ declare(strict_types=1);
 */
 
 return [
+    // Doc 16 FR-04: the two letters that show a color pair in use. A specimen of type, the
+    // same in every language, and hidden from screen readers (the ratio beside it is text).
+    'resources/js/Components/Branding/ColorsTab.vue' => ['Aa'],
+
     // B6-S06 (Doc 05 step 11): the frozen frames draw the PERMISSION KEY as
     // a mono machine-identifier chip ("Permission gating shown", checklist
     // §Q) — it is a registry key, not copy, and must render verbatim in

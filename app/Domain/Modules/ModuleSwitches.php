@@ -52,13 +52,20 @@ final class ModuleSwitches
      * Who moved each switch last, and when. A switch nobody moved is not in the list.
      *
      * @return array<string, array{is_on: bool, changed_at: string, changed_by: ?string, reason: ?string, cascade_from: ?string}>
+     *
+     * @throws FlagStoreUnavailable
      */
     public function history(): array
     {
+        try {
+            $rows = DB::table('tenant_feature_flags as f')->leftJoin('users as u', 'u.id', '=', 'f.changed_by')
+                ->get(['f.feature_key', 'f.is_on', DB::raw('f.changed_at::text AS changed_at'), 'u.name', 'f.reason', 'f.cascade_from']);
+        } catch (Throwable $e) {
+            throw new FlagStoreUnavailable('the module switches cannot be read now', previous: $e);
+        }
         $out = [];
         /** @var object{feature_key: string, is_on: bool, changed_at: string, name: ?string, reason: ?string, cascade_from: ?string} $row */
-        foreach (DB::table('tenant_feature_flags as f')->leftJoin('users as u', 'u.id', '=', 'f.changed_by')
-            ->get(['f.feature_key', 'f.is_on', DB::raw('f.changed_at::text AS changed_at'), 'u.name', 'f.reason', 'f.cascade_from']) as $row) {
+        foreach ($rows as $row) {
             $out[$row->feature_key] = [
                 'is_on' => (bool) $row->is_on, 'changed_at' => $row->changed_at, 'changed_by' => $row->name,
                 'reason' => $row->reason, 'cascade_from' => $row->cascade_from,

@@ -95,16 +95,17 @@ final class BrandingController extends SettingsScreens
         });
     }
 
-    public function version(int $version): JsonResponse
+    public function version(string $version): JsonResponse
     {
-        $found = $this->pages->version($version);
+        $found = $this->pages->version($this->number($version));
         abort_if($found === null, 404);
 
         return new JsonResponse($found);
     }
 
-    public function rollback(Request $request, int $version, ThemeStore $themes): JsonResponse
+    public function rollback(Request $request, string $version, ThemeStore $themes): JsonResponse
     {
+        $version = $this->number($version);
         $input = $this->read($request, ['typed' => ['required', 'string', 'max:200']]);
         if ($input instanceof JsonResponse) {
             return $input;
@@ -169,5 +170,13 @@ final class BrandingController extends SettingsScreens
         } catch (ChangeRefused $refused) {
             return $this->refused($refused->reason, $refused->sentence());
         }
+    }
+
+    /** C-10: who has the right learns that there is no such look; who has not is refused before this. */
+    private function number(string $version): int
+    {
+        abort_unless(preg_match('/^[1-9]\d{0,8}$/', $version) === 1, 404);
+
+        return (int) $version;
     }
 }

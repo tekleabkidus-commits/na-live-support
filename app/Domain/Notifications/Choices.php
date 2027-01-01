@@ -33,22 +33,38 @@ final class Choices
     ) {}
 
     /**
-     * What happens with a notice of this family for this person now.
+     * What happens with a notice of this family for this person now. Asked for every notice of
+     * everybody (§12), so the three layers come in one read of the truth and no kept copy can be old.
      *
      * @return array<string, Cell>
      */
     public function now(string $userId, string $family): array
     {
-        $profile = $this->profile($userId);
-        $role = DB::table('users')->where('id', $userId)->value('role_id');
+        /** @var object{muted: ?bool, way: ?string, role_on: ?bool, mandated: ?bool, own_on: ?bool}[] $rows */
+        $rows = DB::select(<<<'SQL'
+            SELECT (p.muted_until > clock_timestamp()) AS muted, w.way, d.is_on AS role_on, d.is_mandated AS mandated, c.is_on AS own_on
+            FROM users u
+            CROSS JOIN unnest(ARRAY['in_app', 'email', 'sms']) AS w(way)
+            LEFT JOIN notification_profiles p ON p.user_id = u.id
+            LEFT JOIN notification_role_defaults d ON d.role_id = u.role_id AND d.family = ? AND d.channel = w.way
+            LEFT JOIN notification_user_prefs c ON c.user_id = u.id AND c.family = ? AND c.channel = w.way
+            WHERE u.id = ?
+            SQL, [$family, $family, $userId]);
+        $platform = Families::all()[$family]['on'] ?? ['in_app'];
+        $role = $own = [];
+        $wantsSms = in_array('sms', $platform, true);
+        foreach ($rows as $row) {
+            $way = Scalar::text($row->way);
+            $role[$way] = ['on' => $row->role_on, 'mandated' => $row->mandated === true];
+            if ($row->own_on !== null) {
+                $own[$way] = $row->own_on;
+            }
+            $wantsSms = $wantsSms || ($way === 'sms' && ($row->role_on === true || $row->mandated === true || $row->own_on === true));
+        }
+        // Whether a text message can reach somebody is looked up only when a layer asks for one.
+        $open = ['in_app' => true, 'email' => true, 'sms' => $wantsSms && $this->smsProblem($this->profile($userId)) === null];
 
-        return Resolution::of(
-            Families::all()[$family]['on'] ?? ['in_app'],
-            $this->role(is_string($role) ? $role : null)[$family] ?? [],
-            $this->own($userId)[$family] ?? [],
-            $this->open($profile),
-            $profile['muted_until'] !== null && $profile['muted_until']->isFuture(),
-        );
+        return Resolution::of($platform, $role, $own, $open, ($rows[0]->muted ?? false) === true);
     }
 
     /**

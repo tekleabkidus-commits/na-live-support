@@ -112,9 +112,13 @@ foreach (filesUnder($root.'/resources/js', '.vue') as $path) {
 foreach (filesUnder($root.'/resources/views', '.blade.php') as $path) {
     $relative = substr($path, strlen($root) + 1);
     $contents = (string) file_get_contents($path);
-    // Strip blade comments, directives and echo blocks; then apply the same
-    // text-node rule.
-    $stripped = (string) preg_replace(['/\{\{--.*?--\}\}/s', '/\{\{.*?\}\}/s', '/@\w+(\([^)]*\))?/'], '', $contents);
+    // Strip blade comments, echo blocks and directives; then apply the same
+    // text-node rule. A directive goes with ALL of its condition: brackets inside
+    // brackets and quotes are followed, so `@if (f($a) !== '')` leaves nothing behind.
+    $stripped = (string) preg_replace([
+        '/\{\{--.*?--\}\}/s', '/\{\{.*?\}\}/s', '/\{!!.*?!!\}/s',
+        '/@\w+(?:\s*(\((?:[^()\'"]++|\'(?:[^\'\\\\]|\\\\.)*\'|"(?:[^"\\\\]|\\\\.)*"|(?1))*\)))?/s',
+    ], '', $contents);
     checkTemplateText($stripped, $relative, $allowlist, $violations);
 }
 

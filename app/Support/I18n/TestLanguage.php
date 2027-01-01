@@ -52,7 +52,7 @@ final class TestLanguage
         $length = mb_strlen($words);
         $more = mb_substr(self::FILLER, 0, max(2, (int) ceil($length * ($length <= 20 ? 0.5 : 0.3))));
         // What the page fills in later, and tags, stay as they are.
-        $said = preg_replace_callback('/(:\w+|\{\w+\}|<[^>]+>|&\w+;|https?:\S+)|[A-Za-z]/u', static fn (array $hit): string => isset($hit[1]) && $hit[1] !== '' ? $hit[0] : (self::ACCENTS[$hit[0]] ?? $hit[0]), $words);
+        $said = preg_replace_callback('/(:\w+|\{\w+\}|<[^>]+>|&\w+;|https?:\S+)|[A-Za-z]/u', static fn (array $hit): string => isset($hit[1]) ? $hit[0] : (self::ACCENTS[$hit[0]] ?? $hit[0]), $words);
 
         return ($m[1] ?? '').self::OPEN.$said.rtrim($more).($length >= 12 ? self::RIGHT_TO_LEFT : '').self::CLOSE.($m[3] ?? '');
     }

@@ -191,6 +191,7 @@ return [
         'automation_problem' => 'An automatic rule was stopped',
         'workspace_quota' => 'A limit of the plan is nearly used',
         'workspace_sender' => 'A sender address lost its proof',
+        'workspace_email_plain' => 'An email lost its look',
         'workspace_approval' => 'A change waits for a second person',
     ],
     'purpose' => [
@@ -396,6 +397,10 @@ return [
         'workspace_sender' => [
             'title' => ':domain lost its proof, so mail goes out from the platform\'s address',
             'text' => 'Every mail still arrives. The page shows which record is missing.',
+        ],
+        'workspace_email_plain' => [
+            'title' => '“:email” goes out without its look',
+            'text' => 'The words still arrive. Put it back to an earlier version until the look is repaired.',
         ],
         'workspace_approval' => [
             'title' => 'A change waits for a second person',

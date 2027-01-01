@@ -57,6 +57,7 @@ return [
         'ago' => ':time ago',
         'never' => 'not seen yet',
         'keep' => 'Keep :names as it is: it is filled in later.',
+        'sample' => 'This is how it will read:',
         'plural' => 'This text has one form for one and one for many, with | between them.',
         'rich' => 'Bold and links are allowed here.',
         'plain' => 'Plain text only.',
