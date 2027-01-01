@@ -30,6 +30,12 @@ return [
             'archived' => 'This workspace is archived and can no longer be changed.',
             'active' => '',
         ],
+        'state_name' => [
+            'provisioning' => 'being set up',
+            'active' => 'active',
+            'suspended' => 'suspended',
+            'archived' => 'archived',
+        ],
         'state_forbidden' => 'This workspace is :state, so this action is not available.',
     ],
 
@@ -82,6 +88,26 @@ return [
         'transition_not_applied' => 'The status change was not applied',
         'already_claimed' => 'Someone claimed this ticket first',
         'operation_refused' => 'This action is not available for this ticket.',
+    ],
+
+    // The platform owner's console commands (docs/DEPLOY-LARAVEL-CLOUD.md, "Stop or start a company").
+    'command' => [
+        'unknown_company' => 'Nothing was done. There is no company ":company". Give its short id, for example best-bets.',
+        'ask_reason' => 'Why? This is written in the audit trail',
+        'reason_missing' => 'Nothing was done. Say why with --reason="...". It is written in the audit trail.',
+        'ask_name' => 'Type the company name ":name" to confirm',
+        'name_differs' => 'Nothing was done. To confirm, add the exact company name: --confirm-name=":name".',
+        'not_from_here' => 'Nothing was done. ":name" is :state now, and this step is not possible from there.',
+        'already' => [
+            'active' => '":name" is already active. Nothing was changed.',
+            'suspended' => '":name" is already suspended. Nothing was changed.',
+            'archived' => '":name" is already archived. Nothing was changed.',
+        ],
+        'done' => [
+            'active' => '":name" is active again. Staff can sign in, and the messages that waited go out now.',
+            'suspended' => '":name" is suspended. Staff are signed out and nothing is sent. Messages from customers are still received and kept in full for :days days; after that they are only counted.',
+            'archived' => '":name" is archived. Its keys are revoked, its channels no longer answer, and it cannot be brought back.',
+        ],
     ],
 
     'provisioning' => [

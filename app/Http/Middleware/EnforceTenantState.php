@@ -10,7 +10,9 @@ use App\Support\Problem\ErrorCode;
 use App\Support\Problem\ProblemDetails;
 use App\Support\Tenancy\TenantContext;
 use Closure;
+use Illuminate\Auth\SessionGuard;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cookie;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -34,6 +36,9 @@ use Symfony\Component\HttpFoundation\Response;
  */
 final class EnforceTenantState
 {
+    /** In the fresh session of somebody who was just signed out: why (read by ShareStanding). */
+    public const CLOSED_STATE = 'auth.tenant_closed';
+
     public function __construct(private readonly TenantContext $context) {}
 
     /**
@@ -55,10 +60,19 @@ final class EnforceTenantState
         };
 
         if (! $permitted) {
+            if ($surface === 'staff') {
+                $this->endSession($request, $state);
+
+                // EC-03: a page shows the sign-in card with the banner, not a problem document.
+                if (! $request->expectsJson() && ! $request->is('api/*')) {
+                    return redirect('/login');
+                }
+            }
+
             return ProblemDetails::response(
                 code: ErrorCode::TenantStateForbidden,
                 status: 403,
-                detail: __('foundation.tenant.state_forbidden', ['state' => $state->value]),
+                detail: __('foundation.tenant.state_forbidden', ['state' => __('foundation.tenant.state_name.'.$state->value)]),
                 extra: [
                     // §8/§9: a suspended tenant shows a non-dismissable banner. The
                     // API contract carries the i18n key so every surface renders the
@@ -71,6 +85,26 @@ final class EnforceTenantState
         }
 
         return $next($request);
+    }
+
+    /**
+     * EC-03: "session invalidated, banner login screen". "Remember me" goes too, or the sign-in
+     * page would let the browser straight back in and the two pages would send it in a circle.
+     */
+    private function endSession(Request $request, TenantState $state): void
+    {
+        $guard = auth('staff');
+
+        if (! $request->hasSession() || ! $guard instanceof SessionGuard) {
+            return;
+        }
+
+        $guard->forgetUser(); // not logout(): that saves the person's row (see EnforceSessionLifetime)
+        $request->cookies->remove($guard->getRecallerName());
+        Cookie::queue(Cookie::forget($guard->getRecallerName()));
+        $request->session()->invalidate();
+        $request->session()->regenerateToken();
+        $request->session()->put(self::CLOSED_STATE, $state->value);
     }
 
     private function state(): TenantState

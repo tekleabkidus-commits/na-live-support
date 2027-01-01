@@ -1,6 +1,7 @@
 import { createApp, h, type DefineComponent } from 'vue';
 import { createInertiaApp } from '@inertiajs/vue3';
 import { createPinia } from 'pinia';
+import StandingBanner from './Components/Standing/StandingBanner.vue';
 
 // A page part that does not load: without its STYLESHEET the page still works, so it goes on and asks for
 // the sheet once more, in place (never by a reload: that would lose what somebody is writing). Without a
@@ -30,7 +31,7 @@ void createInertiaApp({
         return page();
     },
     setup({ el, App, props, plugin }) {
-        createApp({ render: () => h(App, props) })
+        createApp({ render: () => [h(StandingBanner), h(App, props)] })
             .use(plugin)
             .use(createPinia())
             .mount(el);

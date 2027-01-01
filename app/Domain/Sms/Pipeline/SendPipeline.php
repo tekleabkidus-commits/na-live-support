@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Sms\Pipeline;
 
+use App\Domain\Foundation\Tenancy\OutboundGate;
 use App\Domain\Sms\Catalog\Lane;
 use App\Domain\Sms\Catalog\SendableEvent;
 use App\Domain\Sms\Cost\CostEstimate;
@@ -59,6 +60,7 @@ final class SendPipeline
         private readonly SmsDeliveryStateMachine $machine,
         private readonly DueSet $timers,
         private readonly \App\Domain\Sms\Cost\CostMeter $cost,
+        private readonly OutboundGate $outbound,
     ) {}
 
     /** @return int 0 = done; N > 0 = release and retry in N seconds */
@@ -73,6 +75,11 @@ final class SendPipeline
         // the legal edge before re-entering the path — the machine stays the law.
         if ($row->state === 'sending') {
             $this->transition($row, SmsDeliveryState::Queued);
+        }
+
+        // Doc 01 FR-05: before the carve-out below, because a suspended company sends nothing at all.
+        if (! $this->outbound->isOpen()) {
+            return $this->hold($row, 'hold_all_sends');
         }
 
         // STOP-Q 3 / FR-15's single carve-out: the optout_confirmation row (a template-only
@@ -108,20 +115,7 @@ final class SendPipeline
         }
 
         if ($decision->outcome === GuardOutcome::Hold) {
-            $releaseAt = null;
-            $scoreMicros = (int) ((microtime(true) + EnqueueSms::HOLD_RECHECK_SECONDS) * 1_000_000);
-            if ($decision->reason?->value === 'quiet_hours') {
-                $release = app(\App\Domain\Sms\QuietHours\QuietHoursWindow::class)->releaseInstant(new \DateTimeImmutable);
-                $releaseAt = $release->format(DATE_ATOM);
-                $scoreMicros = (int) $release->format('Uu');
-            }
-            DB::transaction(function () use ($row, $decision, $releaseAt): void {
-                $this->transition($row, SmsDeliveryState::Held);
-                $this->lifecycle->publish('sms.held', $row, $decision->reason?->value, $releaseAt);
-            });
-            $this->timers->schedule('sms_hold_release', DueSet::member($row->tenant_id, $row->identifier()), $scoreMicros);
-
-            return 0;
+            return $this->hold($row, $decision->reason?->value);
         }
 
         DB::transaction(function () use ($row, $decision): void {
@@ -129,6 +123,25 @@ final class SendPipeline
             $this->transition($row, SmsDeliveryState::Skipped);
             $this->lifecycle->publish('sms.skipped', $row, $decision->reason?->value);
         });
+
+        return 0;
+    }
+
+    /** Held, never dropped: `sms:release-held` looks at it again. */
+    private function hold(SmsMessage $row, ?string $reason): int
+    {
+        $releaseAt = null;
+        $scoreMicros = (int) ((microtime(true) + EnqueueSms::HOLD_RECHECK_SECONDS) * 1_000_000);
+        if ($reason === 'quiet_hours') {
+            $release = app(\App\Domain\Sms\QuietHours\QuietHoursWindow::class)->releaseInstant(new \DateTimeImmutable);
+            $releaseAt = $release->format(DATE_ATOM);
+            $scoreMicros = (int) $release->format('Uu');
+        }
+        DB::transaction(function () use ($row, $reason, $releaseAt): void {
+            $this->transition($row, SmsDeliveryState::Held);
+            $this->lifecycle->publish('sms.held', $row, $reason, $releaseAt);
+        });
+        $this->timers->schedule('sms_hold_release', DueSet::member($row->tenant_id, $row->identifier()), $scoreMicros);
 
         return 0;
     }

@@ -1477,7 +1477,7 @@ function dismissCoach(): void {
 
 <template>
     <div
-        class="flex h-screen flex-col"
+        class="flex h-[calc(100vh-var(--standing-h,0px))] flex-col"
         data-testid="inbox-workspace"
         :data-density="density"
         :data-build-id="buildId"

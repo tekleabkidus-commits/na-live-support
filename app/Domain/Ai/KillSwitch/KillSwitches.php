@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Ai\KillSwitch;
 
+use App\Domain\Foundation\Tenancy\OutboundGate;
 use App\Support\Audit\AuditActor;
 use App\Support\Audit\AuditLogger;
 use App\Support\Events\EventPublisher;
@@ -38,10 +39,17 @@ final class KillSwitches
         private readonly TenantContext $context,
         private readonly AuditLogger $audit,
         private readonly EventPublisher $events,
+        private readonly OutboundGate $outbound,
     ) {}
 
     public function isOff(string $surface, ?string $channel, ?string $endpointRef): bool
     {
+        // Doc 01 FR-05: for a suspended company every AI surface is off. The reading of each message
+        // for responsible-gambling signs is not a surface and goes on (N-11).
+        if (! $this->outbound->isOpen()) {
+            return true;
+        }
+
         return DB::table('ai_kill_switches as k')
             ->whereRaw(self::covers('?::text', '?::text', '?::text'), [$surface, $channel, $endpointRef])
             ->exists();

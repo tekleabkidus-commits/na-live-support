@@ -128,3 +128,20 @@ it('Doc13/QueuePositionPush: ONE ordered read + ONE membership query per event; 
 
     fwrite(STDERR, "\n[§12 dev-scale] QueuePositionPush fan-out: 3 waiting (2 webchat) → placement 2 frames, unchanged re-event 0 frames, assignment 1 move frame + 1 joined frame; reads per event: 1 ZRANGE + 1 membership query + 1 estimate per webchat member\n");
 });
+
+it('Doc 01 FR-05: for a suspended company no number moves on a waiting visitor\'s screen', function (): void {
+    $tenant = activateTenant(createTenant());
+    bindTenant($tenant);
+    app(App\Domain\Org\Seeding\OrganizationSeeder::class)->seed();
+    $queue = (string) DB::table('departments')->where('slug', 'general')->value('default_queue_id');
+    [$ticket] = widgetWaitingIn($queue);
+    $event = queueEventRow('ticket.waiting', ['tenant_id' => $tenant->identifier(), 'ticket_id' => $ticket, 'conversation_id' => 'x', 'queue' => $queue, 'position' => 1]);
+    $push = fn (): mixed => app()->call([new QueuePositionPush($event), 'handle']);
+
+    suspendTenant($tenant);
+    bindTenant($tenant);
+    expect($push())->toBe(0);
+    activateTenant($tenant);
+    bindTenant($tenant);
+    expect($push())->toBe(1);
+});

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Domain\Sms\Pipeline;
 
 use App\Domain\Automation\Suppression\MarketingSuppression;
+use App\Domain\Foundation\Tenancy\OutboundGate;
 use App\Domain\Sms\Catalog\SendableEvent;
 use App\Domain\Sms\Gateways\GatewayAvailability;
 use App\Domain\Sms\Guards\CustomerFacts;
@@ -37,6 +38,7 @@ final class LiveFacts
         private readonly GatewayAvailability $gateways,
         private readonly OptOutRegistry $optouts,
         private readonly QuietHoursWindow $quietHours,
+        private readonly OutboundGate $outbound,
     ) {}
 
     /** The customer's phone identity (type=phone, E.164), or null (no identity = nothing to send to). */
@@ -119,7 +121,7 @@ final class LiveFacts
     {
         return new ModuleFacts(
             Feature::active('sms.enabled'),
-            (bool) $this->settings->get('sms.hold_all_sends'),
+            (bool) $this->settings->get('sms.hold_all_sends') || ! $this->outbound->isOpen(), // the second: Doc 01 FR-05
             $this->gateways->exists(),
         );
     }
