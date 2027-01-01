@@ -379,6 +379,25 @@ test('B5-J14: "Pull an agent in" opens with the people who could come and the en
         sent = route.request().postDataJSON() as Record<string, unknown>;
         await route.fulfill({ status: 422, json: { refusal_code: 'pull_in_active' } });
     });
+    // Who is online changes from run to run; the offer itself is proven in LiveInterventionsTest.
+    await page.route('**/reports/live/queues/*/pull-in', (route) =>
+        route.fulfill({
+            json: {
+                default_expires_at: '2030-01-01T18:00:00+03:00',
+                candidates: [
+                    {
+                        user_id: '0198a000-0000-7000-8000-000000000001',
+                        status: 'online',
+                        load: 1,
+                        capacity: 5,
+                    },
+                ],
+                people: {
+                    '0198a000-0000-7000-8000-000000000001': { name: 'Fixture Helper', busy: false },
+                },
+            },
+        }),
+    );
     await card.getByTestId('pull-in-button').click();
     const dialog = page.getByTestId('org-pull-in');
     await dialog.getByTestId('pull-person').selectOption({ index: 1 });

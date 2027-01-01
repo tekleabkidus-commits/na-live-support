@@ -568,6 +568,11 @@ onBeforeUnmount(() => {
                     'rp-card rp-cell',
                     width,
                     shown[name] === null ? `waits for-${panels[name]?.type}` : '',
+                    {
+                        tall:
+                            panels[name]?.type === 'line' &&
+                            (panels[name]?.metrics.length ?? 0) > 1,
+                    },
                     { blank: shown[name]?.state === 'empty' },
                 ]"
                 :data-testid="'panel-' + name"
@@ -712,6 +717,10 @@ onBeforeUnmount(() => {
 /* What is on its way already has about its height, so that nothing below jumps when it comes (B5-F19). */
 .waits {
     min-height: 290px;
+}
+/* Two lines bring a legend with both totals. */
+.waits.tall {
+    min-height: 380px;
 }
 .blank {
     justify-content: start;
