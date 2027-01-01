@@ -2,7 +2,7 @@
 // B5-D01 … D04, D06: what hangs on the wall, 1920 × 1080, scaled to the screen it is on; the preview in the settings is
 // this same component, small. Nothing in here can be pressed, pointed at or focused: there is no button, no link and no
 // field in the markup (SEC-04). A widget with people's figures leaves a lock and nothing else (US-05).
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import ReportPanel from '../ReportPanel.vue';
 import { emptied } from '../builder/panels';
 import type { ChartCopy, Panel } from '../types';
@@ -43,9 +43,48 @@ function strip(): void {
     room.value?.querySelectorAll('[tabindex]').forEach((one) => one.removeAttribute('tabindex'));
 }
 
+/**
+ * Nothing on a wall may be cut off, and how wide a word is depends on the language, the name and the machine. So what
+ * stands there is measured: a card that is too full gets a smaller number, a list one line less, until it fits. All of it
+ * happens before the browser paints.
+ */
+const STEPS = 8;
+const less = ref<Record<string, number>>({});
+let fitting = false;
+async function fit(): Promise<void> {
+    if (fitting) return;
+    fitting = true;
+    for (let step = 0; step < STEPS; step++) {
+        await nextTick();
+        const full = [...(room.value?.querySelectorAll<HTMLElement>('.wall-w') ?? [])]
+            .filter((one) => one.scrollHeight > one.clientHeight + 1)
+            .map((one) => one.dataset.widget ?? '')
+            .filter((id) => (less.value[id] ?? 0) < STEPS);
+        if (!full.length) break;
+        less.value = {
+            ...less.value,
+            ...Object.fromEntries(full.map((id) => [id, (less.value[id] ?? 0) + 1])),
+        };
+    }
+    fitting = false;
+}
+watch(
+    () => [props.panels, props.page],
+    () => {
+        less.value = {};
+        void fit();
+    },
+    { flush: 'post' },
+);
+
 onMounted(() => {
     strip();
-    bare = new MutationObserver(strip);
+    void fit();
+    void document.fonts.ready.then(fit);
+    bare = new MutationObserver(() => {
+        strip();
+        void fit();
+    });
     watcher = new ResizeObserver(([entry]) => {
         if (!entry) return;
         const { width, height } = entry.contentRect;
@@ -98,7 +137,11 @@ const sizes = (one: WallWidget): Record<string, string> => {
     const panel = props.panels[one.id];
     const under = panel?.options?.targets?.length ? 64 : height < 190 ? 0 : 34; // a target has its bar and its words
     const most = (height - 32 - 38 - under) / 1.1;
-    return { '--tv-most': `${Math.round(Math.max(44, Math.min(108, most)))}px` };
+    const tight = less.value[one.id] ?? 0;
+    return {
+        '--tv-most': `${Math.round(Math.max(44, Math.min(108, most)) * 0.88 ** tight)}px`,
+        '--tv-label': `${Math.max(24, 30 - tight * 3)}px`,
+    };
 };
 /** B5-D01: an alarm fills its card, so that it is seen before it is read; the sign and the words say it too. */
 const alarm = (one: WallWidget): string => {
@@ -131,12 +174,13 @@ function fitted(one: WallWidget): Panel | null {
     if (panel.type !== 'table' && panel.type !== 'leaderboard' && panel.type !== 'activity_feed')
         return panel;
     const height = heightOf(one);
-    const most = Math.max(1, Math.floor((height - 200) / 66));
+    const tight = less.value[one.id] ?? 0;
+    const most = Math.max(1, Math.floor((height - 200) / 66) - tight);
     if (panel.type === 'activity_feed')
         return {
             ...panel,
             feed: panel.feed
-                ?.slice(0, Math.max(1, Math.floor((height - 100) / 104)))
+                ?.slice(0, Math.max(1, Math.floor((height - 100) / 104) - tight))
                 .map((entry) => ({ ...entry, href: null, action: null })),
         };
     return panel.rows && panel.rows.length > most

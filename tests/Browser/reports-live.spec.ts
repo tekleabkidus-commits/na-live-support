@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test, type Page, type Route } from '@playwright/test';
+import { expect, test, type Browser, type Page, type Route } from '@playwright/test';
 import { dismissCoachMarks } from './support/coach';
 
 /**
@@ -420,10 +420,12 @@ test('Doc 15 §13: a missed target is said at once, other alerts together after 
     });
 });
 
-test('B5-D01, US-05, SEC-04: the floor on a wall has the six numbers, the queues and a lock, no name and nothing to press', async ({
-    page,
-    browser,
-}) => {
+/** The floor's wall, opened by the boss and looked at on a screen of its own. */
+async function hang(
+    page: Page,
+    browser: Browser,
+    first?: (wall: Page) => Promise<unknown>,
+): Promise<Page> {
     await open(page, BOSS);
     await ready(page);
     await page.getByTestId('tv').click();
@@ -437,7 +439,28 @@ test('B5-D01, US-05, SEC-04: the floor on a wall has the six numbers, the queues
         reducedMotion: 'reduce',
     });
     const wall = await context.newPage();
+    await first?.(wall);
     await wall.goto(new URL(page.url()).origin + pathname);
+    return wall;
+}
+
+/** The cards of a wall that hold more than they show. */
+const cut = (wall: Page): Promise<(string | undefined)[]> =>
+    wall.evaluate(() =>
+        [...document.querySelectorAll<HTMLElement>('.wall-w')]
+            .filter(
+                (one) =>
+                    one.scrollHeight > one.clientHeight + 1 ||
+                    one.scrollWidth > one.clientWidth + 1,
+            )
+            .map((one) => one.dataset.widget),
+    );
+
+test('B5-D01, US-05, SEC-04: the floor on a wall has the six numbers, the queues and a lock, no name and nothing to press', async ({
+    page,
+    browser,
+}) => {
+    const wall = await hang(page, browser);
     await expect(wall.locator('[data-widget="waiting"]')).toContainText('3'); // without the protected queue
     for (const name of ['oldest_wait', 'active_chats', 'agents_online', 'sla_at_risk']) {
         await expect(wall.locator(`[data-widget="${name}"]`)).toContainText(/\d/);
@@ -466,17 +489,37 @@ test('B5-D01, US-05, SEC-04: the floor on a wall has the six numbers, the queues
             .map((one) => `${one.className} ${one.textContent?.trim()}`),
     );
     expect(small).toEqual([]);
-    const cut = await wall.evaluate(() =>
-        [...document.querySelectorAll<HTMLElement>('.wall-w')]
-            .filter(
-                (one) =>
-                    one.scrollHeight > one.clientHeight + 1 ||
-                    one.scrollWidth > one.clientWidth + 1,
-            )
-            .map((one) => one.dataset.widget),
-    );
-    expect(cut).toEqual([]);
+    expect(await cut(wall)).toEqual([]);
     const found = await new AxeBuilder({ page: wall }).withTags(['wcag2a', 'wcag2aa']).analyze();
     expect(found.violations.map((v) => v.id)).toEqual([]);
-    await context.close();
+    await wall.context().close();
+});
+
+test('B5-D01: on a busy floor with long names nothing on the wall is cut off', async ({
+    page,
+    browser,
+}) => {
+    const wall = await hang(page, browser, (wall) =>
+        wall.route('**/numbers?*', async (route) => {
+            const answer = await route.fetch();
+            const body = (await answer.json()) as {
+                panels: Record<string, { title?: string; feed?: { id: string; text: string }[] }>;
+            };
+            const feed = body.panels.attention?.feed ?? [];
+            const first = feed[0];
+            if (first && body.panels.attention)
+                body.panels.attention.feed = [1, 2, 3, 4, 5, 6].map((n) => ({
+                    ...first,
+                    id: `long-${n}`,
+                    text: 'የክፍያ ጥያቄዎች እና ተመላሽ ገንዘብ — a ticket waited longer than the promised 30 minutes',
+                }));
+            if (body.panels.breaches_today)
+                body.panels.breaches_today.title = 'Promises broken since this morning';
+            await route.fulfill({ response: answer, json: body });
+        }),
+    );
+    await expect(wall.locator('[data-widget="attention"]')).toContainText('the promised 30');
+    expect(await cut(wall)).toEqual([]);
+    await expect(wall.locator('[data-widget="breaches_today"]')).toContainText('this morning');
+    await wall.context().close();
 });
