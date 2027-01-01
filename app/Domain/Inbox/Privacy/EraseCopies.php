@@ -179,7 +179,8 @@ final class EraseCopies implements CountsOutside, TenantSideHook
     /**
      * A list of tickets as a file (Doc 15 EC-07) carries names, subjects and numbers of customers, and
      * nobody can take one line out of it. So all lists of the company that are still there go; staff can
-     * make them again in a minute, without this customer. Files of reports and dashboards hold figures only.
+     * make them again in a minute, without this customer. One that is still being written starts again
+     * by itself (ExportStore::done). Files of reports and dashboards hold figures only.
      *
      * @return array<string, string> export id => storage key
      */

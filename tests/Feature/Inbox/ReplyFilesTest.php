@@ -423,3 +423,21 @@ it('office files are known by container and ending; a zip that calls itself a ph
         ->and(FileTypes::of('image/svg+xml', 'logo.svg'))->toBeNull()
         ->and(FileTypes::of('application/x-dosexec', 'invoice.pdf'))->toBeNull();
 });
+
+it('Doc 16 FR-12: with "File Uploads" off nobody adds a file, and one that was added before can be taken out', function (): void {
+    [$tenant, $conversation, $agent] = replyFilesScene();
+    $pdf = static fn (): UploadedFile => UploadedFile::fake()->createWithContent('a.pdf', "%PDF-1.4\nx\n%%EOF");
+    $before = addFile($agent, $conversation, $pdf())->assertCreated()->json('id');
+    $box = 'https://localhost/inbox/thread/'.$conversation->identifier().'/files';
+    $most = static fn (): int => test()->actingAs($agent, 'staff')->getJson($box)->assertOk()->json('max_bytes');
+    expect($most())->toBeGreaterThan(0);
+
+    bindTenant($tenant);
+    app(App\Domain\Modules\ModuleSwitches::class)->flip('uploads.enabled', false, $agent->identifier(), null, app(App\Domain\Modules\ModuleCatalog::class)->dependents('uploads.enabled'), 'CLOSE ALL');
+
+    addFile($agent, $conversation, $pdf())->assertForbidden()->assertJsonPath('code', 'feature_disabled');
+    expect($most())->toBe(0);   // the page takes the paper clip away
+    test()->actingAs($agent, 'staff')->deleteJson($box.'/'.$before)->assertNoContent();
+    bindTenant($tenant);
+    expect(MessageUpload::query()->whereNull('removed_at')->count())->toBe(0);
+});

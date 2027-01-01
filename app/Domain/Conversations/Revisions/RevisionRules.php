@@ -9,6 +9,7 @@ use App\Domain\Conversations\Adapters\LimitsRevisions;
 use App\Domain\Conversations\Adapters\SupportsDelete;
 use App\Domain\Conversations\Adapters\SupportsEdit;
 use App\Domain\Customers\Blocking\CustomerSendGuard;
+use App\Domain\Modules\ModuleGate;
 use App\Models\Conversation;
 use App\Models\User;
 use App\Support\Rbac\CapabilityMapProvider;
@@ -17,6 +18,9 @@ use Illuminate\Support\Facades\DB;
 /**
  * May this person change or take back this sent message now (Doc 04 FR-22, FR-23, ADR 0084)? The menu on the
  * bubble and the two doors ask the same question here, so the page never offers what the door refuses.
+ *
+ * Doc 16: new words for the customer wait for the same switches as a new reply. Taking a message back brings the
+ * customer nothing, and it is what a person wants at such a moment, so it stays possible.
  */
 final class RevisionRules
 {
@@ -24,6 +28,7 @@ final class RevisionRules
         private readonly AdapterRegistry $registry,
         private readonly CapabilityMapProvider $verdicts,
         private readonly CustomerSendGuard $customerGuard,
+        private readonly ModuleGate $modules,
     ) {}
 
     /**
@@ -45,6 +50,12 @@ final class RevisionRules
         $limit = $adapter instanceof LimitsRevisions ? $adapter->revisableForSeconds() : null;
         $mayDelete = $this->verdicts->verdictFor($viewer, 'telegram.message.delete')->allowed;
         $blocked = $conversation->state === 'blocked' || $this->customerGuard->refuses((string) $conversation->customer_id);
+
+        $stopped = match (true) {
+            $this->modules->sendsHeld() => RevisionRefused::HELD,
+            ! $this->modules->channelOn($conversation->channel) => RevisionRefused::CHANNEL_OFF,
+            default => null,
+        };
 
         /** @var list<object{id: string, author_type: string, author_id: string|null, sent: bool, by_phone: bool, age: int}> $rows */
         $rows = DB::table('messages')
@@ -72,7 +83,7 @@ final class RevisionRules
                     $row->author_id !== $viewer->identifier() => RevisionRefused::NOT_YOURS,
                     ! $canEdit => RevisionRefused::CHANNEL_CANNOT,
                     $blocked => RevisionRefused::BLOCKED,
-                    default => $late,
+                    default => $late ?? $stopped,
                 },
                 'delete' => $either ?? match (true) {
                     ! $mayDelete => RevisionRefused::NOT_ALLOWED,

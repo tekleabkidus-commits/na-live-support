@@ -40,6 +40,23 @@ function whileStoring(Closure $do): void
     });
 }
 
+it('writes a list once more when an erasure went over the copies while it was written (Doc 17 FR-15)', function (): void {
+    ExportScene::run(function (ExportScene $scene): void {
+        $id = $scene->request(LIST_OF_ALL, 'csv');
+        whileStoring(function () use ($scene): void {
+            $platform = DB::connection('pgsql_platform');
+            $customer = $platform->table('customers')->where('tenant_id', $scene->tenant->identifier())->value('id');
+            $platform->table('erasure_requests')->insert(['id' => $request = (string) Str::uuid7(), 'tenant_id' => $scene->tenant->identifier(), 'customer_id' => $customer, 'reference' => 'ER-FIXTURE', 'source' => 'customer_request', 'scope' => 'full', 'notes' => 'fixture', 'status' => 'requested', 'requested_by' => $scene->boss->identifier(), 'requested_by_label' => 'Fixture']);
+            $platform->table('erasure_stages')->insert(['id' => (string) Str::uuid7(), 'tenant_id' => $scene->tenant->identifier(), 'erasure_request_id' => $request, 'stage' => 'copies', 'position' => 11, 'started_at' => DB::raw('clock_timestamp()')]);
+        });
+        expect(app(ExportMaker::class)->run($id))->toBe('again');
+        $row = app(ExportStore::class)->find($id);
+        expect($row->state)->toBe('queued')->and($row->path)->not->toBeNull()->and(Storage::disk('media')->allFiles('t/'.$scene->tenant->identifier()))->toBe([]);
+
+        expect(app(ExportMaker::class)->run($id))->toBe('done')->and($scene->bytes(app(ExportStore::class)->find($id)))->not->toBe('');
+    });
+});
+
 it('gives no file with the whole company in it to somebody who lost the company while it was written (EC-10)', function (): void {
     ExportScene::run(function (ExportScene $scene): void {
         $id = $scene->request(LIST_OF_ALL, 'csv');

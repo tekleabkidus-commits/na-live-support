@@ -189,7 +189,7 @@ return [
         'parks' => [App\Jobs\Telegram\RouteTelegramUpdate::class, App\Jobs\Ai\TranscribeVoiceConsumer::class],
     ],
     [
-        // Off: nobody can attach a file here. A photo a customer sends in Telegram still arrives:
+        // Off: nobody can attach a file here; what was added before can be taken out. A photo a customer sends in Telegram still arrives:
         // refusing it would lose what the customer said.
         'key' => 'uploads.enabled',
         'label_i18n_key' => 'flags.module.uploads.name',
@@ -198,7 +198,7 @@ return [
         'owning_doc' => 'Doc04',
         'kind' => 'module',
         'order' => 80,
-        'routes' => ['widget.media.store', 'kb.media.store'],
+        'routes' => ['widget.media.store', 'kb.media.store', 'inbox.composer.files.store'],
     ],
     [
         'key' => 'translation.enabled',

@@ -25,6 +25,12 @@ final class RevisionRefused extends DomainException
 
     public const BLOCKED = 'blocked';
 
+    /** "Hold everything we send" is on (Doc 16, B6-S16). */
+    public const HELD = 'held';
+
+    /** The module of the channel is off (Doc 16 FR-12). */
+    public const CHANNEL_OFF = 'channel_off';
+
     /** The channel was asked and said no. */
     public const CHANNEL_REFUSED = 'channel_refused';
 
@@ -40,6 +46,8 @@ final class RevisionRefused extends DomainException
         self::TOO_LATE => 'the time in which this channel changes a sent message is over (FR-22).',
         self::TOO_LONG => 'the new text is longer than this channel takes in one message.',
         self::BLOCKED => 'conversation_blocked: nothing goes to a blocked conversation (BR-02).',
+        self::HELD => 'sends are held: a changed text is something the customer gets.',
+        self::CHANNEL_OFF => 'the module of this channel is off.',
         self::CHANNEL_REFUSED => 'the channel refused the change.',
         self::NO_ANSWER => 'the channel did not answer.',
     ];
