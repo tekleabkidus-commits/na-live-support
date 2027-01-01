@@ -18,7 +18,8 @@ use Illuminate\Support\Facades\DB;
  * once secondsUntilFinal() is 0; the caller waits for that.
  *
  * Time is the database's (C-11) and the order is FR-07's (created_at, id). Quarantined messages
- * (FR-11) and what the account owner types on the phone (Doc 05 FR-11/BR-03) take no part.
+ * (FR-11), what the account owner types on the phone (Doc 05 FR-11/BR-03) and what the channel's
+ * self-service took (a press on a menu button after a question) take no part.
  *
  * One gap is left: a newer message whose transaction commits just after the question, though it
  * was stamped just before the 2 s ended. Then both are classified. Nothing is lost.
@@ -46,6 +47,7 @@ final class CustomerBurst
         return DB::selectOne(
             "SELECT 1 FROM messages asked JOIN messages newer ON newer.conversation_id = asked.conversation_id
              WHERE asked.id = ? AND newer.direction = 'in' AND newer.author_type = 'customer' AND NOT newer.quarantined
+               AND newer.channel_meta->'self_service' IS NULL
                AND (newer.created_at, newer.id) > (asked.created_at, asked.id)
                AND newer.created_at <= asked.created_at + make_interval(secs => ?)
              LIMIT 1",
@@ -68,6 +70,7 @@ final class CustomerBurst
                      SELECT id, conversation_id, created_at, body FROM messages
                      WHERE conversation_id = burst.conversation_id
                        AND direction = 'in' AND author_type = 'customer' AND NOT quarantined
+                       AND channel_meta->'self_service' IS NULL
                        AND (created_at, id) < (burst.created_at, burst.id)
                        AND created_at >= burst.created_at - make_interval(secs => ?)
                      ORDER BY created_at DESC, id DESC LIMIT 1

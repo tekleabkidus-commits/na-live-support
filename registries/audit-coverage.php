@@ -105,8 +105,9 @@ return [
         'entity' => 'customer',
         // FR-01/EC-11: every profile-attribute edit, old/new pairs in the
         // entry (the event carries NAMES only, Q7). Both EC-11 writers land
-        // here — the LWW trail holds the full story.
-        'actor_types' => ['staff'],
+        // here — the LWW trail holds the full story. The customer: Doc 05 FR-25,
+        // the language chosen with /language.
+        'actor_types' => ['staff', 'customer'],
         'required_fields' => ['old', 'new'],
         'owning_doc' => 'Doc08',
     ],

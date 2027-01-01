@@ -7,6 +7,7 @@ namespace App\Http\Controllers\Inbox;
 use App\Domain\Conversations\Revisions\HistoryReader;
 use App\Domain\Customers\Profile\CustomerNames;
 use App\Domain\Inbox\ReadModels\ListReadModel;
+use App\Domain\Telegram\Direct\OperatorTexts;
 use App\Http\Controllers\Controller;
 use App\Models\Conversation;
 use App\Models\Message;
@@ -16,6 +17,7 @@ use DomainException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 /**
  * FR-14/FR-15's data door (S07 step 10): one conversation's thread page —
@@ -201,7 +203,7 @@ final class ThreadController extends Controller
                 /** @var array<string, mixed> $data */
                 $data = (array) $row;
                 $data['media'] = is_string($row->media ?? null) ? json_decode((string) $row->media, true, 8, JSON_THROW_ON_ERROR) : null;
-                $data['channel_meta'] = is_string($row->channel_meta ?? null) ? json_decode((string) $row->channel_meta, true, 8, JSON_THROW_ON_ERROR) : null;
+                $data['channel_meta'] = self::metaForStaff($row->channel_meta ?? null);
                 // Each CLEAN stored item names the staff media door as its
                 // url (Doc 04 T-04: the signed link is minted there, at the
                 // click). Anything else gets NO url — SEC-04 as an absence.
@@ -455,7 +457,30 @@ final class ThreadController extends Controller
             'blocked_by_user' => $this->latestBlockedByUser($conversation->identifier()),
             'connection_state' => $connection->state ?? 'active',
             'connection_account' => $connection->account_name ?? '',
+            // Doc 05 FR-28: the operator's own words for the closed composer; null = the platform's.
+            'window_guidance' => $this->windowGuidance($conversation),
         ];
+    }
+
+    private function windowGuidance(Conversation $conversation): ?string
+    {
+        return $conversation->business_connection_id !== null && Str::isUuid($conversation->channel_ref_id)
+            ? app(OperatorTexts::class)->windowGuidance($conversation->channel_ref_id, app()->getLocale())
+            : null;
+    }
+
+    /**
+     * What a message's channel_meta holds for the page. The survey's token, the data of buttons and
+     * the bot's own notes are between the platform and the customer.
+     *
+     * @return array<string, mixed>|null
+     */
+    private static function metaForStaff(mixed $json): ?array
+    {
+        /** @var array<string, mixed>|null $meta */
+        $meta = is_string($json) ? json_decode($json, true, 16, JSON_THROW_ON_ERROR) : null;
+
+        return $meta === null ? null : array_diff_key($meta, ['csat' => 1, 'bot' => 1, 'buttons' => 1, 'keyboard' => 1]);
     }
 
     private function latestBlockedByUser(string $conversationId): bool

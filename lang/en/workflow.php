@@ -42,6 +42,8 @@ return [
         'offer_human' => 'This seems tricky. Reply /human any time and a person will take it from here — everything you typed stays attached.',
         'choose_number' => 'Reply with the number of your choice.',
         'resumed_recap' => 'Picking up where we left off — your earlier answers are saved.',
+        'yes' => 'Yes',
+        'no' => 'No',
     ],
     'macros' => [
         // EC-09: the inline notices when a bundled action cannot apply.

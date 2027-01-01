@@ -714,7 +714,7 @@ An inbound customer message persisted with its row (Doc 04 FR-10 step 4) — THE
 - **Schema version:** 1
 - **Payload:** `tenant_id`, `message_id`, `conversation_id`, `customer_id`, `kind`
 - **Producers:** Doc04/InboundPersister
-- **Consumers:** Doc09/AiTurnDecision, Doc06/TicketReopenConsumer, Doc07/Realtime, Doc07/UnreadCounters, Doc08/Rollups, Doc13/PreChat
+- **Consumers:** Doc09/AiTurnDecision, Doc06/TicketReopenConsumer, Doc07/Realtime, Doc07/UnreadCounters, Doc08/Rollups, Doc13/PreChat, Doc05/BotTurnConsumer
 
 ## `message.sent`
 
@@ -1231,12 +1231,12 @@ FR-09/FR-10: the owner disconnected; open tickets flag channel_unreachable and t
 
 ## `telegram.handoff_requested`
 
-FR-25: /human — the customer asked for a human. The Doc 09/06 handoff seam acts on it. Name filed as A-24 (the trigger event is unnamed by Doc 09 FR-12 / Doc 06).
+FR-25: the customer asked for a person (/human, a menu button), or finished a form that goes to one (Doc 12 FR-20/FR-21). HandoffRequestedConsumer makes sure ONE ticket is open (Doc 09 FR-12, Doc 06 FR-08/FR-10) and answers with the handoff template. Name filed as A-24 (the trigger event is unnamed by Doc 09 FR-12 / Doc 06).
 
-- **Schema version:** 1
-- **Payload:** `tenant_id`, `conversation_id`, `external_chat_id`
+- **Schema version:** 2
+- **Payload:** `tenant_id`, `conversation_id`, `external_chat_id`, `message_id`, `form_checkpoint_id`
 - **Producers:** Doc05/CommandHandler
-- **Consumers:** Doc09/AI, Doc06/Routing
+- **Consumers:** Doc05/HandoffRequestedConsumer
 
 ## `telegram.window.closing`
 

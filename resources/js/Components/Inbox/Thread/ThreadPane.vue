@@ -96,6 +96,7 @@ const windowState = ref<'open' | 'closing' | 'expired' | 'none'>('none');
 const connectionState = ref('active');
 const connectionAccount = ref('');
 const customerHasPhone = ref(false);
+const windowGuidance = ref<string | null>(null); // Doc 05 FR-28
 const smsAvailable = ref(false); // P-EXPIRED-CARD (Doc 14 §8): no gateway → phone-guidance-only
 const blockedByUser = ref(false);
 const lightbox = ref<Record<string, unknown> | null>(null);
@@ -269,6 +270,7 @@ async function load(anchor?: string, quiet = false, keep: string | null = null):
         blocked_by_user?: boolean;
         connection_state?: string;
         connection_account?: string;
+        window_guidance?: string | null;
     };
     customerName.value = customerLabel(
         conversationMeta.customer_display_name,
@@ -285,6 +287,7 @@ async function load(anchor?: string, quiet = false, keep: string | null = null):
     blockedByUser.value = conversationMeta.blocked_by_user ?? false;
     connectionState.value = conversationMeta.connection_state ?? 'active';
     connectionAccount.value = conversationMeta.connection_account ?? '';
+    windowGuidance.value = conversationMeta.window_guidance ?? null;
     const rawWindow = conversationMeta.reply_window_state ?? 'none';
     windowState.value =
         rawWindow === 'open' || rawWindow === 'closing' || rawWindow === 'expired'
@@ -849,6 +852,7 @@ onMounted(async () => {
             :connection-account="connectionAccount"
             :customer-has-phone="customerHasPhone"
             :sms-available="smsAvailable"
+            :window-guidance="windowGuidance"
             :blocked-by-user="blockedByUser"
             :channel-unreachable="latestTicket?.channel_unreachable === true"
             :thread-ready="loadState === 'ready'"
