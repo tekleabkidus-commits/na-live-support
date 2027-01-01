@@ -19,6 +19,11 @@ use Illuminate\Support\Facades\DB;
  * The ticket filter resolves to the ticket's CONVERSATION (v1 — the honest
  * granularity: message-anchor precision joins when a consumer needs it).
  *
+ * FR-19 is read together with Doc 04 BR-03 and FR-11, as in the inbox's media
+ * door: the files of a deleted message, and of one that was held back, are not
+ * listed and get no link. Only the customer's data export asks `withHidden`:
+ * it names that a file was there.
+ *
  * C-05: cursor pagination over (created_at, id) of the carrying message;
  * items flatten per media index.
  */
@@ -30,7 +35,7 @@ final class FilesGallery
      * @param  array{kind?: string, from?: string, to?: string, ticket_id?: string}  $filters
      * @return array{items: list<array<string, mixed>>, next_cursor: ?string}
      */
-    public function listFor(string $customerId, array $filters = [], ?string $cursor = null, int $limit = 50): array
+    public function listFor(string $customerId, array $filters = [], ?string $cursor = null, int $limit = 50, bool $withHidden = false): array
     {
         $limit = min(max($limit, 1), 100);
 
@@ -38,6 +43,7 @@ final class FilesGallery
             ->join('conversations', 'conversations.id', '=', 'messages.conversation_id')
             ->where('conversations.customer_id', $customerId)
             ->where('messages.direction', 'in')
+            ->when(! $withHidden, static fn ($q) => $q->whereNull('messages.deleted_at')->where('messages.quarantined', false))
             ->whereRaw('jsonb_array_length(messages.media) > 0');
 
         if (isset($filters['ticket_id'])) {
@@ -110,6 +116,8 @@ final class FilesGallery
             ->join('conversations', 'conversations.id', '=', 'messages.conversation_id')
             ->where('conversations.customer_id', $customerId)
             ->where('messages.id', $messageId)
+            ->whereNull('messages.deleted_at')
+            ->where('messages.quarantined', false)
             ->first(['messages.media']);
 
         if ($row === null) {

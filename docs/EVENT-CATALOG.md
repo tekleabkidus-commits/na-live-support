@@ -669,7 +669,7 @@ A message was tombstoned (deleted_at) — staff still see the tombstone, content
 - **Schema version:** 1
 - **Payload:** `tenant_id`, `message_id`, `conversation_id`
 - **Producers:** Doc04/MessageEditing
-- **Consumers:** Doc07/Realtime, Doc17/Audit
+- **Consumers:** Doc07/Realtime, Doc17/Audit, Doc07/ListProjector
 
 ## `message.delivered`
 
@@ -687,7 +687,7 @@ A message body was revised — the prior content moved into message_revisions, n
 - **Schema version:** 1
 - **Payload:** `tenant_id`, `message_id`, `conversation_id`
 - **Producers:** Doc04/MessageEditing
-- **Consumers:** Doc07/Realtime, Doc17/Audit
+- **Consumers:** Doc07/Realtime, Doc17/Audit, Doc07/ListProjector
 
 ## `message.failed`
 

@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Jobs\Customers\CustomerExportJob;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 
 /*
 |--------------------------------------------------------------------------
@@ -95,7 +96,7 @@ it('SEC-06: the verdict is re-checked IN THE JOB — a revocation between click 
     ]);
     app(App\Support\Rbac\CapabilityCacheInvalidator::class)->forgetUser($requester);
 
-    $exportId = (string) Illuminate\Support\Str::uuid7();
+    $exportId = (string) Str::uuid7();
     (new CustomerExportJob($tenantId, $exportId, $customerId, $requester->identifier()))->handle();
 
     expect(Storage::disk((string) config('media.disk'))->exists(CustomerExportJob::storageKey($tenantId, $exportId)))->toBeFalse('a revoked requester still produced an artifact — SEC-06\'s job re-check is gone')
@@ -108,7 +109,7 @@ it('FS-05: a crash between build and put leaves NOTHING — no object, no signat
     activateTenant($tenant);
     $customerId = enforcedCustomer($tenantId, '2026-06-01 10:00:00+00');
     $requester = exportActor('S08 Export Chaos');
-    $exportId = (string) Illuminate\Support\Str::uuid7();
+    $exportId = (string) Str::uuid7();
     $key = CustomerExportJob::storageKey($tenantId, $exportId);
     $disk = Storage::disk((string) config('media.disk'));
 
@@ -203,4 +204,32 @@ it('H06/C-11: two erasure requests in the same second — the page reports the L
         ->assertInertia(fn ($assert) => $assert
             ->component('Customers/Profile', shouldExist: false)
             ->where('erasure.reference', 'ERA-'.substr($later, -8)));
+});
+
+it('the manifest of an export names that a deleted message had a file, without a way to the file (Doc 04 BR-03)', function (): void {
+    $tenant = createTenant();
+    $tenantId = $tenant->identifier();
+    activateTenant($tenant);
+    $customerId = enforcedCustomer($tenantId, '2026-06-01 10:00:00+00');
+    $requester = exportActor('Fixture Export Requester');
+    $messageId = (string) Str::uuid7();
+    DB::table('messages')->insert([
+        'id' => $messageId, 'tenant_id' => $tenantId, 'conversation_id' => anchoredConversation($tenantId, $customerId, 'tg-export-deleted'),
+        'direction' => 'in', 'author_type' => 'customer', 'kind' => 'photo', 'body' => null, 'is_internal' => false, 'deleted_at' => '2026-06-02 10:00:00+00',
+        'media' => json_encode([['kind' => 'photo', 'scan_status' => 'clean', 'storage_key' => 't/'.$tenantId.'/gal/gone.jpg']], JSON_THROW_ON_ERROR),
+    ]);
+
+    $exportId = (string) test()->actingAs($requester, 'staff')
+        ->postJson("https://localhost/api/staff/customers/{$customerId}/export")->assertStatus(202)->json('export_id');
+
+    $tmp = (string) tempnam(sys_get_temp_dir(), 'cx-assert-');
+    file_put_contents($tmp, Storage::disk((string) config('media.disk'))->get(CustomerExportJob::storageKey($tenantId, $exportId)));
+    $zip = new ZipArchive;
+    $zip->open($tmp);
+    $manifest = (string) $zip->getFromName('files-manifest.json');
+    $zip->close();
+    @unlink($tmp);
+
+    expect(json_decode($manifest, true)['files'])->toHaveCount(1)
+        ->and($manifest)->toContain($messageId)->not->toContain('gone.jpg');
 });

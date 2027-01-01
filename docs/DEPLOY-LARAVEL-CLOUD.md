@@ -414,6 +414,11 @@ member of that queue: `https://support.yourcompany.com/admin/organization`.
   this runs every new message and ticket waits behind it before search finds it. How long: the number of tickets divided by
   five, in seconds (3,000 tickets: about 10 minutes). **Never start it a second time before the queue shows `[0]`**; after that
   it may be run again.
+- **One time only, after the first deploy with `--messages`:** run `php artisan inbox:search-refresh --messages` in the same
+  console. Search and the ticket lists then show messages that were edited or deleted earlier as the conversation shows
+  them. It answers with one line for each company, `... edited or deleted message(s) queued, ... ticket line(s) read again`. It is
+  short, because it leaves the tickets out, and it may be run again. Then look at `php artisan queue:failed`: no new line with
+  `FollowSearchMessages`.
 - **Logs** are kept for 7 days on the Growth plan.
 
 | What you see | What to do |

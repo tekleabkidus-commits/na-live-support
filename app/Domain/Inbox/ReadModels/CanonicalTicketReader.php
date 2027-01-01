@@ -53,11 +53,13 @@ final class CanonicalTicketReader
         // the thread hides. Snippet and language fall back to the PREVIOUS
         // non-deleted public message; when none remains, the row keeps the
         // existing empty-snippet contract (empty snippet, no language chip).
+        // A held-back message (Doc 04 FR-11) is not in the thread: not here either.
         /** @var object{kind: string, body: string|null, created_at: string, language: string|null}|null $lastPublic */
         $lastPublic = DB::table('messages')
             ->where('conversation_id', $ticket->conversation_id)
             ->whereNotIn('kind', ['note', 'system'])
             ->whereNull('deleted_at')
+            ->where('quarantined', false)
             ->orderByDesc('created_at')->orderByDesc('id')
             ->select(['kind', 'body', 'created_at', 'language'])
             ->first();

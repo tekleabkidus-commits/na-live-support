@@ -370,3 +370,264 @@ it('stops with an error when the documents of a ticket cannot be brought up to d
         presentScopeDrop($tenantId);
     }
 });
+
+/*
+|--------------------------------------------------------------------------
+| Doc 04 BR-03 / FR-11 — a deleted message and one that was held back are not found
+|--------------------------------------------------------------------------
+*/
+
+function presentScopeHolds(string $messageId): bool
+{
+    try {
+        app(SearchIndex::class)->messages()->getDocument($messageId);
+
+        return true;
+    } catch (Meilisearch\Exceptions\ApiException $e) {
+        expect($e->errorCode)->toBe('document_not_found');
+
+        return false;
+    }
+}
+
+it('takes a deleted message out of the search, also when its ticket is resolved, and does not put it back', function (): void {
+    [$tenantId, $ticket, $conversation, $all] = presentScopeScene();
+
+    try {
+        $message = presentScopeMessage($tenantId, $conversation, $ticket, 'quagga by mistake');
+        $other = presentScopeMessage($tenantId, $conversation, $ticket, 'quagga stays');
+        DB::table('tickets')->where('id', $ticket->identifier())->update(['status' => 'resolved']);
+        DB::table('conversations')->where('id', $conversation->identifier())->update(['open_ticket_id' => null]);
+        expect(presentScopeFinds($all))->toEqualCanonicalizing([$message, $other]);
+
+        presentScopeRelay(fn () => app(App\Domain\Conversations\Revisions\MessageEditing::class)->customerDeleted(App\Models\Message::query()->findOrFail($message)));
+        expect(presentScopeHolds($message))->toBeFalse()
+            ->and(presentScopeFinds($all))->toBe([$other]);
+
+        // The job of its arrival comes late, or a second time after it gave the text away once: gone (C-09).
+        app(SearchIndex::class)->client()->waitForTask(app(SearchIndex::class)->messages()->addDocuments([['id' => $message, 'body' => 'quagga by mistake']])['taskUid']);
+        presentScopeIndex($ticket, $message);
+        expect(presentScopeHolds($message))->toBeFalse()
+            ->and(presentScopeHolds($other))->toBeTrue();
+    } finally {
+        presentScopeDrop($tenantId);
+    }
+});
+
+it('finds an edited message by its present text only, under the ticket it came with', function (): void {
+    [$tenantId, $ticket, $conversation, $all] = presentScopeScene();
+    $own = inboxScopedActor('Own', 'Fixture Search Own');
+    $edit = fn (string $id, string $words) => presentScopeRelay(fn () => app(App\Domain\Conversations\Revisions\MessageEditing::class)->customerEdited(App\Models\Message::query()->findOrFail($id), $words));
+
+    try {
+        DB::table('tickets')->where('id', $ticket->identifier())->update(['assignee_id' => $own->identifier(), 'status' => 'closed']);
+        $message = presentScopeMessage($tenantId, $conversation, $ticket, 'quagga typed wrong');
+        // Another ticket of the same conversation is the open one now, and it is somebody else's.
+        DB::table('conversations')->where('id', $conversation->identifier())->update(['open_ticket_id' => null]);
+        inboxTicketRow($tenantId, $conversation->refresh(), 'open', ['assignee_id' => $all->identifier()]);
+
+        $edit($message, 'okapi as meant');
+        expect(presentScopeFinds($own))->toBe([])
+            ->and(presentScopeFinds($own, 'okapi'))->toBe([$message])
+            ->and(app(SearchIndex::class)->messages()->getDocument($message))->toMatchArray([
+                'ticket_id' => $ticket->identifier(), 'assignee_id' => $own->identifier(), 'body' => 'okapi as meant',
+            ]);
+
+        // The edit of a held-back message shows nothing.
+        $held = reopenCustomerMessage($tenantId, $conversation->identifier());
+        DB::table('messages')->where('id', $held)->update(['quarantined' => true]);
+        $edit($held, 'okapi held back');
+        expect(presentScopeHolds($held))->toBeFalse();
+    } finally {
+        presentScopeDrop($tenantId);
+    }
+});
+
+it('finds the words that are written under a photo later, also after they were taken away once', function (): void {
+    [$tenantId, $ticket, $conversation, $all] = presentScopeScene();
+    $edit = fn (string $id, ?string $words) => presentScopeRelay(fn () => app(App\Domain\Conversations\Revisions\MessageEditing::class)->customerEdited(App\Models\Message::query()->findOrFail($id), $words));
+
+    try {
+        presentScopeIndex($ticket);
+        [$closed] = inboxTicketRow($tenantId, $conversation, 'closed');
+        presentScopeIndex($closed);
+        $photo = reopenCustomerMessage($tenantId, $conversation->identifier());
+        DB::table('messages')->where('id', $photo)->update(['kind' => 'photo', 'body' => null]);
+        presentScopeIndex($ticket, $photo);
+        expect(presentScopeHolds($photo))->toBeFalse();
+
+        $edit($photo, 'quagga receipt');
+        expect(presentScopeFinds($all))->toBe([$photo])
+            ->and(app(SearchIndex::class)->messages()->getDocument($photo)['ticket_id'])->toBe($ticket->identifier()); // the open one
+        $edit($photo, null);
+        expect(presentScopeFinds($all))->toBe([])->and(presentScopeHolds($photo))->toBeFalse();
+        $edit($photo, 'quagga receipt again');
+        expect(presentScopeFinds($all))->toBe([$photo]);
+    } finally {
+        presentScopeDrop($tenantId);
+    }
+});
+
+it('never shows the earlier text of an edited message, also when the search server still has it', function (): void {
+    [$tenantId, $ticket, $conversation, $all] = presentScopeScene();
+
+    try {
+        $message = presentScopeMessage($tenantId, $conversation, $ticket, 'quagga 1234');
+        DB::table('messages')->where('id', $message)->update(['body' => 'please forget it', 'edited_at' => DB::raw('now()')]);
+
+        expect(presentScopeHolds($message))->toBeTrue()
+            ->and(presentScopeFinds($all))->toBe([]);
+    } finally {
+        presentScopeDrop($tenantId);
+    }
+});
+
+it('takes a deleted message out although its document is still waiting at the search server', function (): void {
+    [$tenantId, $ticket, $conversation] = presentScopeScene();
+
+    try {
+        presentScopeMessage($tenantId, $conversation, $ticket, 'quagga stays');
+        $message = reopenCustomerMessage($tenantId, $conversation->identifier());
+        DB::table('messages')->where('id', $message)->update(['deleted_at' => DB::raw('now()')]);
+        // Many documents first, so that this one is not there yet when the deletion is worked off.
+        $client = app(SearchIndex::class)->client();
+        $index = app(SearchIndex::class)->messages();
+        foreach (range(1, 3) as $round) {
+            $index->addDocuments(array_map(static fn (): array => ['id' => (string) Str::uuid7(), 'body' => Str::random(400)], range(1, 1500)));
+        }
+        $late = $index->addDocuments([['id' => $message, 'body' => 'quagga gone']])['taskUid'];
+        app(App\Domain\Inbox\Search\MessageDocuments::class)->follow([$message]);
+        $client->waitForTask($late, 30_000);
+
+        expect(presentScopeHolds($message))->toBeFalse();
+    } finally {
+        presentScopeDrop($tenantId);
+    }
+});
+
+it('leaves the present text behind when a message is edited while the indexer hands the earlier text over', function (): void {
+    [$tenantId, $ticket, $conversation] = presentScopeScene();
+
+    try {
+        presentScopeIndex($ticket);
+        $message = reopenCustomerMessage($tenantId, $conversation->identifier());
+        $read = 0;
+        DB::listen(function (Illuminate\Database\Events\QueryExecuted $query) use (&$read, $message): void {
+            if (str_starts_with($query->sql, 'select') && str_contains($query->sql, 'from "messages"') && $read++ < 3) {
+                DB::table('messages')->where('id', $message)->update(['edited_at' => DB::raw('now()'), 'body' => 'okapi '.$read]);
+            }
+        });
+        (new IndexSearchDocuments($tenantId, $ticket->identifier(), $message))->handle(app(SearchIndex::class));
+
+        expect(app(SearchIndex::class)->messages()->getDocument($message)['body'])->toBe('okapi 3');
+    } finally {
+        presentScopeDrop($tenantId);
+    }
+});
+
+it('takes a message out again that is deleted while the indexer hands it over', function (): void {
+    [$tenantId, $ticket, $conversation] = presentScopeScene();
+
+    try {
+        presentScopeIndex($ticket);
+        $message = reopenCustomerMessage($tenantId, $conversation->identifier());
+        // The deletion lands right after the indexer has read the text; its own job is over before this one goes on.
+        $read = 0;
+        DB::listen(function (Illuminate\Database\Events\QueryExecuted $query) use (&$read, $message): void {
+            if (str_starts_with($query->sql, 'select') && str_contains($query->sql, 'from "messages"') && $read++ === 0) {
+                DB::table('messages')->where('id', $message)->update(['deleted_at' => DB::raw('now()')]);
+            }
+        });
+        (new IndexSearchDocuments($tenantId, $ticket->identifier(), $message))->handle(app(SearchIndex::class));
+
+        expect($read)->toBeGreaterThan(0)
+            ->and(presentScopeHolds($message))->toBeFalse();
+    } finally {
+        presentScopeDrop($tenantId);
+    }
+});
+
+it('gives no document to an internal note and to a held-back message, and takes one away that is there (N-04)', function (array $as): void {
+    [$tenantId, $ticket, $conversation] = presentScopeScene();
+
+    try {
+        presentScopeMessage($tenantId, $conversation, $ticket, 'quagga stays');
+        $message = reopenCustomerMessage($tenantId, $conversation->identifier());
+        DB::table('messages')->where('id', $message)->update($as);
+        presentScopeIndex($ticket, $message);
+        expect(presentScopeHolds($message))->toBeFalse();
+
+        $documents = app(App\Domain\Inbox\Search\MessageDocuments::class);
+        app(SearchIndex::class)->client()->waitForTask(app(SearchIndex::class)->messages()->addDocuments([['id' => $message, 'body' => 'quagga from before']])['taskUid']);
+        $documents->follow([$message]);
+        expect(presentScopeHolds($message))->toBeFalse();
+    } finally {
+        presentScopeDrop($tenantId);
+    }
+})->with(['a note' => [['kind' => 'note', 'is_internal' => true, 'author_type' => 'agent']], 'held back' => [['quarantined' => true]]]);
+
+it('shows no deleted and no held-back message, also when the search server still has it', function (string $column, string $value): void {
+    [$tenantId, $ticket, $conversation, $all] = presentScopeScene();
+
+    try {
+        $message = presentScopeMessage($tenantId, $conversation, $ticket, 'quagga hidden');
+        $other = presentScopeMessage($tenantId, $conversation, $ticket, 'quagga stays');
+        DB::table('messages')->where('id', $message)->update([$column => DB::raw($value)]);
+
+        expect(presentScopeHolds($message))->toBeTrue()
+            ->and(presentScopeFinds($all))->toBe([$other]);
+    } finally {
+        presentScopeDrop($tenantId);
+    }
+})->with(['deleted' => ['deleted_at', 'now()'], 'held back' => ['quarantined', 'true']]);
+
+it('brings the messages edited or deleted earlier up to date with one command, which can run again', function (): void {
+    [$tenantId, $ticket, $conversation] = presentScopeScene();
+
+    try {
+        $messages = [presentScopeMessage($tenantId, $conversation, $ticket, 'quagga one'), presentScopeMessage($tenantId, $conversation, $ticket, 'quagga two')];
+        $kept = presentScopeMessage($tenantId, $conversation, $ticket, 'quagga stays');
+        $edited = presentScopeMessage($tenantId, $conversation, $ticket, 'quagga before');
+        DB::table('messages')->whereIn('id', $messages)->update(['deleted_at' => DB::raw('now()')]);
+        DB::table('messages')->where('id', $edited)->update(['edited_at' => DB::raw('now()'), 'body' => 'okapi after']);
+        expect(array_map(presentScopeHolds(...), [...$messages, $kept]))->toBe([true, true, true]);
+        // The list's line of text was written before the edit, too; the ticket keeps its place.
+        $line = static fn (): array => (array) DB::table('ticket_list_items')->where('ticket_id', $ticket->identifier())->first(['snippet', 'last_activity_at']);
+        $old = $line();
+        expect($old['snippet'])->toBe('quagga before');
+
+        foreach ([1, 2] as $run) {
+            expect(Artisan::call('inbox:search-refresh', ['--tenant' => $tenantId] + ($run === 1 ? ['--messages' => true] : [])))->toBe(0)
+                ->and(Artisan::output())->toContain('3 edited or deleted message(s) queued, 1 ticket line(s) read again');
+            bindTenant($tenantId);
+            expect(array_map(presentScopeHolds(...), [...$messages, $kept]))->toBe([false, false, true])
+                ->and(app(SearchIndex::class)->messages()->getDocument($edited)['body'])->toBe('okapi after')
+                ->and($line())->toBe(['snippet' => 'okapi after', 'last_activity_at' => $old['last_activity_at']]);
+        }
+    } finally {
+        presentScopeDrop($tenantId);
+    }
+});
+
+it('the command also takes the words of a held-back message out of the list', function (): void {
+    [$tenantId, $ticket, $conversation] = presentScopeScene();
+    $message = reopenCustomerMessage($tenantId, $conversation->identifier());
+    app(App\Domain\Inbox\ReadModels\ListProjector::class)->recomputeTicket($ticket->identifier());
+    $line = static fn (): string => (string) DB::table('ticket_list_items')->where('ticket_id', $ticket->identifier())->value('snippet');
+    expect($line())->toBe('fixture customer follow-up');
+    DB::table('messages')->where('id', $message)->update(['quarantined' => true]);
+
+    expect(Artisan::call('inbox:search-refresh', ['--tenant' => $tenantId, '--messages' => true]))->toBe(0);
+    bindTenant($tenantId);
+    expect($line())->toBe('');
+});
+
+it('the command is content with a company that has no message index yet', function (): void {
+    [$tenantId, , $conversation] = presentScopeScene();
+    $message = reopenCustomerMessage($tenantId, $conversation->identifier());
+    DB::table('messages')->where('id', $message)->update(['deleted_at' => DB::raw('now()')]);
+    presentScopeDrop($tenantId);
+
+    expect(Artisan::call('inbox:search-refresh', ['--tenant' => $tenantId]))->toBe(0)
+        ->and(Artisan::output())->toContain('1 edited or deleted message(s) queued, 0 ticket line(s)');
+});

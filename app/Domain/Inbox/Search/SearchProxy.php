@@ -44,6 +44,7 @@ final class SearchProxy
         private readonly CustomerSearch $customerSearch,
         private readonly CapabilityMapProvider $verdicts,
         private readonly TicketScope $ticketScope,
+        private readonly MessageDocuments $messageDocuments,
     ) {}
 
     /**
@@ -102,6 +103,9 @@ final class SearchProxy
                 [...array_column($tickets['hits'], 'id'), ...array_column($messages['hits'], 'ticket_id')],
                 is_string(...),
             ))));
+            // Doc 04 BR-03 / FR-11 / FR-21: like the scope, the text is asked now, not only when it was indexed. A
+            // hit whose text is no longer the one the conversation shows is no hit.
+            $texts = $this->messageDocuments->texts(array_values(array_filter(array_column($messages['hits'], 'id'), is_string(...))));
         } catch (Throwable) {
             // FS-03: down, timeout, or the check itself failed — the palette degrades to "search
             // unavailable" inline; never a 500.
@@ -111,7 +115,10 @@ final class SearchProxy
         return [
             'unavailable' => false,
             'tickets' => self::only($tickets['hits'], 'id', $visible),
-            'messages' => self::only($messages['hits'], 'ticket_id', $visible),
+            'messages' => array_values(array_filter(
+                self::only($messages['hits'], 'ticket_id', $visible),
+                static fn (array $hit): bool => ! is_string($hit['id'] ?? null) || ! array_key_exists($hit['id'], $texts) || $texts[$hit['id']] === ($hit['body'] ?? null),
+            )),
             'customers' => $customers,
         ];
     }

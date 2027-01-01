@@ -129,6 +129,19 @@ final class ListProjector
             return;
         }
 
+        // Doc 04 BR-03 / FR-21: the thread shows the present text, or none. So do the rows of this conversation and
+        // the search.
+        if (in_array($name, ['message.edited', 'message.deleted'], true)) {
+            /** @var list<string> $rows */
+            $rows = DB::table('ticket_list_items')->where('conversation_id', self::str($payload, 'conversation_id'))->pluck('ticket_id')->all();
+            foreach ($rows as $ticketId) {
+                $this->rereadText($ticketId);
+            }
+            dispatch(new \App\Jobs\Inbox\FollowSearchMessages($event->tenant_id, [self::str($payload, 'message_id')]));
+
+            return;
+        }
+
         $this->rescueFlags->settle($event->id, $name, $payload); // before the rows are read: the Rescue list follows the flag
         $affected = $this->affectedTicketIds($name, $payload);
         foreach ($affected as $ticketId) {
@@ -174,13 +187,22 @@ final class ListProjector
         }
     }
 
+    /** A message was edited or deleted: the row follows, at its old place. An edit is no activity. */
+    public function rereadText(string $ticketId): void
+    {
+        ListLock::hold(self::TICKET_LOCK, $ticketId, function () use ($ticketId): void {
+            $siblings = [];
+            $this->recomputeAlone($ticketId, withGroup: false, siblings: $siblings, keepPlace: true);
+        });
+    }
+
     /** @param  list<string>  $siblings  out: the customer's other tickets whose flags changed */
-    private function recomputeAlone(string $ticketId, bool $withGroup, array &$siblings): void
+    private function recomputeAlone(string $ticketId, bool $withGroup, array &$siblings, bool $keepPlace = false): void
     {
         /** @var object{assignee_id: string|null}|null $before */
         $before = DB::table('ticket_list_items')->where('ticket_id', $ticketId)->select('assignee_id')->first();
 
-        $row = $this->items->recompute($ticketId);
+        $row = $this->items->recompute($ticketId, $keepPlace);
         if ($row === null) {
             return;
         }

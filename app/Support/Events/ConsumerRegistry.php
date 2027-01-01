@@ -229,8 +229,9 @@ final class ConsumerRegistry
         'message.delivered' => [ConversationSignalConsumer::class],
         'message.failed' => [ConversationSignalConsumer::class, ListProjectorConsumer::class],
         'message.canceled' => [ConversationSignalConsumer::class, ListProjectorConsumer::class],
-        'message.edited' => [ConversationSignalConsumer::class],
-        'message.deleted' => [ConversationSignalConsumer::class],
+        // Doc 04 BR-03 / FR-21: the list's line of text and the search follow an edit and a deletion.
+        'message.edited' => [ConversationSignalConsumer::class, ListProjectorConsumer::class],
+        'message.deleted' => [ConversationSignalConsumer::class, ListProjectorConsumer::class],
         'note.added' => [ConversationSignalConsumer::class],
         // Doc 04 FR-15: the reply that newer ones may pass says so in the open conversation.
         'conversation.lane_skipped' => [ConversationSignalConsumer::class],
