@@ -34,6 +34,8 @@ final class EnforceTwoFactorForRole
 
     private const ALLOWED_ROUTE_PREFIXES = [
         'auth.2fa.', 'auth.security', 'auth.logout', 'auth.session',
+        // An expired password closes the enrolment doors, so it must be changeable first.
+        'auth.password.change',
     ];
 
     public function __construct(private readonly SettingsRepository $settings) {}
