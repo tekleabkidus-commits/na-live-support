@@ -1,0 +1,40 @@
+HealthRollupTest, 13 tests, joined with main 3b0ec25d: 13 passed (67 assertions).
+On the code of main before this change: 3 failed, 10 passed (47 assertions). Of the four new cases, "3 % failed" is green there.
+
+Each line: one place of the code changed on purpose, then the same 13 tests.
+RED   the streak is ignored | Tests:    2 failed, 11 passed (59 assertions)
+RED   the streak counts for ever | Tests:    1 failed, 12 passed (66 assertions)
+RED   an unanswered question may end an outage | Tests:    1 failed, 12 passed (62 assertions)
+RED   an unanswered question counts as healthy | Tests:    1 failed, 12 passed (55 assertions)
+RED   the poll does not say it was not answered | Tests:    1 failed, 12 passed (55 assertions)
+
+Second part: when an outage is over without a send, and what the banner says. 33 tests: 33 passed (211 assertions).
+The new cases were written first and red on the code before them, except "sends that arrive while the share of failed replies is still
+high": that was right before and stays as a guard.
+Each line: one place of the code changed on purpose, then the same tests (32 of them for the first 16 lines, 33 for the last two).
+RED   failed sends never become past | 6 failed, 26 passed (183 assertions)
+RED   failed sends are past after nine minutes | 5 failed, 27 passed (174 assertions)
+RED   failed sends are past after an hour | 6 failed, 26 passed (183 assertions)
+RED   the time of the failed try is not kept | 8 failed, 24 passed (148 assertions)
+RED   only the first failed try keeps its time | 1 failed, 31 passed (182 assertions)
+RED   an old streak counts on after the outage is over | 1 failed, 31 passed (202 assertions)
+RED   "answered" stays for the next outage | 1 failed, 31 passed (205 assertions)
+RED   the database is asked after the first write | 1 failed, 31 passed (205 assertions)
+RED   no correction when the row does not change | 3 failed, 29 passed (197 assertions)
+RED   the last event is not kept by the sends | 3 failed, 29 passed (202 assertions)
+RED   a "down" that was never told is told as over | 1 failed, 31 passed (205 assertions)
+RED   an unanswered question looks at the row only | 2 failed, 30 passed (202 assertions)
+RED   an old poll takes a new "down" back | 1 failed, 31 passed (204 assertions)
+RED   a lost or old entry is not renewed | 2 failed, 30 passed (201 assertions)
+RED   "down" of the poll replaces the "up" of a send | 1 failed, 31 passed (204 assertions)
+RED   the entry has no end | 2 failed, 30 passed (204 assertions)
+RED   only when a reply of the last hour failed | 1 failed, 32 passed (197 assertions)
+RED   an unanswered question looks at the cache only | 1 failed, 32 passed (209 assertions)
+
+Third part: replies that failed because of their customer. 47 tests: 47 passed (229 assertions).
+On the code before: 2 failed, 45 passed (225 assertions), the two cases of "a reply that failed because of its customer".
+RED   a reply that failed because of its customer counts | 2 failed, 45 passed (225 assertions)
+RED   it is attempted but not failed | 2 failed, 45 passed (227 assertions)
+RED   a refused text does not count | 1 failed, 46 passed (229 assertions)
+RED   an ended window counts | 1 failed, 46 passed (227 assertions)
+RED   a failed reply without a reason does not count | 1 failed, 46 passed (229 assertions)

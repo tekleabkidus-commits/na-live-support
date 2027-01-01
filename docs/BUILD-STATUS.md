@@ -2062,6 +2062,31 @@ Evidence: `docs/evidence/reply-retry/`. Whole server suite without soak, joined 
 3458 passed, 12 skipped by their own rules, 4 failed because the machine has no PHP `zip`. Again on the
 last state, joined with `main` 731733b3: 3647 listed and run, 3631 passed, 12 skipped, the same 4 failed; gates 17 of 17.
 
+## LAUNCH PREP — AN OUTAGE IS OVER WHEN A SEND ARRIVES (2026-12-30; Doc 05 FS-01, FR-29; not a document close-out)
+
+- The health check of every five minutes says "down" while the last sends failed because Telegram was away, also when only a small share
+  of the last hour failed. So the banner stays "down", and no reply window is called expired in the outage (FS-01). The check can still
+  say "down" for its other reasons, as before.
+- When a send arrives, the next pass works each window out again: one that ended in the outage is expired, one whose customer wrote is open.
+- FS-01 does not say when an outage is over if nobody sends. Here it is over 15 minutes after the last failed try (the clock of the
+  database); a waiting reply is tried at least every ten minutes (FR-13). So a bot is "down" as long as replies are tried, also replies
+  older than an hour, and well again soon after a short outage in which every failed reply is final.
+- The row, the entry that the window sweep reads and the banner say the same after each check, also when the row does not change. One
+  exception: when a send has arrived while the check still says "down" for another reason, the banner stays "healthy"; otherwise the two
+  would take turns, one event each time (A-22).
+- The share of failed replies leaves out a reply that failed because of its customer (`blocked_by_user`, `window_expired`): it counts neither
+  as failed nor as tried. Every other class counts, also `invalid_content`: that is what the platform writes for every other refusal of
+  Telegram too, for a revoked token and an ended connection as well. The page shows all of them by kind, as before.
+- When Telegram does not answer the health question, the bot is "degraded" at least, and a "down" stays. So an outage in which nobody sends
+  is not called over before Telegram answers.
+- `HealthRollupTest` plays it with the real command and the window sweep, one case with the real lane worker: one chat, six replies, an
+  outage of 100 minutes. 28 counter-checks: `docs/evidence/outage-stays-down/`.
+
+**Known limits.** A single text that Telegram refuses still counts for the bot. When half of the replies of the last hour or more have failed (`telegram.health.down_failure_pct`), the bot stays "down"
+until those replies are an hour old, as before. When nobody sends in an outage and Telegram still answers the health question, the bot is
+called well after the 15 minutes; the next send shows what is true. One health question without an answer shows "degraded" for up to five
+minutes; no mail depends on it. An entry of the time before this change has no time of the last failed try and counts as past.
+
 ## LAUNCH PREP — A REPLY THAT NEWER ONES MAY PASS SAYS SO (2026-12-30; Doc 04 FR-13, FR-15, FS-01, SS-04; Doc 05 FR-18; not a document close-out)
 
 - **FR-15:** after ten minutes of trying, newer replies go first. The reply that is set aside says so in the conversation, live and when it
