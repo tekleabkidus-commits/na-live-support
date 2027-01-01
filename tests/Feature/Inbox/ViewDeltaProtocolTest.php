@@ -137,3 +137,49 @@ it('SEC-06/32KB: the view-channel door refuses a foreign-tenant payload and an o
         'blob' => str_repeat('x', 33_000),
     ]))->toThrow(DomainException::class, '32 KB');
 });
+
+it('T-02 / C-11: a live change says how old its row is, exactly as the list answer does; every new state of a row is younger than the one before, also when the clock was put back', function (): void {
+    Event::fake([RealtimePush::class]);
+    [$tenant, $conversation, $ticket] = ticketFixture('new');
+    $tenantId = $tenant->identifier();
+    $ticketId = $ticket->identifier();
+    reopenCustomerMessage($tenantId, $conversation->identifier());
+    $age = fn (): string => (string) DB::table('ticket_list_items')->where('ticket_id', $ticketId)->value('updated_at');
+    $changed = fn (): string => inboxSeedEvent('ticket.priority_changed', [
+        'tenant_id' => $tenantId, 'ticket_id' => $ticketId, 'conversation_id' => $conversation->identifier(),
+        'old' => 'normal', 'new' => 'normal', 'actor_type' => 'agent', 'actor_id' => null,
+    ]);
+
+    // Its clock is an hour ahead of the one that writes next.
+    runListProjector($changed());
+    $first = $age();
+    DB::update("UPDATE ticket_list_items SET updated_at = updated_at + interval '1 hour' WHERE ticket_id = ?", [$ticketId]);
+    $ahead = $age();
+    runListProjector($changed());
+    $next = $age();
+    $deltas = viewFrames('unassigned', 'inbox.view_delta');
+    expect($deltas)->toHaveCount(2)
+        ->and($deltas[0]['patch']['updated_at'])->toBe($first)
+        ->and($deltas[1]['patch']['updated_at'])->toBe($next)
+        ->and($first < $ahead && $ahead < $next)->toBeTrue()
+        ->and(DB::selectOne('SELECT ?::timestamptz > ?::timestamptz AS younger', [$next, $ahead])->younger)->toBeTrue();
+
+    // The way out names its moment too, and nothing else about the ticket.
+    DB::table('tickets')->where('id', $ticketId)->update(['status' => 'resolved']);
+    runListProjector($changed());
+    $deltas = viewFrames('unassigned', 'inbox.view_delta');
+    expect($deltas[2]['op'])->toBe('remove')
+        ->and($deltas[2]['patch'])->toBe(['updated_at' => $age()])
+        ->and($age() > $next)->toBeTrue();
+});
+
+it('T-02: the text of a row\'s age sorts as the moments do, also where the database leaves zeros out', function (): void {
+    [$tenant] = ticketFixture('open');
+    $inOrder = array_map(
+        fn (string $at): string => (string) DB::selectOne('SELECT ?::timestamptz AS at', [$at])->at,
+        ['2026-12-31 09:59:59.999999+00', '2026-12-31 10:00:00+00', '2026-12-31 10:00:00.000001+00', '2026-12-31 10:00:00.1+00', '2026-12-31 10:00:00.100001+00', '2026-12-31 10:00:00.12+00', '2026-12-31 10:00:01+00', '2027-01-01 00:00:00+00'],
+    );
+    $sorted = $inOrder;
+    sort($sorted, SORT_STRING);
+    expect($sorted)->toBe($inOrder);
+});

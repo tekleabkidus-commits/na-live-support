@@ -71,13 +71,20 @@ use Illuminate\Support\Facades\DB;
  */
 final class TicketListItems
 {
+    /**
+     * The age of a row: its last write, by the database's clock (C-11), and always later than the
+     * write before it, also within one microsecond or when the clock was put back. The pages keep
+     * the younger of two states of a row by it (T-02). It never orders a list.
+     */
+    public const NEXT_AGE = "GREATEST(clock_timestamp(), ticket_list_items.updated_at + interval '1 microsecond')";
+
     /** Columns the upsert may write — exactly the granted UPDATE column list. */
     private const UPDATABLE = [
         'conversation_id', 'number', 'status', 'priority', 'pending_reason', 'source',
         'assignee_id', 'department_id', 'queue_id', 'customer_id', 'customer_display_name',
         'channel', 'channel_unreachable', 'subject', 'snippet', 'snippet_kind',
         'language', 'ticket_created_at', 'last_activity_at', 'last_message_created_at',
-        'window_expires_at', 'updated_at', 'tags', 'reply_failed',
+        'window_expires_at', 'tags', 'reply_failed',
     ];
 
     /**
@@ -136,6 +143,7 @@ final class TicketListItems
             'dual_channel' => (bool) $row->dual_channel,
             'older_channel_activity' => (bool) $row->older_channel_activity,
             'reply_failed' => (bool) $row->reply_failed,
+            'updated_at' => $row->updated_at,
         ];
     }
 
@@ -188,7 +196,7 @@ final class TicketListItems
         ];
 
         // P-CHIP: the chip columns, from Doc 12's truth, ONLY for a ticket that holds an instance.
-        $updatable = self::UPDATABLE;
+        $updatable = self::UPDATABLE + ['updated_at' => DB::raw(self::NEXT_AGE)];
         if ($this->chips->hasInstance($ticketId)) {
             $chip = $this->chips->forTicket($ticketId);
             $values['sla_state'] = match ($chip['state'] ?? null) {

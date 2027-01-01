@@ -221,24 +221,24 @@ final class ListProjector
         // my_open — the old assignee's set first (a reassignment must REMOVE).
         $oldAssignee = $before->assignee_id ?? null;
         if ($oldAssignee !== null && $oldAssignee !== $row->assignee_id) {
-            $this->syncOut(SystemViews::userView('my_open', $oldAssignee), $ticketId);
+            $this->syncOut(SystemViews::userView('my_open', $oldAssignee), $ticketId, $row);
         }
         if ($row->assignee_id !== null) {
             $view = SystemViews::userView('my_open', $row->assignee_id);
             $open
                 ? $this->syncIn($view, $ticketId, $activityMicros, $row)
-                : $this->syncOut($view, $ticketId);
+                : $this->syncOut($view, $ticketId, $row);
         }
 
         // unassigned — first-come: score is the TICKET's birth stamp (BR-04).
         ($open && $row->assignee_id === null)
             ? $this->syncIn('unassigned', $ticketId, ViewZsets::toMicros((string) $row->ticket_created_at), $row)
-            : $this->syncOut('unassigned', $ticketId);
+            : $this->syncOut('unassigned', $ticketId, $row);
 
         // sla_at_risk — seam columns (fixture-fed until Doc 12; Amendment rider (ii)).
         ($open && in_array($row->sla_state, ['warned', 'breached'], true) && $row->sla_due_at !== null)
             ? $this->syncIn('sla_at_risk', $ticketId, ViewZsets::toMicros((string) $row->sla_due_at), $row)
-            : $this->syncOut('sla_at_risk', $ticketId);
+            : $this->syncOut('sla_at_risk', $ticketId, $row);
 
         // expiring_windows — Doc 05 FR-22's closing/expired with open tickets.
         /** @var string|null $windowStateRaw */
@@ -246,14 +246,14 @@ final class ListProjector
         $windowState = $windowStateRaw ?? '';
         ($open && in_array($windowState, ['closing', 'expired'], true) && $row->window_expires_at !== null)
             ? $this->syncIn('expiring_windows', $ticketId, ViewZsets::toMicros((string) $row->window_expires_at), $row)
-            : $this->syncOut('expiring_windows', $ticketId);
+            : $this->syncOut('expiring_windows', $ticketId, $row);
 
         // rescue — channel_unreachable OR a live rescue flag (P-C2, S11 step 9: the SAME predicate as
         // SystemViews::directQuery('rescue'); SystemViewMembershipTest holds the two forms equal), any status.
         $rescued = (bool) $row->channel_unreachable || DB::table('rescue_flags')->where('ticket_id', $ticketId)->whereNull('cleared_at')->exists();
         $rescued
             ? $this->syncIn('rescue', $ticketId, $activityMicros, $row)
-            : $this->syncOut('rescue', $ticketId);
+            : $this->syncOut('rescue', $ticketId, $row);
 
         // ── A-30 variants of the shared views: every MATERIALIZED signature
         //    is patched with the same membership decision ∩ its scope
@@ -270,7 +270,7 @@ final class ListProjector
                 $variantKey = $view.':scope:'.$signature;
                 ($inView && ViewVariants::signatureMatches($signature, $row))
                     ? $this->syncIn($variantKey, $ticketId, $score, $row)
-                    : $this->syncOut($variantKey, $ticketId);
+                    : $this->syncOut($variantKey, $ticketId, $row);
             }
         }
 
@@ -288,13 +288,13 @@ final class ListProjector
             $savedKey = 'saved:'.$savedId;
             $inView
                 ? $this->syncIn($savedKey, $ticketId, $activityMicros, $row)
-                : $this->syncOut($savedKey, $ticketId);
+                : $this->syncOut($savedKey, $ticketId, $row);
 
             foreach ($this->variants->signatures($savedKey) as $signature) {
                 $variantKey = $savedKey.':scope:'.$signature;
                 ($inView && ViewVariants::signatureMatches($signature, $row))
                     ? $this->syncIn($variantKey, $ticketId, $activityMicros, $row)
-                    : $this->syncOut($variantKey, $ticketId);
+                    : $this->syncOut($variantKey, $ticketId, $row);
             }
         }
 
@@ -373,7 +373,7 @@ final class ListProjector
             DB::table('ticket_list_items')->where('ticket_id', $item->ticket_id)->update([
                 'dual_channel' => $wantDual,
                 'older_channel_activity' => $wantOlder,
-                'updated_at' => DB::raw('clock_timestamp()'),
+                'updated_at' => DB::raw(TicketListItems::NEXT_AGE),
             ]);
 
             if ($item->ticket_id !== $row->ticket_id) {
@@ -406,7 +406,8 @@ final class ListProjector
         $this->counts->onDelta($viewKey);
     }
 
-    private function syncOut(string $viewKey, string $ticketId): void
+    /** @param  ListItemRow|null  $row  what the ticket is now: only its age is told (see TicketListItems::NEXT_AGE) */
+    private function syncOut(string $viewKey, string $ticketId, ?object $row = null): void
     {
         if (! $this->zsets->remove($viewKey, $ticketId)) {
             return; // was never a member — no delta, no count churn (T-02 precision)
@@ -417,7 +418,7 @@ final class ListProjector
             'view_key' => $viewKey,
             'op' => 'remove',
             'id' => $ticketId,
-        ]);
+        ] + ($row === null ? [] : ['patch' => ['updated_at' => $row->updated_at]]));
         $this->counts->onDelta($viewKey);
     }
 
