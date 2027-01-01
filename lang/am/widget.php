@@ -201,6 +201,7 @@ return [
     'media' => [
         'checking' => 'ፋይሉ እየተመረመረ ነው…',
         'blocked' => 'ይህ ፋይል ሊጋራ አልቻለም።',
+        'not_loaded' => 'ፋይሉ ገና አልደረሰም።',
         'open' => 'ክፈት',
     ],
     // FR-06/FR-15 inline refusals (R-D13-5.1: calm, no failure vocabulary).

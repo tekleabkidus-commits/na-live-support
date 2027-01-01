@@ -70,7 +70,7 @@ it('SEC-02/FR-05: a clean upload scans then stores (signed editing URL back); EI
     expect($blocked->json('missing_media'))->toBe(['img1']);
 });
 
-it('FR-05: the widget media door serves ONLY public+published article files (302 to a signed URL); draft, internal and deleted-file are all 404 (C-10)', function (): void {
+it('FR-05: the widget media door serves ONLY public+published article files, the picture itself; draft, internal and deleted-file are all 404 (C-10)', function (): void {
     [$tenant, $widget, $key] = widgetFixture();
     activateTenant($tenant);
     $tenantId = bindTenant($tenant);
@@ -100,9 +100,9 @@ it('FR-05: the widget media door serves ONLY public+published article files (302
     test()->actingAs($admin, 'staff')->postJson('https://localhost/admin/kb/variants/'.$a['variant_id'].'/publish')->assertOk();
     bindTenant($tenant);
     $served = $call();
-    $served->assertStatus(302);
+    $served->assertOk()->assertHeader('Content-Type', 'image/png');
     bindTenant($tenant);
-    expect($served->headers->get('Location'))->toContain(basename($file, '.png'));
+    expect($served->streamedContent())->toBe(KB_PNG_BYTES);
 
     test()->actingAs($admin, 'staff')->postJson('https://localhost/admin/kb/variants/'.$a['variant_id'].'/unpublish')->assertOk();
     bindTenant($tenant);

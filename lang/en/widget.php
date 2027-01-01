@@ -208,6 +208,7 @@ return [
     'media' => [
         'checking' => 'Checking the file…',
         'blocked' => 'This file could not be shared.',
+        'not_loaded' => 'The file is not here yet.',
         'open' => 'Open',
     ],
     // FR-06/FR-15 inline refusals (R-D13-5.1: calm, no failure vocabulary).

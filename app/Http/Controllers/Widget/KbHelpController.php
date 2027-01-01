@@ -112,9 +112,16 @@ final class KbHelpController extends Controller
      */
     public function media(string $articleId, string $file): \Symfony\Component\HttpFoundation\Response
     {
-        $url = $this->help->mediaUrl($articleId, $file);
+        $open = $this->help->mediaFile($articleId, $file);
+        if ($open === null) {
+            return ProblemDetails::response(ErrorCode::ResourceNotFound, 404, 'not found');
+        }
 
-        return $url === null ? ProblemDetails::response(ErrorCode::ResourceNotFound, 404, 'not found') : new \Illuminate\Http\RedirectResponse($url, 302);
+        // Streamed and not sent on: the panel fetches it, and the store answers no page of another origin.
+        return new \Symfony\Component\HttpFoundation\StreamedResponse(static function () use ($open): void {
+            fpassthru($open['stream']);
+            fclose($open['stream']);
+        }, 200, ['Content-Type' => $open['mime'], 'Cache-Control' => 'private, max-age=3600']);
     }
 
     /** @return list<string> C-08: requested language → tenant default → en. */

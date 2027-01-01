@@ -55,6 +55,12 @@ export class WidgetApi {
         return !!r && r.status === 202;
     }
 
+    /** A file of this visitor's own chat, or a picture of a public article. */
+    async file(path: string): Promise<Blob | null> {
+        const r = await this.call('GET', path);
+        return r && r.ok ? await r.blob().catch(() => null) : null;
+    }
+
     async receipts(ids: string[]): Promise<boolean> {
         const r = await this.call('POST', '/api/widget/v1/receipts', { message_ids: ids });
         return !!r && r.ok;
