@@ -122,6 +122,12 @@ abstract class TestCase extends BaseTestCase
         app(RlsSession::class)->clear($connection);
         app(TenantContext::class)->clear();
 
+        // Every test has its own application with its own connections. Left alone, they stay open until
+        // PHP collects the old application, and some thirty tests in a row can use up the server's hundred.
+        foreach (DB::getConnections() as $used) {
+            $used->disconnect();
+        }
+
         parent::tearDown();
     }
 
