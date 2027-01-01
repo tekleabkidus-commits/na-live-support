@@ -45,6 +45,7 @@ function refusal(e: unknown): string {
     const name = e instanceof DOMException ? e.name : '';
     if (name === 'NotAllowedError' || name === 'SecurityError') return 'voice.not_allowed';
     if (name === 'NotFoundError' || name === 'OverconstrainedError') return 'voice.no_microphone';
+    if (name === 'NotSupportedError') return 'voice.unsupported';
     return 'voice.busy';
 }
 

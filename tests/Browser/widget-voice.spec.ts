@@ -8,7 +8,13 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type FrameLocator, type Page } from '@playwright/test';
 import { openWidget } from './support/panel';
 
-test.use({ launchOptions: { args: ['--use-fake-device-for-media-stream'] } });
+// The browser of the tests has no window in which it could ask a visitor: without the second switch it answers that it
+// cannot do this at all. With it every question for the microphone gets a yes.
+test.use({
+    launchOptions: {
+        args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
+    },
+});
 test.setTimeout(120_000);
 
 async function voiceOn(page: Page): Promise<void> {
@@ -161,12 +167,13 @@ test('closing the panel ends the recording and drops it; Discard and Esc do the 
     await expect(panel.locator('[data-message][data-author=customer]')).toHaveCount(0);
 });
 
-test('a refused microphone is a plain line; the visitor can still write', async ({
-    page,
-    context,
-}) => {
-    await context.grantPermissions([]); // every permission that is not named here is refused
+test('a refused microphone is a plain line; the visitor can still write', async ({ page }) => {
     await voiceOn(page);
+    // What a browser answers when the visitor said no.
+    await page.addInitScript(() => {
+        navigator.mediaDevices.getUserMedia = () =>
+            Promise.reject(new DOMException('', 'NotAllowedError'));
+    });
     const { panel } = await openWidget(page);
     await startVoice(panel);
     await expect(stageOf(panel)).toHaveAttribute('data-stage', 'refused', { timeout: 15000 });
@@ -192,6 +199,14 @@ for (const [name, script, words] of [
         'a browser that cannot record',
         () => {
             delete (window as unknown as { MediaRecorder?: unknown }).MediaRecorder;
+        },
+        'This browser cannot record voice notes',
+    ],
+    [
+        'a browser inside an app that gives no microphone',
+        () => {
+            navigator.mediaDevices.getUserMedia = () =>
+                Promise.reject(new DOMException('', 'NotSupportedError'));
         },
         'This browser cannot record voice notes',
     ],
