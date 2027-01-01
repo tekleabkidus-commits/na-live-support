@@ -221,6 +221,13 @@ it('FR-27: a label that falls back to English must not read like another Amharic
         ->assertJsonPath('errors.rows.0', __('telegram.error.menu_label_twice', ['label' => 'Bonus']));
 });
 
+it('FR-27: an Amharic label must not read like the English label of another button: a pressed text has to mean one button', function (): void {
+    $s = telegramDesignerScene();
+    $said = fn (string $label): string => __('telegram.error.menu_label_twice', ['label' => $label]);
+    publishMenu($s, menuRows([menuButton('Bonus', 'ጉርሻ'), menuButton('Promo', 'bonus')]))->assertStatus(422)->assertJsonPath('errors.rows.0', $said('bonus'));
+    publishMenu($s, menuRows([menuButton('SMS', 'SMS'), menuButton('Promo', 'ጉርሻ')]))->assertCreated();   // one button, one text in both
+});
+
 it('EC-06: a page that shows an older menu saves, publishes and restores nothing', function (): void {
     $s = telegramDesignerScene();
     publishMenu($s, menuRows([menuButton('First')]))->assertCreated();

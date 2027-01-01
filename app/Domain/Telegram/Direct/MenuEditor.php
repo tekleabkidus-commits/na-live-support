@@ -218,21 +218,22 @@ final class MenuEditor
         }
 
         $options = $this->targets->options();
-        $used = ['en' => [], 'am' => []];
+        $used = [];
         foreach ($rows as $row) {
             foreach ($row['buttons'] as $button) {
                 if ($button['label'] === '') {
                     throw new WordingRefused('menu_label_missing', 'rows', ['row' => $row['row']]);
                 }
                 $this->targets->check($button['target'], $options, $button['label']);
-                // A pressed keyboard button comes back as its text: two with one text could not be told apart.
-                foreach (['en' => $button['label'], 'am' => $button['label_am'] ?? $button['label']] as $language => $label) {
-                    $label = mb_strtolower($label);
-                    if (in_array($label, $used[$language], true)) {
-                        throw new WordingRefused('menu_label_twice', 'rows', ['label' => $button['label']]);
+                // A pressed keyboard button comes back as its text, in the language of that phone: two with one text
+                // could not be told apart (PublishedMenu::targetOf).
+                $texts = [$button['label'], $button['label_am'] ?? $button['label']];
+                foreach ($texts as $text) {
+                    if (in_array(mb_strtolower($text), $used, true)) {
+                        throw new WordingRefused('menu_label_twice', 'rows', ['label' => $text]);
                     }
-                    $used[$language][] = $label;
                 }
+                $used = [...$used, ...array_map(mb_strtolower(...), $texts)];
             }
         }
     }
