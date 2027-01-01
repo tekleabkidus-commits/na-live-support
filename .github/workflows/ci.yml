@@ -52,7 +52,7 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - name: Harness origins answer before the browser runs
         run: curl -fsS --insecure https://customer.harness.localhost:8443/harness-alive && curl -fsS --insecure -o /dev/null -w "shim door %{http_code}\n" https://platform.harness.localhost:8443/w/fixture.nosuchkey.js || true
-      - run: npx playwright test tests/Browser/inbox- tests/Browser/ai-copilot
+      - run: npx playwright test tests/Browser/inbox-typing-goes-on tests/Browser/inbox-keyboard-shift tests/Browser/inbox-shortcuts tests/Browser/inbox-composer tests/Browser/inbox-macros tests/Browser/inbox-acts-on-open-chat tests/Browser/inbox-two-live-tickets tests/Browser/ai-copilot
         env:
           BASE_URL: https://localhost
           # The widget specs seed their fixture through `docker compose … exec app`; CI's stack has no dev overlay.
