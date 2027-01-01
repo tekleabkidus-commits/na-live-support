@@ -244,7 +244,7 @@ const exportLink = computed(
                         <tr class="day" :data-day="group.day">
                             <th colspan="6" scope="rowgroup">
                                 <span>
-                                    {{ dayName(group.day) }}
+                                    {{ dayName(group.day) }} (UTC)
                                     <template v-if="group.seal">
                                         <SealBadge :state="group.seal.state" :t="t" />
                                         <span class="au-muted au-plain">

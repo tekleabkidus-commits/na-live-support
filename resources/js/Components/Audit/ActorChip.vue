@@ -25,9 +25,9 @@ const name = computed(() => props.actor.label ?? kind.value);
         <span
             ><b>{{ name }}</b
             ><span v-if="actor.type !== 'staff' && name !== kind" class="au-muted">
-                · {{ kind }}</span
+                {{ ` · ${kind}` }}</span
             ><span v-if="behalf" class="au-muted">
-                {{ a('for', { name: behalf.label ?? a('unknown') }) }}</span
+                {{ ` ${a('for', { name: behalf.label ?? a('unknown') })}` }}</span
             ></span
         >
     </span>
