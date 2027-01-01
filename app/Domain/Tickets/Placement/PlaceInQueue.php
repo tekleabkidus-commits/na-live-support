@@ -61,7 +61,7 @@ final class PlaceInQueue
                 'position' => null,
                 // Whoever counts by department needs the one it had: a placement can change it (Doc 15 EC-04).
                 'old_department_id' => $before,
-                'department_id' => $ticket->department_id,
+                'new_department_id' => $ticket->department_id,
             ]);
 
             // The reason and the actor travel on the routing record / the transfer audit,

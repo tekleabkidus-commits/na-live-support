@@ -71,7 +71,7 @@ it('a rule puts a ticket into the queue it names, whatever department that queue
 
     // Who counts by department reads in the event which one it was before, and which one it is now.
     $said = json_decode((string) DB::table('outbox')->where('name', 'ticket.waiting')->orderByDesc('id')->value('payload'), true);
-    expect([$said['old_department_id'], $said['department_id']])->toBe([$liesIn === null ? null : $scene['general'], $scene['payments']]);
+    expect([$said['old_department_id'], $said['new_department_id']])->toBe([$liesIn === null ? null : $scene['general'], $scene['payments']]);
 })->with(['it lies nowhere yet' => null, 'it waits in General' => 'general']);
 
 it('a rule that names only a person leaves the ticket where it waits; the log says that the person was not free', function (): void {
