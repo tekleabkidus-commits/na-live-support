@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Support\Tenancy\RlsSession;
 use App\Support\Tenancy\TenantContext;
 use Illuminate\Routing\Route as RoutingRoute;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
 
@@ -98,10 +99,30 @@ it('shuts every staff door that writes, and leaves open only what the two lists 
 it('keeps the list of open staff doors exactly this short', function (): void {
     // One more name here is one more door that writes while somebody looks into a fault: think twice.
     expect(array_keys(ReadOnlyDoors::STAY_OPEN))->toBe([
-        'auth.password.change', 'auth.2fa.begin', 'auth.2fa.confirm', 'auth.sessions.revoke', 'auth.sessions.revoke_others', 'inbox.status.heartbeat',
+        'auth.password.change', 'auth.2fa.begin', 'auth.2fa.confirm', 'auth.sessions.revoke', 'auth.sessions.revoke_others', 'inbox.status.heartbeat', 'sms.broadcasts.cancel',
         'ai.backoffice.thresholds.simulate', 'ai.backoffice.thresholds.flips', 'customers.merge.preview', 'sms.gateways.resolve', 'sms.templates.validate',
         'widgets.config.validate', 'workflow.forms.preview', 'workflow.macros.preview', 'workflow.rules.dry_run', 'workflow.sla.example',
     ]);
+});
+
+it('lets a company stop the AI and a group SMS, because both go on working meanwhile; it starts neither', function (): void {
+    [$tenant, $user] = readOnlyScene();
+    $post = function (string $door, array $body = []) use ($user) {
+        readOnlyFresh();
+
+        return test()->actingAs($user, 'staff')->postJson('https://localhost'.$door, $body);
+    };
+    $switch = ['surface' => 'chatbot', 'confirm' => true, 'reason' => 'fixture'];
+
+    $post('/admin/ai/kill-switches/flip', [...$switch, 'off' => true])->assertOk();
+    expect(asTenant($tenant, fn (): mixed => DB::table('ai_kill_switches')->where('surface', 'chatbot')->value('is_off')))->toBeTrue();
+    $post('/admin/ai/kill-switches/flip', [...$switch, 'off' => false])->assertStatus(503)->assertJsonPath('code', 'emergency_read_only');
+    $post('/admin/ai/kill-switches/flip', $switch)->assertStatus(503);
+    expect(asTenant($tenant, fn (): mixed => DB::table('ai_kill_switches')->where('surface', 'chatbot')->value('is_off')))->toBeTrue();
+
+    // The door is open, and its own rules stand: there is no such group SMS.
+    $post('/admin/sms/api/broadcasts/'.Str::uuid7().'/cancel')->assertNotFound();
+    $post('/admin/sms/api/broadcasts/'.Str::uuid7().'/launch')->assertStatus(503);
 });
 
 it('names no door outside the staff surface that carries the staff guard, or that is gone', function (): void {

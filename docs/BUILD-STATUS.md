@@ -177,13 +177,19 @@ who works in such a scope. A saved view that filters by queue was always empty: 
   department filters leave those tickets out for everyone; the people who work on them have their own queue view.
 - A rule that transfers to a department and names a queue of another one: the queue decides. Whether the assignee stays, the
   event and the audit entry go by the department where the ticket really lands.
+- The rule action "assign" goes the same way: a named queue brings its own department, whatever department that is, and a rule that names
+  only a person leaves the ticket where it waits. The run's log says `queue_not_used` when the queue was closed since, and
+  `person_not_available` when somebody else, or nobody yet, got the ticket.
+- After a fault of the routing engine (FS-04) the ticket waits in the default queue and keeps the department somebody chose, so the next
+  routing brings it back. In the responsible-gaming queue it takes that queue's department.
+- `ticket.waiting` says the department before and after, for whoever counts by department (Doc 15 EC-04).
 - `tickets:places-refresh` completes the tickets of before; once after the deploy (`docs/DEPLOY-LARAVEL-CLOUD.md`). When it
   is stopped, the next run goes on with what is left.
 
 **Known limits:** a ticket created with a department that somebody chose, and placed by a rule in a queue of another
 department, now carries the department of the queue; the choice stays readable in the routing record.
 
-**Proven:** `TicketTakesQueueDepartmentTest` (10 cases), `RgGuardWizardTest` for the exception. Taken out once, each
+**Proven:** `AssignPlacesTest` (6 cases, never with the default queue: with that one each would be right by accident), `TicketTakesQueueDepartmentTest` (10 cases), `RgGuardWizardTest` for the exception. Taken out once, each
 turned a test red: the department in the placement, the exception, the new consumer, each of the two visibility
 checks, the shielded part of each form of the filter.
 
@@ -451,6 +457,7 @@ are visible in their queue and in Unassigned. The accepted limits of the pass-ov
   connections end, an open page goes to the sign-in card with the full-width banner.
 - **Emergency read-only mode** (`tenant:read-only`, ADR 0089), for one company or all: every staff door that writes answers
   `503 emergency_read_only`; reading, signing in and out, webhooks and the chat widget work; a full-width banner says it, also on a page that was already open.
+  Two stops stay in reach, because the work in the background goes on: switching the AI off (not on again) and cancelling a group SMS.
 
 **Known limits**
 - The platform console with its list of companies (Doc 01 §8/§9) is still to come; the commands stand in for it.
@@ -1939,6 +1946,8 @@ in the domain, without a door and without a button.
   stands in front of the channel. A photo loses its place, camera and time, and is not compressed again.
 - **Each file is a message of its own** in the lane of the chat, in the order of the box, with its own state and "Send again". A short text
   goes under the first file, a longer one in front. One press of "Send" is one send, however often it is repeated.
+- **A large file holds up its own chat only.** It goes up in a process beside the company's lane worker, three at once; everybody else has
+  the answer within two seconds (Doc 04 NFR-02). `FilesBesideTheLaneTest` runs the real programs against a Telegram on a slow line.
 - **Telegram gets the bytes** (photo, video, audio, voice, document) through the egress proxy, with the name, the caption and the business
   connection. Photos over 10 MB go as documents; 50 MB is the most. No token and no address of a file is in a log.
 - **The web chat** shows the file with its name to its own visitor only, and only when it is clean. A document is saved, not opened.

@@ -6,6 +6,7 @@ namespace App\Domain\Automation\Actions;
 
 use App\Domain\Routing\Pipeline\RoutingPipeline;
 use App\Models\Ticket;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Doc 12 FR-03/BR-02/§7 — assign VIA DOC 11, literally: the arm hands the
@@ -41,17 +42,33 @@ final class AssignAction implements AutomationAction
             // is not re-litigated by a later action (EC-01 honesty, not force).
             return ['action' => 'assign', 'outcome' => 'failed', 'reason' => 'already_assigned', 'superseded_state' => true];
         }
+        if ($queueId !== null && ! DB::table('queues as q')->join('departments as d', 'd.id', '=', 'q.department_id')->where('q.id', $queueId)
+            ->whereNull('q.deleted_at')->where('q.is_active', true)->whereNull('d.deleted_at')->where('d.is_active', true)->exists()) {
+            return ['action' => 'assign', 'outcome' => 'failed', 'reason' => 'queue_not_used']; // gone since the rule was saved: the ticket stays where it is
+        }
         $superseded = $this->superseded($basis, 'ticket.queue_id', $ticket->getAttribute('queue_id'));
         // P-DOORS clause 3 (countersigned, option a): the directed assignee is a
         // PIPELINE HINT — tried first, every guard applies, RG finality upstream.
+        // A named queue brings its own department (Doc 11 FR-03). A rule that names only a person moves the
+        // ticket nowhere: it is offered where it waits now.
         $result = $this->pipeline->route($ticket, 'automation', array_filter([
-            'explicit_queue_id' => $queueId,
+            'explicit_department_id' => $queueId === null ? $ticket->department_id : null,
+            'explicit_queue_id' => $queueId ?? $ticket->getAttribute('queue_id'),
             'explicit_assignee_id' => $directed,
-        ], static fn ($v): bool => $v !== null));
+        ], is_string(...)));
 
-        $outcome = ['action' => 'assign', 'outcome' => $result['outcome'] === 'parked_error' ? 'failed' : 'ok', 'routing_outcome' => $result['outcome']];
-        if ($result['outcome'] === 'parked_error') {
-            $outcome['reason'] = 'routing_parked';
+        // The log says what became of the rule's own words, not only that the engine ran (EC-01 honesty).
+        $failure = match (true) {
+            $result['outcome'] === 'parked_error' => 'routing_parked',
+            // The help queue is final (BR-02) and is not told here: everybody who reads rules reads this log (N-11).
+            $queueId !== null && $result['queue_id'] !== strtolower($queueId) && ! DB::table('queues')->where('id', $result['queue_id'])->where('is_rg', true)->exists() => 'queue_not_used',
+            default => null,
+        };
+        $outcome = ['action' => 'assign', 'outcome' => $failure === null ? 'ok' : 'failed', 'routing_outcome' => $result['outcome']];
+        if ($failure !== null) {
+            $outcome['reason'] = $failure;
+        } elseif ($directed !== null && $result['assigned_to'] !== strtolower($directed)) {
+            $outcome['reason'] = 'person_not_available'; // done as far as a rule can: a hint, never force (clause 3)
         }
         if ($superseded) {
             $outcome['superseded_state'] = true;

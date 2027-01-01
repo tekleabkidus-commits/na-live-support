@@ -99,7 +99,7 @@ return [
 
     // FS-03: the emergency read-only mode.
     'read_only' => [
-        'banner' => 'Read-only mode. You can read everything, but nothing can be changed or sent from here right now. Messages from customers still arrive and are saved.',
+        'banner' => 'Read-only mode. You can read everything, but nothing can be changed or sent from here right now. Only stopping the AI and canceling a group SMS still work. Messages from customers still arrive and are saved.',
         'refused' => 'The workspace is in read-only mode while a problem is being looked into. Nothing was changed. Try again later.',
     ],
 
