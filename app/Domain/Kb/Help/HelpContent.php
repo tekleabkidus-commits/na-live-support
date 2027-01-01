@@ -112,6 +112,21 @@ final class HelpContent
      */
     public function mediaUrl(string $articleId, string $file): ?string
     {
+        $key = $this->servableKey($articleId, $file);
+
+        return $key === null ? null : app(MediaStore::class)->signedUrl($key, 'clean');
+    }
+
+    /** @return array{stream: resource, mime: string}|null the picture itself, for the panel of the web chat; the same rule */
+    public function mediaFile(string $articleId, string $file): ?array
+    {
+        $key = $this->servableKey($articleId, $file);
+
+        return $key === null ? null : $this->media->open($key);
+    }
+
+    private function servableKey(string $articleId, string $file): ?string
+    {
         $servable = DB::table('kb_articles as a')
             ->join('kb_article_variants as v', 'v.article_id', '=', 'a.id')
             ->where('a.id', $articleId)->where('a.audience', 'public')->whereNull('a.deleted_at')
@@ -122,7 +137,7 @@ final class HelpContent
         try {
             $key = $this->media->key($articleId, $file);
 
-            return $this->media->exists($key) ? app(MediaStore::class)->signedUrl($key, 'clean') : null;
+            return $this->media->exists($key) ? $key : null;
         } catch (Throwable) {
             return null;
         }

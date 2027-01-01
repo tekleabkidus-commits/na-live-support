@@ -17,6 +17,7 @@ import { WidgetApi } from './api';
 import { Launcher } from './components/Launcher';
 import { Panel } from './components/Panel';
 import { releaseStar } from './components/Thread';
+import { filesComeFrom } from './files';
 import { strings, t } from './i18n';
 import {
     boot,
@@ -70,6 +71,7 @@ const widgetKey = (() => {
 })();
 const platform = location.origin;
 const api = new WidgetApi(platform, widgetKey);
+filesComeFrom(api);
 let parentOrigin = '*';
 let announceText = '';
 let setAnnounce: ((s: string) => void) | null = null;

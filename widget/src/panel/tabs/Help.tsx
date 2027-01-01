@@ -11,6 +11,7 @@
 import type { FunctionComponent } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { WidgetApi } from '../api';
+import { Picture } from '../components/Media';
 import { t } from '../i18n';
 import { language } from '../state';
 import type { HelpArticle, HelpTree } from '../types';
@@ -117,7 +118,7 @@ export const Help: FunctionComponent<{
                                     ))}
                                 </ul>
                             ) : b.type === 'image' && b.url ? (
-                                <img key={i} src={b.url} alt={b.alt ?? ''} />
+                                <Picture key={i} path={b.url} alt={b.alt ?? ''} />
                             ) : (
                                 <p key={i}>{b.text}</p>
                             ),

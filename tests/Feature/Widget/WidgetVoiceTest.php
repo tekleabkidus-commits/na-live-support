@@ -199,9 +199,9 @@ it('FR-16, FR-19: voice is offered only with the platform flag, the widget\'s sw
     $panel = $this->get('/w/panel/'.$key.'?frame=panel')->assertOk();
     $csp = (string) $panel->headers->get('Content-Security-Policy');
     expect($panel->headers->get('Permissions-Policy'))->toBe($offered ? 'microphone=(self)' : 'microphone=()');
-    // A recording that is still on the device is played from a blob: address.
-    expect(preg_match('/media-src [^;]*blob:/', $csp))->toBe($offered ? 1 : 0)
-        ->and(substr_count($csp, 'blob:'))->toBe($offered ? 1 : 0);
+    // Files of the chat, and what is still on the device, are shown from a blob: address; no script and no frame is.
+    expect($csp)->toMatch('/img-src [^;]*blob:/')->toMatch('/media-src [^;]*blob:/')
+        ->and(substr_count($csp, 'blob:'))->toBe(2);
 
     // The launcher never needs one.
     $launcher = $this->get('/w/panel/'.$key.'?frame=launcher')->assertOk();

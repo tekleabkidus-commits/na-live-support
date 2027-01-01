@@ -60,7 +60,7 @@ return [
     'kb.widget.search' => 'Read-only keyword search; SEC-06 — the query is deliberately stored NOWHERE, an audit row would violate that.',
     'kb.widget.article' => 'Read; the kb.article.viewed EVENT is the record (FR-12) — an audit row per customer read would be noise, and no staff actor exists.',
     'kb.widget.feedback' => 'The kb_feedback row + kb.feedback.received event ARE the durable record (EC-10 dedupe arbiter); no staff actor exists for an audit row.',
-    'kb.widget.media' => 'Read-only redirect to a signed URL for public published article media; mutates nothing.',
+    'kb.widget.media' => 'Read-only stream of a picture in a public published article; mutates nothing.',
 
     /*
      | Doc 02's two uniform-response request routes (SEC-01/AC-01). Both answer

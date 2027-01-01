@@ -98,6 +98,7 @@ final class WidgetShimController
         $nonce = is_string($nonce) ? $nonce : '';
         $launcher = $request->query('frame') === 'launcher';
         $request->attributes->set(SecurityHeaders::REQUEST_RECORDER_ATTRIBUTE, ! $launcher && $this->voice->offered($this->config->live($widget)['config']));
+        $request->attributes->set(SecurityHeaders::REQUEST_FETCHED_FILES_ATTRIBUTE, ! $launcher);
         if ($launcher) {
             return $this->launcherDocument($widget, $bundle, $nonce);
         }
