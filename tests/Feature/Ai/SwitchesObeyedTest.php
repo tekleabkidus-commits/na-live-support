@@ -369,14 +369,15 @@ it('a supervisor run under an OFF puts nothing aside for later, and the two sent
         switchResolvedYesterday($tenantId, $places['telegram bot-a']);
         app(KillSwitches::class)->flip('supervisor', null, null, true, null, $actor->identifier());
         config(['queue.default' => 'database']);
-        $events = DB::table('outbox')->count();
+        $names = static fn (): array => DB::table('outbox')->orderBy('id')->pluck('name')->all();
+        $events = $names();
         app(AnomalyScan::class)->run();
         app(QaPrescore::class)->run();
         app(DailyDigest::class)->run();
         // What waits is the note "paused" for the feed, one for each run — not the work.
         expect(DB::table('jobs')->pluck('payload')->map(fn ($job): string => json_decode((string) $job, true)['displayName'])->all())
             ->toBe(array_fill(0, 3, App\Jobs\Ai\PersistAiDecisions::class))
-            ->and(DB::table('outbox')->count())->toBe($events);
+            ->and($names())->toBe($events);
 
         foreach (['ai.backoffice.off_consequence_supervisor', 'ai.backoffice.paused_body'] as $key) {
             expect(__($key, [], 'en'))->not->toContain('queued')->toContain('not done later')
