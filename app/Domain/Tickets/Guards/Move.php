@@ -38,9 +38,13 @@ enum Move: string
     /** Doc 06 FR-25: a GROUP action transfers the ticket to another department. */
     case BulkTransfer = 'bulk_transfer';
 
-    /** ADR 0038: the queue a ticket lies in is exchanged for another; the ticket keeps the department it carries. */
-    public function keepsDepartment(): bool
+    /**
+     * The ticket keeps the department it carries. ADR 0038: the queue it lies in is exchanged for another. FS-04: it waits
+     * in the default queue until routing works again, and routing goes by the department that the ticket carries: the one
+     * somebody chose must still be there then. In the gambling-help queue a parked ticket takes that queue's department (N-11).
+     */
+    public function keepsDepartment(bool $helpQueue = false): bool
     {
-        return $this === self::QueueReplacement;
+        return $this === self::QueueReplacement || ($this === self::EngineErrorPark && ! $helpQueue);
     }
 }

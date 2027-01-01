@@ -33,13 +33,18 @@ use Illuminate\Support\Facades\Log;
  * a `failed_retryable` one in order.
  *
  * WHO RUNS IT: `lanes:work`, at start and on a timer, while it holds the tenant's
- * lane lock — so no other worker of this tenant can be in mid-send.
+ * lane lock — so no other worker of this tenant can be in mid-send; a file can be, in a
+ * process of its own (`lanes:send-file`), also after its worker has died.
  * `$stuckAfterSeconds` is the second guard: a row is only "stuck" once it has sat
- * in `sending` longer than any live send can take (the HTTP timeouts are shorter).
+ * in `sending` longer than any live send can take (the HTTP timeouts are shorter), a file
+ * FILE_SECONDS longer.
  */
 final class SendingReconciler
 {
     public const DEFAULT_STUCK_AFTER_SECONDS = 60;
+
+    /** More for a file: its process may begin late, and the upload itself may take 50 seconds. */
+    private const FILE_SECONDS = 60;
 
     public function __construct(
         private readonly DeliveryStateMachine $machine,
@@ -56,7 +61,7 @@ final class SendingReconciler
         $stuck = Message::query()
             ->where('direction', 'out')
             ->where('delivery_state', 'sending')
-            ->where('updated_at', '<=', $now->subSeconds($stuckAfterSeconds))
+            ->whereRaw("updated_at <= ?::timestamptz - CASE WHEN media = '[]'::jsonb THEN 0 ELSE ? END * interval '1 second'", [$now->subSeconds($stuckAfterSeconds)->format('Y-m-d H:i:s.uP'), self::FILE_SECONDS])
             ->orderBy('id')
             ->get();
 
