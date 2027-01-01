@@ -51,6 +51,9 @@ final class LandingPage
         'ai.backoffice.guardrails',
         'ai.backoffice.providers',
         'ai.backoffice.killswitches',
+        'audit.log',
+        'privacy.erasures',
+        'privacy.exports',
         'settings.screens.home',
         'settings.stops.page',
     ];

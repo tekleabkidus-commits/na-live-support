@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Customers\Merge;
 
+use App\Domain\Privacy\Erasure\ErasureRequests;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
@@ -40,9 +41,9 @@ final class MergePlan
      */
     public function build(string $survivorId, string $mergedId): array
     {
-        /** @var object{id: string, display_name: ?string, language: ?string, language_source: ?string, country: ?string, country_source: ?string, tags: string, merged_into_id: ?string}|null $survivor */
+        /** @var object{id: string, display_name: ?string, language: ?string, language_source: ?string, country: ?string, country_source: ?string, tags: string, merged_into_id: ?string, erased_at: ?string}|null $survivor */
         $survivor = DB::table('customers')->where('id', $survivorId)->first();
-        /** @var object{id: string, display_name: ?string, language: ?string, language_source: ?string, country: ?string, country_source: ?string, tags: string, merged_into_id: ?string}|null $merged */
+        /** @var object{id: string, display_name: ?string, language: ?string, language_source: ?string, country: ?string, country_source: ?string, tags: string, merged_into_id: ?string, erased_at: ?string}|null $merged */
         $merged = DB::table('customers')->where('id', $mergedId)->first();
 
         if ($survivor === null || $merged === null) {
@@ -55,6 +56,14 @@ final class MergePlan
         }
         if ($survivor->merged_into_id !== null || $merged->merged_into_id !== null) {
             throw new InvalidArgumentException('a tombstone cannot take part in a merge — undo its own merge first (EC-04)');
+        }
+
+        if (($survivor->erased_at ?? $merged->erased_at ?? null) !== null) {
+            throw new InvalidArgumentException('an erased customer cannot take part in a merge (Doc 17 FR-15)');
+        }
+        // Asked under the merge's locks too: an approval waits for them, or is seen here (EC-10).
+        if (ErasureRequests::stateOf($survivorId) !== null || ErasureRequests::stateOf($mergedId) !== null) {
+            throw new InvalidArgumentException('the data of this customer is being erased, so it cannot be merged (Doc 17 EC-10)');
         }
 
         /** @var list<string> $conversations */

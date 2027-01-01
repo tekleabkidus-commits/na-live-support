@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace App\Domain\Webchat\Media;
 
 use App\Domain\Auth\Widget\WidgetVisitor;
+use App\Domain\Privacy\Erasure\ErasureScope;
 use App\Domain\Webchat\Visitor\VisitorConversation;
+use App\Domain\Webchat\WebchatAdapter;
 use App\Models\Widget;
 use App\Support\Settings\SettingsRepository;
 use App\Support\Tenancy\TenantContext;
@@ -172,6 +174,19 @@ final class WidgetIntake
             str_starts_with($mime, 'audio/') => 'voice',
             default => 'document',
         };
+    }
+
+    /**
+     * Doc 17 FR-15: the folders that hold what this customer uploaded and never sent.
+     *
+     * @return list<string>
+     */
+    public static function foldersOf(ErasureScope $scope): array
+    {
+        return array_map(
+            static fn (array $chat): string => "t/{$scope->tenantId}/widget-intake/{$chat['ref']}/{$chat['chat']}",
+            ErasureScope::on(WebchatAdapter::CHANNEL, $scope->chats()),
+        );
     }
 
     private function prefix(Widget $widget, WidgetVisitor $visitor): string

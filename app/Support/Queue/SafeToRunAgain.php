@@ -9,6 +9,7 @@ use App\Jobs\Ai\ClassifyInboundMessage;
 use App\Jobs\Ai\GenerateTicketSubject;
 use App\Jobs\Ai\OcrReceiptConsumer;
 use App\Jobs\Ai\TranscribeVoiceConsumer;
+use App\Jobs\Audit\SecurityFeed;
 use App\Jobs\Auth\SessionInvalidationConsumer;
 use App\Jobs\Automation\AutomationEventConsumer;
 use App\Jobs\Conversations\NormalizeInbound;
@@ -83,6 +84,7 @@ final class SafeToRunAgain
         MediaStatePush::class => 'It stores nothing; the signal says only "read again".',
         RgFlagSmsSuppression::class => 'Each held row changes together with its event; a second run takes those that are still held.',
         BotTurnConsumer::class => 'The answer and the mark "done" on the message are one transaction, under the lock of the chat.',
+        SecurityFeed::class => 'It writes one line to the log with the id of the audit entry, and the reader of the feed counts by that id.',
         SuppressionSetSms::class => 'Each held row changes together with its event; a second run takes those that are still held.',
     ];
 

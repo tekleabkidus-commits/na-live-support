@@ -78,7 +78,7 @@ final class CustomerSearch
             return [];
         }
         $visible = $this->scope->constrainQuery(
-            DB::table('customers')->whereNull('customers.merged_into_id')->whereIn('customers.id', array_column($hits, 'id')),
+            DB::table('customers')->whereNull('customers.merged_into_id')->whereNull('customers.erased_at')->whereIn('customers.id', array_column($hits, 'id')),
             $signature,
         )->pluck('customers.id')->flip();
 
@@ -184,7 +184,7 @@ final class CustomerSearch
     {
         $prefix = addcslashes($query, '%_\\').'%';
 
-        $base = DB::table('customers')->whereNull('merged_into_id')
+        $base = DB::table('customers')->whereNull('merged_into_id')->whereNull('erased_at')
             ->where(function (\Illuminate\Database\Query\Builder $where) use ($prefix): void {
                 $where->where('display_name', 'ilike', $prefix)
                     ->orWhereExists(function (\Illuminate\Database\Query\Builder $sub) use ($prefix): void {

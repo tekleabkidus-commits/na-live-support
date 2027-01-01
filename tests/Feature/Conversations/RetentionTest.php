@@ -129,6 +129,23 @@ test('AC-09: the run drops exactly the eligible partition, copies held rows (wit
             'updated_at' => $now,
         ]);
 
+        // Doc 17 EC-03: a mark that is set after the copy stops the drop; nothing of the month is lost.
+        $platform = DB::connection('pgsql_platform');
+        $marks = true;
+        $locked = null;
+        $platform->beforeExecuting(function (string $sql) use ($platform, $unheld, &$marks, &$locked): void {
+            if ($marks && str_contains($sql, 'NOT EXISTS (SELECT 1 FROM legal_hold_messages')) {
+                $marks = false;
+                $locked = $platform->scalar("SELECT count(*) FROM pg_locks WHERE relation = 'audit_holds'::regclass AND mode = 'ShareLock' AND granted");
+                $platform->table('conversations')->where('id', $unheld->identifier())->update(['legal_hold' => true]);
+            }
+        });
+        expect(fn () => asPlatformWorker(fn (): array => app(MessagesRetention::class)->run($now)))->toThrow(RuntimeException::class, 'a legal hold was set')
+            ->and($locked)->toBe(1)->and(app(MessagePartitions::class)->existing())->toContain($oldName)
+            ->and(Storage::disk('media')->exists($unheldKey))->toBeTrue();
+        $platform->table('conversations')->where('id', $unheld->identifier())->update(['legal_hold' => false]);
+        $platform->table('legal_hold_messages')->where('conversation_id', $unheld->identifier())->delete();
+
         $result = asPlatformWorker(fn (): array => app(MessagesRetention::class)->run($now));
 
         $partitions = app(MessagePartitions::class);

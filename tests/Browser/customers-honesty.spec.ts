@@ -188,7 +188,7 @@ test('H05: export — the ask states the contents and the watermark, the start a
     await expect(modal).toContainText('Carry on working');
 
     await expect(modal.getByTestId('export-ready')).toBeVisible({ timeout: 10_000 });
-    await expect(modal).toContainText('24 hours');
+    await expect(modal).toContainText('10 minutes');
     await expect(modal.getByTestId('export-download')).toBeVisible();
 });
 

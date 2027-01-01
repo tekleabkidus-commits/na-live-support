@@ -89,6 +89,16 @@ final class PageCapabilities
         'Admin/Settings/Transfer' => ['settings.view', 'settings.edit', 'branding.edit'],
         'Admin/Settings/Flags' => ['settings.view', 'features.toggle', 'admin.roles.view'],
         'Admin/Settings/Stops' => ['features.toggle', 'ai.killswitch', 'settings.edit'],
+        // Doc 17: the audit log's pages.
+        'Admin/Audit/Log' => ['audit.export'],
+        'Admin/Audit/Investigations' => ['audit.export'],
+        'Admin/Audit/Holds' => ['audit.export'],
+        'Admin/Audit/Exports' => ['audit.export'],
+        'Admin/Audit/Integrity' => ['audit.export'],
+        // Doc 17: a customer's data, taken out or erased.
+        'Admin/Privacy/Erasures' => ['customers.delete', 'customers.export', 'audit.view'],
+        'Admin/Privacy/Erasure' => ['customers.delete', 'customers.export', 'audit.view'],
+        'Admin/Privacy/Exports' => ['customers.delete', 'customers.export'],
         'Conversations/DeadLetters' => [
             'tickets.reply',
         ],

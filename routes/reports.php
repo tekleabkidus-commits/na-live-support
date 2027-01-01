@@ -35,7 +35,8 @@ Route::middleware(['auth:staff', 'tenant:staff_session', 'tenant.state:staff', A
         Route::get('/', 'show')->middleware('permission:reports.supervisor.live');
         Route::get('data', 'data')->middleware('permission:reports.supervisor.live')->name('.data');
         Route::get('alerts', 'alerts')->middleware('permission:reports.supervisor.live')->name('.alerts');
-        Route::get('queues/{queueId}', 'queue')->whereUuid('queueId')->middleware('permission:reports.supervisor.live')->name('.queue');
+        // Written out, as 'file' below: a bare 'queue' is taken for the facade Queue once anything in the process has used that name.
+        Route::get('queues/{queueId}', [LiveFloorController::class, 'queue'])->whereUuid('queueId')->middleware('permission:reports.supervisor.live')->name('.queue');
         Route::get('agents/{userId}', 'agent')->whereUuid('userId')->middleware('permission:reports.supervisor.live')->name('.agent');
         Route::get('tickets/{ticketId}/reassign', 'reassign')->whereUuid('ticketId')->middleware('permission:supervision.reassign')->name('.reassign');
         Route::get('tickets/{ticketId}/undo/{recordId}', 'undo')->whereUuid(['ticketId', 'recordId'])->middleware('permission:supervision.reassign')->name('.undo');
@@ -71,7 +72,7 @@ Route::middleware(['auth:staff', 'tenant:staff_session', 'tenant.state:staff', A
         Route::post('/', 'store')->middleware(['permission:reports.export', 'throttle:20,1,report-exports', 'audit:report.export.requested'])->name('.store');
         Route::post('{export}/retry', 'retry')->whereUuid('export')->middleware(['permission:reports.export', 'throttle:20,1,report-exports', 'audit:report.export.requested'])->name('.retry');
         Route::post('{export}/cancel', 'cancel')->whereUuid('export')->middleware(['permission:reports.export', 'audit:report.export.canceled'])->name('.cancel');
-        Route::get('{export}/file', 'file')->whereUuid('export')->middleware(['permission:reports.view', 'audit:report.export.downloaded'])->name('.file');
+        Route::get('{export}/file', [ExportsController::class, 'file'])->whereUuid('export')->middleware(['permission:reports.view', 'audit:report.export.downloaded'])->name('.file');
     });
     Route::controller(SchedulesController::class)->prefix('schedules')->name('reports.schedules')->middleware('permission:reports.schedule')->group(function (): void {
         Route::get('/', 'index');

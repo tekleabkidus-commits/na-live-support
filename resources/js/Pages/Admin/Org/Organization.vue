@@ -5,6 +5,7 @@
 import { computed, nextTick, provide, ref, toRef, watch } from 'vue';
 import { router } from '@inertiajs/vue3';
 import { useBackofficeNav } from '../../../Components/Backoffice/backofficeNav';
+import { useComplianceNav } from '../../../Components/Backoffice/complianceNav';
 import StopButton from '../../../Components/Backoffice/StopButton.vue';
 import { useTelegramNav } from '../../../Components/Backoffice/telegramNav';
 import DepartmentsTab from '../../../Components/Org/DepartmentsTab.vue';
@@ -38,6 +39,7 @@ const props = defineProps<{
 const t = props.copy as any;
 const telegram = useTelegramNav();
 const { nav, shows } = useBackofficeNav();
+const compliance = useComplianceNav();
 const reports = useReportNav();
 const menu = ref(false);
 
@@ -373,6 +375,13 @@ function showDepartment(id: string): void {
                 <a v-if="reports" :href="reports.entry.href" data-testid="org-nav-reports">{{
                     reports.entry.label
                 }}</a>
+                <a
+                    v-for="entry in compliance"
+                    :key="entry.key"
+                    :href="entry.href"
+                    :data-testid="'bo-nav-' + entry.key"
+                    >{{ entry.label }}</a
+                >
                 <a v-if="nav.settings" :href="nav.settings.href" data-testid="nav-settings">{{
                     nav.settings.label
                 }}</a>

@@ -238,4 +238,8 @@ enum ErrorCode: string
 
     /** Doc 01 FS-03: the company is in emergency read-only mode. The same request works later. */
     case EmergencyReadOnly = 'emergency_read_only';
+    // Doc 17 FR-15/FR-16: this step of an erasure is not allowed now; `reason` in the answer names why.
+    case ErasureRefused = 'erasure_refused';
+    /** The customer's data is being erased, or is gone: nothing may be written into the profile. */
+    case CustomerErased = 'customer_erased';
 }

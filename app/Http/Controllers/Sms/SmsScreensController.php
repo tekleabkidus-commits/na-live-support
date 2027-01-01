@@ -157,6 +157,7 @@ final class SmsScreensController extends Controller
             'checklist' => $this->checklist(),
             'link_domain' => (string) app(LinkDomain::class)->configured(),
             'link_hosts' => LinkDomain::served(),
+            'history' => \App\Support\Audit\HistoryCopy::strings(), // Doc 17 FR-07
         ]);
     }
 

@@ -31,6 +31,13 @@ use Illuminate\Support\Facades\Schedule;
 |   conversations:ticketless-sweep  each message has a lock of its own (MessageTurnLock); a chat has one slot for an open ticket
 |   conversations:media-sweep     one worker at a time has a file (MediaPipeline); a second job finds nothing to do
 |   kb:index-refresh              only asks for the work; a second job for the same company ends at once (RefreshKbIndex)
+|   audit:chain                   each company's chain has a lock of its own (AuditChain)
+|   audit:verify-sample           reads only; a check can be written down twice
+|   audit:anchor                  the same seal written twice is the same seal
+|   audit:access-summary          marks what it has told in the same transaction
+|   erasures:resume               one run at a time holds the lock of its request (ErasureRunner)
+|   exports:tidy                  a package that is gone is not there for the second run
+|   audit:retention, messages:retention  a month that is gone is not there for the second run
 |   ops:doctor                    it ends itself after 90 seconds (operations.limits)
 | The other nine would do harm, so they run alone (App\Support\Operations\RunsAlone).
 |
@@ -175,6 +182,25 @@ Schedule::command('reports:check')->dailyAt('01:20')->timezone('UTC')->withoutOv
 Schedule::command('reports:run-schedules')->everyMinute()->withoutOverlapping(5);
 // Doc 15 FR-16: exported files live for a week.
 Schedule::command('reports:exports-prune')->hourly()->withoutOverlapping(55);
+// Doc 17 FR-12, NFR-03: link new audit entries and seal closed days, a job per company. A deadline
+// check on rows, not a poll of a queue. Two runs at once find the company's lane taken.
+Schedule::command('audit:chain')->everyMinute()->withoutOverlapping(5);
+// FR-12: the nightly sample. After midnight's seals, before the working day.
+Schedule::command('audit:verify-sample')->dailyAt('01:15')->timezone('UTC')->withoutOverlapping(60);
+// FR-12, FS-04: waiting seals to the outside anchor; nothing waits while no anchor is configured.
+Schedule::command('audit:anchor')->everyFiveMinutes()->withoutOverlapping(10);
+// FR-06: who looked at the audit log yesterday, one entry per reader.
+Schedule::command('audit:access-summary')->dailyAt('00:20')->timezone('UTC')->withoutOverlapping(30);
+// FR-14, FR-17: a finished export can be downloaded for three days; this removes the copy after that.
+Schedule::command('exports:tidy')->hourlyAt(25)->withoutOverlapping(30);
+// FR-15, FS-03: an approved erasure whose worker was lost goes on.
+Schedule::command('erasures:resume')->everyFiveMinutes()->withoutOverlapping(10);
+// FR-10 and Doc 04 T-08. These two DELETE old data for good, so they are OFF until the owner
+// switches them on (docs/runbooks/retention-switches.md). `--dry-run` shows what would go.
+Schedule::command('audit:retention')->monthlyOn(2, '04:30')->timezone('UTC')->withoutOverlapping(120)
+    ->when(static fn (): bool => config()->boolean('audit.retention.scheduled'));
+Schedule::command('messages:retention')->dailyAt('04:50')->timezone('UTC')->withoutOverlapping(120)
+    ->when(static fn (): bool => config()->boolean('audit.retention.messages_scheduled'));
 
 // ADR 0026: the scheduler's sign of life for `ops:doctor` (it runs on another machine there).
 Schedule::call(static fn () => App\Support\Operations\Heartbeat::beat(App\Support\Operations\Heartbeat::SCHEDULER))->everyMinute()->name('platform:heartbeat');

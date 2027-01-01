@@ -9,12 +9,14 @@
 import { useBackofficeNav } from '../Backoffice/backofficeNav';
 import HouseMark from '../Branding/HouseMark.vue';
 import StopButton from '../Backoffice/StopButton.vue';
+import { useComplianceNav } from '../Backoffice/complianceNav';
 import { useTelegramNav } from '../Backoffice/telegramNav';
 import { useReportNav } from '../Reports/shell/nav';
 
 const telegram = useTelegramNav();
 const { nav } = useBackofficeNav();
 const reports = useReportNav();
+const compliance = useComplianceNav();
 withDefaults(
     defineProps<{
         title: string;
@@ -178,6 +180,14 @@ const activeRow = { background: 'var(--ds-inset-bg)', color: 'var(--ds-text-prim
                         class="rounded-md px-2.5 py-1.5"
                         data-testid="nav-settings"
                         >{{ nav.settings.label }}</a
+                    >
+                    <a
+                        v-for="row in compliance"
+                        :key="row.key"
+                        :href="row.href"
+                        class="rounded-md px-2.5 py-1.5"
+                        :data-testid="'bo-nav-' + row.key"
+                        >{{ row.label }}</a
                     >
                 </div>
             </nav>

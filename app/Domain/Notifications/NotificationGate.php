@@ -65,7 +65,7 @@ final class NotificationGate
             $new = DB::table('notification_deliveries')->insertOrIgnore([
                 'id' => $id, 'tenant_id' => $this->context->tenantId(), 'user_id' => $userId, 'category' => $category, 'family' => $family, 'channel' => $channel, 'event_id' => $eventId,
                 'state' => $much ? 'skipped' : 'waiting', 'reason' => $much ? 'too_many' : null,
-                'payload' => json_encode((object) ($facts + array_filter(['ticket_id' => $ticketId])), JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
+                'payload' => json_encode((object) ($facts + array_filter(['ticket_id' => $ticketId, 'conversation_id' => $conversationId])), JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
             ]);
             if ($new === 1 && ! $much) {
                 SendNotice::dispatch($id)->afterCommit();

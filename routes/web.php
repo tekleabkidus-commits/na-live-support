@@ -874,3 +874,4 @@ Route::middleware([
 
 // Doc 15: reports, dashboards, the live floor, exports and schedules.
 require __DIR__.'/reports.php';
+require __DIR__.'/audit.php'; // Doc 17

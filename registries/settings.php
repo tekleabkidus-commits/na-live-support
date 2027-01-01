@@ -520,6 +520,16 @@ return [
         'ui' => ['order' => 21, 'note' => 'legal_hold'],
     ],
     [
+        // Doc 17 FR-10: a company may keep its audit entries longer, never shorter than 24 months.
+        // Nothing is removed while AUDIT_RETENTION_SCHEDULED is off (the default).
+        'key' => 'audit.retention.months',
+        'type' => 'int',
+        'default' => 24,
+        'validation' => 'required|integer|min:24|max:120',
+        'tenant_editable' => true,
+        'owning_doc' => 'Doc17',
+    ],
+    [
         'key' => 'retention.media.months',
         'type' => 'int',
         'default' => 6,

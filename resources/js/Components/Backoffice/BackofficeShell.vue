@@ -9,15 +9,26 @@
 import { useBackofficeNav } from './backofficeNav';
 import HouseMark from '../Branding/HouseMark.vue';
 import StopButton from './StopButton.vue';
+import { useComplianceNav } from './complianceNav';
 import { useTelegramNav } from './telegramNav';
 import { useReportNav } from '../Reports/shell/nav';
 
 const telegram = useTelegramNav();
 const { nav, shows } = useBackofficeNav();
 const reports = useReportNav();
+const compliance = useComplianceNav();
 defineProps<{
     t: Record<string, string>;
-    active: 'telegram' | 'kb' | 'workflow' | 'organization' | 'widgets' | 'sms' | 'sms-settings';
+    active:
+        | 'telegram'
+        | 'kb'
+        | 'workflow'
+        | 'organization'
+        | 'widgets'
+        | 'sms'
+        | 'sms-settings'
+        | 'audit'
+        | 'privacy';
     title: string;
     crumb?: { label: string; href?: string }[];
     readNote?: string;
@@ -107,6 +118,17 @@ defineProps<{
                     class="bo-nav-a"
                     data-testid="bo-nav-reports"
                     >{{ reports.entry.label }}</a
+                >
+                <!-- Doc 17: the audit log and privacy requests, for whoever may open them -->
+                <a
+                    v-for="row in compliance"
+                    :key="row.key"
+                    :href="row.href"
+                    class="bo-nav-a"
+                    :class="{ on: active === row.key }"
+                    :aria-current="active === row.key ? 'page' : undefined"
+                    :data-testid="'bo-nav-' + row.key"
+                    >{{ row.label }}</a
                 >
                 <!-- the Workflow group's sub-rows (Doc 12's pages render them; B9-S05 §E chrome) -->
                 <div v-if="$slots['nav-sub']" class="bo-nav-sub"><slot name="nav-sub" /></div>

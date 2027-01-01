@@ -47,7 +47,7 @@ final class RegistryCheck extends Command
 
     private const LAYERS = ['platform', 'tenant', 'user'];
 
-    private const ACTOR_TYPES = ['staff', 'customer', 'system', 'platform_admin'];
+    private const ACTOR_TYPES = ['staff', 'customer', 'system', 'platform_admin', 'ai', 'api_key'];
 
     /**
      * Setting keys that must never exist (CLAUDE.md §8): no setting may

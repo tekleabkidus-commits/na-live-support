@@ -104,6 +104,11 @@ async function send(): Promise<void> {
             <p class="mt-1 text-xs" :style="{ color: 'var(--ds-text-muted)' }">
                 {{ t.erasure_footer }}
             </p>
+            <p class="mt-1 text-xs">
+                <a class="underline" :href="'/admin/privacy/erasures?customer=' + customerId">{{
+                    t.erasure_more
+                }}</a>
+            </p>
             <p
                 v-if="error !== ''"
                 class="mt-1 text-xs"

@@ -12,7 +12,7 @@ will notice; a consumer can see what it is entitled to receive.
 missing key AND one with an extra key — the second is how PII leaks into an event stream
 that is retained for 13 months (SEC-07, NFR-07).
 
-179 event(s).
+180 event(s).
 
 ## `agent.status_changed`
 
@@ -103,6 +103,15 @@ FR-13/FR-21: the AI RG override fired — flag set through Doc 08's path (source
 - **Payload:** `tenant_id`, `customer_id`, `conversation_id`, `decision_id`, `history_id`
 - **Producers:** Doc09/RgOverride
 - **Consumers:** Doc15/Reporting, Doc17/Audit
+
+## `audit.high_visibility_recorded`
+
+A high-visibility audit entry was linked into the chain (Doc 17 FR-05): the security feed. Ids only; the reader opens the entry under its own rights.
+
+- **Schema version:** 1
+- **Payload:** `tenant_id`, `audit_id`, `action_key`
+- **Producers:** Doc17/AuditChain
+- **Consumers:** Doc18/SecurityMonitoring
 
 ## `auth.2fa.challenge_failed`
 
