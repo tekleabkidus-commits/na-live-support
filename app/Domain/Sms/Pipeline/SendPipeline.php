@@ -263,7 +263,8 @@ final class SendPipeline
             }
 
             // per-message, non-retryable (a 400, the vendor cap): another gateway will not fix this message
-            DB::transaction(function () use ($row, $lastCode): void {
+            DB::transaction(function () use ($row, $gateway, $lastCode): void {
+                $row->gateway_id = $gateway->identifier(); // the gateway's own figures count it (§8)
                 $row->fail_reason = $lastCode;
                 $this->transition($row, SmsDeliveryState::Failed);
                 $this->lifecycle->publish('sms.failed', $row, $lastCode);
@@ -316,7 +317,9 @@ final class SendPipeline
             return self::BACKOFF_BASE_SECONDS * (2 ** $rounds);
         }
 
-        DB::transaction(function () use ($row, $lastCode): void {
+        $tried = array_values(array_filter(array_column($attempts, 'gateway_id'), 'is_string'));
+        DB::transaction(function () use ($row, $lastCode, $tried): void {
+            $row->gateway_id = $tried === [] ? null : $tried[count($tried) - 1];
             $row->fail_reason = $lastCode;
             $this->transition($row, SmsDeliveryState::Failed);
             $this->lifecycle->publish('sms.failed', $row, $lastCode);

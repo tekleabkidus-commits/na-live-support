@@ -2,11 +2,18 @@
 
 declare(strict_types=1);
 
+use App\Domain\Sms\Catalog\SendableEvent;
 use App\Domain\Sms\Gateways\FixtureGatewaySeeder;
 use App\Domain\Sms\Gateways\GatewayAvailability;
+use App\Domain\Sms\Gateways\GatewayFigures;
 use App\Domain\Sms\Gateways\GatewayPresets;
+use App\Domain\Sms\Pipeline\EnqueueSms;
+use App\Domain\Sms\Pipeline\SendRequest;
 use App\Support\Settings\SettingsRepository;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Redis;
 
 require_once __DIR__.'/PipelineSupport.php';
 require_once __DIR__.'/SmsSupport.php';
@@ -208,3 +215,20 @@ it('§8/N-14: the card counts today and the last minute without the tests, and s
     bindTenant($scene['tenant']);
     expect($figures(ticketActor(GATEWAY_KEYS, 'Fixture Gateways Role')))->not->toHaveKey('cost');
 });
+
+it('§8/NFR-04: a message that the gateway refused counts as failed on its card, and never as sent', function (int $status, int $runs): void {
+    $scene = smsPipeScene([...GATEWAY_KEYS, 'sms.send', 'tickets.view']);
+    Queue::fake();
+    Http::fake(['*' => Http::response([], $status)]);
+    $id = (string) DB::transaction(fn () => app(EnqueueSms::class)->enqueue(new SendRequest(SendableEvent::TicketResolved, $scene['ticket']->customer_id, $scene['ticket']->identifier())))->smsMessageId;
+    foreach (range(1, $runs) as $n) {
+        smsPipeRunJob($id);
+        DB::table('sms_gateways')->update(['circuit_state' => 'closed', 'health' => 'healthy']); // the ladder itself, not the circuit
+        Redis::connection('volatile')->command('flushdb');
+    }
+    $row = DB::table('sms_messages')->where('id', $id)->first(['state', 'gateway_id', 'attempts']);
+    expect($row->state)->toBe('failed')->and($row->gateway_id)->toBe(collect(json_decode($row->attempts, true))->pluck('gateway_id')->filter()->last());
+
+    $card = app(GatewayFigures::class)->byGateway(false)[$row->gateway_id];
+    expect($card)->toMatchArray(['failed' => 1, 'sent' => 0, 'last_minute' => 0]);
+})->with(['this one message' => [400, 1], 'every try' => [500, 5]]);

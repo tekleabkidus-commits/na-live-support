@@ -862,6 +862,7 @@ could not add a gateway or a route, change one, show or take a price, a sender r
 - A save by a person who may not see the prices could remove them, and three answers showed prices to such a person.
 - A second route for the same prefix, and a price that cannot be read, were server errors. An incomplete price was left out without a word.
 - The warning about overlapping prefixes printed "undefined".
+- A message that a gateway refused did not carry the gateway's name, so its card said "0 failed" while it refused everything.
 
 **Known limits**
 - Before the first real SMS: `EGRESS_OFF` without `sms`, the vendor's host on the platform's list, and the vendor's account (`[OA]`).
@@ -871,8 +872,8 @@ could not add a gateway or a route, change one, show or take a price, a sender r
 - Doc 14's screens have no frozen frame ([B14-batch]). Forms need a screen of 1024 pixels or more; the switches and the circuit do not.
 - The Amharic is machine-written and waits for a native reader; first the questions before switching on, a new address and removing.
 
-**Proven.** `GatewaySetupTest` (21, new). With the SMS, unit and role suites, `SmsCredentialWriteOnlyTest`, `SmsRateCardGateTest`, `EgressGuardTest`,
-`SmsGrantPhysicsTest`, `NotFoundDoorsTest` and `BodyIdDoorsTest`: 366 passed. Ten rules were taken out one by one, and a test turned red each time.
+**Proven.** `GatewaySetupTest` (23, new). With the SMS, unit and role suites, `SmsCredentialWriteOnlyTest`, `SmsRateCardGateTest`, `EgressGuardTest`,
+`SmsGrantPhysicsTest`, `NotFoundDoorsTest` and `BodyIdDoorsTest`: 368 passed. Ten rules were taken out one by one, and a test turned red each time.
 PHPStan, Pint, ESLint and vue-tsc clean.
 `tests/Browser/sms-gateway-setup.spec.ts` (4 tests: a gateway from the first field to its removal, the form in both colours with
 accessibility, Amharic) is written and runs on GitHub.
