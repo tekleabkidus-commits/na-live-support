@@ -39,7 +39,7 @@ final class ClamdClient implements MediaScanner
 
     /**
      * @param  resource  $stream  positioned at the start of the bytes to scan
-     * @return array{verdict: ScanVerdict, signature: ?string}
+     * @return array{verdict: ScanVerdict, signature: ?string, of_this_file?: bool}
      */
     public function scan($stream): array
     {
@@ -57,19 +57,22 @@ final class ClamdClient implements MediaScanner
         try {
             stream_set_timeout($socket, $this->timeoutSeconds);
 
-            fwrite($socket, "zINSTREAM\0");
+            $taken = $this->send($socket, "zINSTREAM\0");
 
-            while (! feof($stream)) {
+            // A scanner that takes no more bytes is waited for once, not once for every piece of a large file.
+            while ($taken && ! feof($stream)) {
                 $chunk = fread($stream, self::CHUNK_BYTES);
 
                 if ($chunk === false || $chunk === '') {
                     break;
                 }
 
-                fwrite($socket, pack('N', strlen($chunk)).$chunk);
+                $taken = $this->send($socket, pack('N', strlen($chunk)).$chunk);
             }
 
-            fwrite($socket, pack('N', 0));
+            if ($taken) {
+                $this->send($socket, pack('N', 0));
+            }
 
             $reply = fgets($socket);
 
@@ -99,9 +102,22 @@ final class ClamdClient implements MediaScanner
                 'reply' => $reply,
             ]);
 
-            return ['verdict' => ScanVerdict::Unavailable, 'signature' => null];
+            return ['verdict' => ScanVerdict::Unavailable, 'signature' => null, 'of_this_file' => $this->isAboutTheFile($reply)];
         } finally {
             fclose($socket);
         }
+    }
+
+    /** clamd's own troubles (no memory, no room for its temporary file) come as an ERROR too: then it is away. */
+    private function isAboutTheFile(string $reply): bool
+    {
+        return preg_match('/^(stream: .+|INSTREAM size limit exceeded\.) ERROR$/', $reply) === 1
+            && preg_match('/memory|temporary|write/i', $reply) !== 1;
+    }
+
+    /** @param resource $socket */
+    private function send($socket, string $bytes): bool
+    {
+        return @fwrite($socket, $bytes) === strlen($bytes);
     }
 }

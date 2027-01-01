@@ -24,8 +24,9 @@ use Throwable;
  * last that long (the media queue ends a job after 120 seconds), and a held item is tried again after 60 seconds.
  *
  * THE END is not decided here. MediaPipeline counts every attempt when it starts and settles the item after the
- * third (NFR-05); it keeps a second worker away, and it does not start one attempt right after the other. So a
- * copy of a job that only waits in a long queue changes nothing. The sweep asks for such an item again after
+ * third (NFR-05); it keeps a second worker away, and it does not start one attempt right after the other. When a job
+ * of this sweep runs, it asks the same question again: a file that gave a sign meanwhile (it is on hold, and its own
+ * next job is on its way) is left alone and loses no try. The sweep asks for such an item again after
  * 5 minutes, then 10, 20, … up to 160.
  */
 final class PendingMediaSweep
@@ -79,6 +80,7 @@ final class PendingMediaSweep
                 // The tenant is named: on the sync driver the job before this one has already come and gone.
                 $job = (new FetchInboundMedia($row->message_id, $row->item_index))->onQueue('media');
                 $job->tenantId = $tenantId;
+                $job->sentAgain = true;
                 dispatch($job);
             } catch (Throwable $e) {
                 // The queue did not take it, and will not take the others now: nothing is noted, the next pass tries again.

@@ -18,6 +18,7 @@ use App\Jobs\Conversations\GenerateThumbnails;
 use App\Models\Customer;
 use App\Models\Message;
 use App\Models\TelegramBot;
+use App\Support\Tenancy\TenantContext;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
@@ -436,6 +437,223 @@ it('copies that waited together do not use up the three tries when the scanner i
     app()->forgetInstance(MediaScanner::class);
     minutesPass($message, 1);
     mediaWorker();   // the held file's own next job
+    expect(fileItem($message)['scan_status'])->toBe('clean');
+});
+
+it('a job of the sweep that runs when the file is on hold again leaves it alone and uses up no try', function (int $minutesLater): void {
+    $tenant = mediaCompany();
+    $message = waitingFile([storedFixture()]);
+    minutesPass($message, 6);
+    expect(mediaSweep($tenant))->toBe(1);
+    $copy = Queue::pushed(FetchInboundMedia::class)->last();
+
+    // The first job was only late. The scanner is away in that moment: the file is on hold, its next job is on its way.
+    scannerThat(static fn (): array => ['verdict' => ScanVerdict::Unavailable, 'signature' => null]);
+    app()->call([new FetchInboundMedia($message->identifier(), 0), 'handle']);
+    $next = Queue::pushed(FetchInboundMedia::class)->last();
+    $jobs = Queue::pushed(FetchInboundMedia::class)->count();
+    minutesPass($message, $minutesLater);
+
+    app()->call([unserialize(serialize($copy)), 'handle']);
+    expect(fileItem($message)['scan_attempts'])->toBe(1)
+        ->and(Queue::pushed(FetchInboundMedia::class))->toHaveCount($jobs);
+
+    app()->forgetInstance(MediaScanner::class);
+    app()->call([$next, 'handle']);
+    expect(fileItem($message)['scan_status'])->toBe('clean')
+        ->and(fileItem($message)['scan_attempts'])->toBe(2);
+})->with(['a minute later' => 1, 'four minutes later, in a long queue' => 4]);
+
+it('EC-11: a scanner that refuses at once: the file stays on hold for fifteen minutes, then staff are told; it is stored nowhere', function (): void {
+    mediaCompany();
+    $message = waitingFile([storedFixture()]);
+    $refuses = new App\Domain\Conversations\Media\ClamdClient('clamav', 9999, 1); // a real closed port
+    app()->instance(MediaScanner::class, $refuses);
+    $start = CarbonImmutable::parse('2026-08-01T10:00:00+00:00');
+    $job = new FetchInboundMedia($message->identifier(), 0);
+
+    try {
+        foreach (range(0, 14) as $minute) {
+            CarbonImmutable::setTestNow($start->addMinutes($minute));
+            app()->call([$job, 'handle']);
+            expect(fileItem($message)['scan_status'])->toBe('scanning', "minute {$minute}")
+                ->and(staffMarkers($message))->toBe([]);
+        }
+        expect(Queue::pushed(FetchInboundMedia::class))->toHaveCount(15); // each attempt sent the next one
+
+        CarbonImmutable::setTestNow($start->addMinutes(15));
+        app()->call([$job, 'handle']);
+    } finally {
+        CarbonImmutable::setTestNow();
+    }
+
+    expect(fileItem($message)['scan_status'])->toBe('quarantined_pending')
+        ->and(fileItem($message)['storage_key'])->toBeNull()
+        ->and(staffMarkers($message))->toBe(['media_quarantined_pending'])
+        ->and(Queue::pushed(FetchInboundMedia::class))->toHaveCount(15);
+});
+
+it('EC-11: a scanner that comes back within the fifteen minutes: the file is brought in, and it still has its three tries', function (): void {
+    mediaCompany();
+    $message = waitingFile([storedFixture()]);
+    $source = $message->media[0]['source_url'];
+    $start = CarbonImmutable::parse('2026-08-01T10:00:00+00:00');
+    $at = static function (int $minute) use ($start, $message): void {
+        CarbonImmutable::setTestNow($start->addMinutes($minute));
+        app()->call([new FetchInboundMedia($message->identifier(), 0), 'handle']);
+    };
+
+    try {
+        scannerThat(static fn (): array => ['verdict' => ScanVerdict::Unavailable, 'signature' => null]);
+        array_map($at, range(0, 5));
+        app()->forgetInstance(MediaScanner::class);
+
+        // It is back, and now the file does not come, twice.
+        app(MessageRepository::class)->updateMediaItem($message, 0, ['source_url' => $source.'-gone']);
+        array_map($at, [6, 7]);
+        expect(fileItem($message)['scan_status'])->toBe('scanning');
+        app(MessageRepository::class)->updateMediaItem($message, 0, ['source_url' => $source]);
+        $at(8);
+    } finally {
+        CarbonImmutable::setTestNow();
+    }
+
+    expect(fileItem($message)['scan_status'])->toBe('clean')
+        ->and(staffMarkers($message))->toBe([]);
+});
+
+it('NFR-05: a scanner that is there and cannot scan this file is asked three times, not for fifteen minutes; what it gave no answer to before does not count', function (): void {
+    mediaCompany();
+    $message = waitingFile([storedFixture()]);
+    $start = CarbonImmutable::parse('2026-08-01T10:00:00+00:00');
+    $asked = 0;
+    $status = [];
+
+    try {
+        foreach (range(0, 5) as $minute) {
+            CarbonImmutable::setTestNow($start->addMinutes($minute));
+            scannerThat(static function () use ($minute, &$asked): array {
+                $asked++;
+
+                return ['verdict' => ScanVerdict::Unavailable, 'signature' => null] + ($minute < 2 ? [] : ['of_this_file' => true]);
+            });
+            app()->call([new FetchInboundMedia($message->identifier(), 0), 'handle']);
+            $status[] = fileItem($message)['scan_status'];
+        }
+    } finally {
+        CarbonImmutable::setTestNow();
+    }
+
+    expect($status)->toBe(['scanning', 'scanning', 'scanning', 'scanning', 'quarantined_pending', 'quarantined_pending'])
+        ->and($asked)->toBe(5)
+        ->and(fileItem($message)['storage_key'])->toBeNull()
+        ->and(staffMarkers($message))->toBe(['media_quarantined_pending']);
+});
+
+it('after a long wait for the scanner a file that does not come once is tried again, three times in all', function (): void {
+    mediaCompany();
+    $message = waitingFile([storedFixture()]);
+    scannerThat(static fn (): array => ['verdict' => ScanVerdict::Unavailable, 'signature' => null]);
+    $start = CarbonImmutable::parse('2026-08-01T10:00:00+00:00');
+    $status = [];
+
+    try {
+        foreach (range(0, 16) as $minute) {
+            CarbonImmutable::setTestNow($start->addMinutes($minute));
+            if ($minute === 14) {
+                app(MessageRepository::class)->updateMediaItem($message, 0, ['source_url' => $message->media[0]['source_url'].'-gone']);
+            }
+            app()->call([new FetchInboundMedia($message->identifier(), 0), 'handle']);
+            $status[$minute] = fileItem($message)['scan_status'];
+        }
+    } finally {
+        CarbonImmutable::setTestNow();
+    }
+
+    expect([$status[14], $status[15], $status[16]])->toBe(['scanning', 'scanning', 'failed'])
+        ->and(staffMarkers($message))->toBe(['media_failed']);
+});
+
+it('EC-11: the fifteen minutes begin when the scanner first gives no answer, not when the file first did not come', function (): void {
+    mediaCompany();
+    $message = waitingFile([storedFixture()]);
+    $source = $message->media[0]['source_url'];
+    scannerThat(static fn (): array => ['verdict' => ScanVerdict::Unavailable, 'signature' => null]);
+    $start = CarbonImmutable::parse('2026-08-01T10:00:00+00:00');
+    $status = [];
+
+    try {
+        foreach ([0 => '-gone', 16 => '', 30 => '', 31 => ''] as $minute => $ending) {
+            CarbonImmutable::setTestNow($start->addMinutes($minute));
+            app(MessageRepository::class)->updateMediaItem($message, 0, ['source_url' => $source.$ending]);
+            app()->call([new FetchInboundMedia($message->identifier(), 0), 'handle']);
+            $status[$minute] = fileItem($message)['scan_status'];
+        }
+    } finally {
+        CarbonImmutable::setTestNow();
+    }
+
+    expect($status)->toBe([0 => 'scanning', 16 => 'scanning', 30 => 'scanning', 31 => 'quarantined_pending']);
+});
+
+it('clamd: an error about the file is told from a trouble of its own', function (string $reply, bool $ofThisFile): void {
+    $server = new Process([PHP_BINARY, '-r', <<<'PHP'
+        $s = stream_socket_server('tcp://127.0.0.1:0');
+        echo stream_socket_get_name($s, false), "\n";
+        $c = stream_socket_accept($s, 20);
+        stream_get_contents($c, 10 + 4 + 7 + 4);  // the command, one piece of seven bytes, the end piece
+        fwrite($c, $argv[1]."\0");
+        PHP, $reply], timeout: 30);
+    $server->start();
+    $server->waitUntil(static fn (string $type, string $out): bool => str_contains($out, "\n"));
+    $file = fopen('php://temp', 'r+');
+    fwrite($file, 'fixture');
+    rewind($file);
+
+    try {
+        $port = (int) substr((string) strrchr(trim($server->getOutput()), ':'), 1);
+        $answer = (new App\Domain\Conversations\Media\ClamdClient('127.0.0.1', $port, 10))->scan($file);
+    } finally {
+        $server->stop(1);
+    }
+
+    expect($answer['verdict'])->toBe(ScanVerdict::Unavailable)->and($answer['of_this_file'] ?? null)->toBe($ofThisFile);
+})->with([
+    'a file it cannot read' => ["stream: Can't read file ERROR", true],
+    'a file above its own limit' => ['INSTREAM size limit exceeded. ERROR', true],
+    'its disk is full' => ['Error writing to temporary file ERROR', false],
+    'no memory for the scan' => ["stream: Can't allocate memory ERROR", false],
+    'no room for the scan' => ["stream: Can't create temporary file ERROR", false],
+    'it could not begin' => ['Error processing command. ERROR', false],
+]);
+
+it('a scanner that hangs holds a large file up for its waiting time, not for the time of every piece', function (int $bytes): void {
+    $silent = stream_socket_server('tcp://127.0.0.1:0'); // takes the line and never reads or answers
+    expect($silent)->not->toBeFalse();
+    $port = (int) substr((string) strrchr((string) stream_socket_get_name($silent, false), ':'), 1);
+    $file = fopen('php://temp', 'r+');
+    fwrite($file, str_repeat('x', $bytes));
+    rewind($file);
+
+    $began = hrtime(true);
+    $answer = (new App\Domain\Conversations\Media\ClamdClient('127.0.0.1', $port, 1))->scan($file);
+    $seconds = (hrtime(true) - $began) / 1e9;
+    fclose($silent);
+
+    expect($answer['verdict'])->toBe(ScanVerdict::Unavailable)
+        ->and($seconds)->toBeLessThan(5.0);
+})->with(['a small file' => 1000, 'a file of 25 MB' => 25 * 1024 * 1024]);
+
+it('a job that was in the queue before this version still runs', function (): void {
+    mediaCompany();
+    $message = waitingFile([storedFixture()]);
+    // Written out by hand, as the version before `sentAgain` put it in the queue: these fields and no other.
+    $field = static fn (string $name, string|int|null $value): string => serialize($name).serialize($value);
+    $fields = $field('messageId', $message->identifier()).$field('index', 0).$field('tenantId', app(TenantContext::class)->tenantId()).$field('queue', 'media');
+    $job = unserialize(sprintf('O:%d:"%s":4:{%s}', strlen(FetchInboundMedia::class), FetchInboundMedia::class, $fields));
+
+    expect($job)->toBeInstanceOf(FetchInboundMedia::class);
+    app()->call([$job, 'handle']);
     expect(fileItem($message)['scan_status'])->toBe('clean');
 });
 

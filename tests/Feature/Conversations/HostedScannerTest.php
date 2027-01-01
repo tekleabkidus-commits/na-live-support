@@ -76,6 +76,17 @@ it('holds the file, and sends nothing, without a key or above the size limit', f
     Http::assertNothingSent();
 });
 
+it('tells "I cannot scan this file" from "I cannot scan now"', function (array $body, int $status, bool $ofThisFile): void {
+    Http::fake(['*' => Http::response($body, $status)]);
+    $answer = app(MediaScanner::class)->scan(scanBytes('x'));
+    expect($answer['verdict'])->toBe(ScanVerdict::Unavailable)->and($answer['of_this_file'] ?? false)->toBe($ofThisFile);
+})->with([
+    'a locked archive' => [['status' => 'no'], 200, true],
+    'the monthly limit' => [['status' => 'no'], 429, false],
+    'the service is down' => [[], 503, false],
+    'an unknown word' => [['status' => 'maybe'], 200, false],
+]);
+
 it('sends the bytes to the EU address and nothing about the customer', function (): void {
     Http::fake(['*' => Http::response(['status' => 'clean'])]);
     app(MediaScanner::class)->scan(scanBytes('payment-screenshot'));

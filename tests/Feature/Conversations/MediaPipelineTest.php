@@ -224,7 +224,7 @@ function deadClamdPipeline(): MediaPipeline
     );
 }
 
-test('EC-11: clamd down → held in scanning; the third unavailable attempt quarantines with a staff notice (NFR-05 ×3)', function () {
+test('EC-11: clamd down → held in scanning, however many attempts there were; after fifteen minutes it is quarantined with a staff notice', function () {
     $conversation = mediaFixture();
     $pipeline = deadClamdPipeline();
     $now = CarbonImmutable::now('UTC');
@@ -235,8 +235,12 @@ test('EC-11: clamd down → held in scanning; the third unavailable attempt quar
         ->and($message->refresh()->media[0]['scan_status'])->toBe('scanning')
         ->and($pipeline->process($message, 0, $now->addMinutes(1)))->toBe(MediaOutcome::Held);
 
-    // Attempt 3: quarantined_pending, staff marker, still NOTHING stored.
-    expect($pipeline->process($message, 0, $now->addMinutes(2)))->toBe(MediaOutcome::Done);
+    foreach (range(2, 14) as $minute) {
+        expect($pipeline->process($message, 0, $now->addMinutes($minute)))->toBe(MediaOutcome::Held);
+    }
+
+    // The clock is out: quarantined_pending, staff marker, still NOTHING stored.
+    expect($pipeline->process($message, 0, $now->addMinutes(15)))->toBe(MediaOutcome::Done);
 
     $item = $message->refresh()->media[0];
     expect($item['scan_status'])->toBe('quarantined_pending')
