@@ -34,6 +34,8 @@ final class ReadOnlyDoors
         // "I am still here", kept in memory only. Without it everybody looks gone after a while and
         // the rescue rule (Doc 11 FR-16) hands their tickets to others: a change nobody asked for.
         'inbox.status.heartbeat' => 'presence only; refusing it would move tickets',
+        // Work in the background goes on in this mode (ADR 0089), so its stop must be in reach.
+        'sms.broadcasts.cancel' => 'stops a group SMS; it starts nothing',
         // These ask a question with a body and store nothing.
         'ai.backoffice.thresholds.simulate' => 'a question: what would these limits have done',
         'ai.backoffice.thresholds.flips' => 'a question: which conversations would change',
@@ -47,9 +49,16 @@ final class ReadOnlyDoors
         'workflow.sla.example' => 'a question: when would this target end',
     ];
 
+    /** One door for both directions: open to switch the AI off, shut to switch it on again. */
+    public const OPEN_TO_STOP = 'ai.backoffice.killswitches.flip';
+
     public function refuses(Request $request): bool
     {
-        return ! $request->isMethodSafe() && ! isset(self::STAY_OPEN[$request->route()?->getName() ?? '']);
+        $door = $request->route()?->getName() ?? '';
+
+        return ! $request->isMethodSafe()
+            && ! isset(self::STAY_OPEN[$door])
+            && ! ($door === self::OPEN_TO_STOP && $request->boolean('off'));
     }
 
     /** 503: nothing is wrong with the request, and the same one works later. */

@@ -472,7 +472,7 @@ php artisan tenant:read-only off --all --reason="Solved"
 For one company write its short id in place of `--all`. While it is on, staff can sign in, read and sign out. Every button
 that changes or sends something answers that read-only mode is on, and a yellow line at the top of each page says so.
 Messages from customers still arrive and are saved. It does **not** stop the work in the background: replies written before,
-automation and AI go on. To stop these too, suspend the company.
+automation and AI go on. The company itself can still switch the AI off and cancel a group SMS. To stop everything, suspend the company.
 
 | What you see | What to do |
 |---|---|

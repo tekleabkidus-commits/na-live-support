@@ -18,7 +18,8 @@ one process, so a console could not turn it on for the web servers.
    `503 emergency_read_only` to everything that is not a plain read. 503, because the request is right and works later; the inbox
    already keeps the text of a reply after a 503.
 4. **The short list of doors that stay open** is `ReadOnlyDoors::STAY_OPEN`, each with its reason: what signing in and out needs,
-   the sign "I am still here", and questions that are sent as POST and store nothing. `ReadOnlySweepTest` walks the route list.
+   the sign "I am still here", cancelling a group SMS, and questions that are sent as POST and store nothing. The AI's stop switch
+   is one door for both directions: it stays open to switch off and is shut to switch on. Both stop work that goes on by itself. `ReadOnlySweepTest` walks the route list.
 5. **What comes in stays open:** channel webhooks and the chat widget are on other surfaces and are not asked.
 
 ## Consequences

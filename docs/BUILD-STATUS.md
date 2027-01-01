@@ -457,6 +457,7 @@ are visible in their queue and in Unassigned. The accepted limits of the pass-ov
   connections end, an open page goes to the sign-in card with the full-width banner.
 - **Emergency read-only mode** (`tenant:read-only`, ADR 0089), for one company or all: every staff door that writes answers
   `503 emergency_read_only`; reading, signing in and out, webhooks and the chat widget work; a full-width banner says it, also on a page that was already open.
+  Two stops stay in reach, because the work in the background goes on: switching the AI off (not on again) and cancelling a group SMS.
 
 **Known limits**
 - The platform console with its list of companies (Doc 01 §8/§9) is still to come; the commands stand in for it.
