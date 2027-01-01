@@ -39,6 +39,9 @@ final class InboundClassification
         rg_risk scores gambling-harm signals (distress about losses, chasing losses, cannot stop, self-exclusion); service complaints are not risk.
         TPL;
 
+    /** The intents of a money or policy question (BR-02): one list for the chatbot and Copilot. */
+    public const MONEY_INTENTS = ['deposits', 'withdrawals', 'bonuses', 'betting_rules'];
+
     public function __construct(
         private readonly CustomerBurst $bursts,
         private readonly LanguageDetector $language,
