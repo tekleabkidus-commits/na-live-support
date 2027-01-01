@@ -20,6 +20,7 @@ use App\Domain\Sms\Cost\RateCard;
  *   send.auth.field / header    the field or header NAME the credential rides — NEVER a value
  *   send.response.id_path       dot path to the provider id in the send response (may be absent — §4)
  *   dlr.status_path / id_path / code_path / mapping{raw → accepted|sent|delivered|undelivered}
+ *   dlr.mo_from_key / mo_text_key   the fields of a customer's own message (FR-15)
  *   limits.max_chars            a rendered text at/over it is failed{vendor_length_cap} (§12)
  *   limits.refuse_marker        a rendered text containing it is failed{vendor_template_marker} (§7)
  *   limits.throughput_per_second   the gateway's shaping rate (FR-07)
@@ -35,6 +36,10 @@ final readonly class GatewayConfig
 {
     private const SECRET_KEYS = ['token', 'secret', 'password', 'api_key'];
 
+    public const DLR_WORDS = ['accepted', 'sent', 'delivered', 'undelivered'];
+
+    public const MAX_SENDER = 20;
+
     /**
      * @param  array<string, mixed>  $raw
      */
@@ -49,41 +54,56 @@ final readonly class GatewayConfig
         if ($driver === 'http_generic') {
             foreach (['base_url', 'send'] as $key) {
                 if (! isset($raw[$key])) {
-                    throw new GatewayRefused('config_invalid', "http_generic mapping needs {$key}", ['missing' => $key]);
+                    throw self::invalid($key, "http_generic mapping needs {$key}");
                 }
             }
             $send = is_array($raw['send']) ? $raw['send'] : [];
             $fields = is_array($send['fields'] ?? null) ? $send['fields'] : [];
             foreach (['to', 'text'] as $key) {
                 if (! is_string($fields[$key] ?? null) || $fields[$key] === '') {
-                    throw new GatewayRefused('config_invalid', "http_generic mapping needs send.fields.{$key}", ['missing' => 'send.fields.'.$key]);
+                    throw self::invalid('send.fields.'.$key, "http_generic mapping needs send.fields.{$key}");
                 }
             }
-            $style = is_array($send['auth'] ?? null) ? ($send['auth']['style'] ?? 'none') : 'none';
+            $auth = is_array($send['auth'] ?? null) ? $send['auth'] : [];
+            $style = $auth['style'] ?? 'none';
             if (! in_array($style, ['form_field', 'bearer', 'header', 'none'], true)) {
-                throw new GatewayRefused('config_invalid', 'unknown auth style', ['auth.style' => $style]);
+                throw self::invalid('send.auth.style', 'unknown auth style');
+            }
+            // Without the name of its field the credential would be missing on every send.
+            $carrier = ['form_field' => 'field', 'header' => 'header'][$style] ?? null;
+            if ($carrier !== null && (! is_string($auth[$carrier] ?? null) || $auth[$carrier] === '')) {
+                throw self::invalid('send.auth.'.$carrier, "auth style {$style} needs send.auth.{$carrier}");
             }
             if (! in_array($send['content_type'] ?? 'form', ['form', 'multipart', 'json'], true)) {
-                throw new GatewayRefused('config_invalid', 'unknown content type');
+                throw self::invalid('send.content_type', 'unknown content type');
             }
             if (! in_array($send['to_format'] ?? 'e164', ['e164', 'digits'], true)) {
-                throw new GatewayRefused('config_invalid', 'unknown to_format');
+                throw self::invalid('send.to_format', 'unknown to_format');
             }
-        }
-        if ($driver === 'smpp_sidecar' && ! is_string($raw['base_url'] ?? null)) {
-            throw new GatewayRefused('config_invalid', 'smpp_sidecar needs base_url (the sidecar\'s private https origin)');
         }
         $base = $raw['base_url'] ?? '';
         if (! is_string($base) || preg_match('~^https?://[^\s/]+~', $base) !== 1) {
-            throw new GatewayRefused('config_invalid', 'base_url must be an http(s) origin');
+            throw self::invalid('base_url', 'base_url must be an http(s) origin');
         }
-        foreach (self::rateCardRows($raw) as $row) {
-            RateCard::fromArray($row); // throws on a malformed price/currency
+        // The credential travels with every message. The sidecar is our own service and answers over mTLS only (T-03).
+        if (! str_starts_with($base, 'https://') && ($driver === 'smpp_sidecar' || app()->environment('production'))) {
+            throw self::invalid('base_url', 'base_url must be https');
+        }
+        self::assertSenders($raw);
+        self::assertRateCard($raw);
+        $dlr = is_array($raw['dlr'] ?? null) ? $raw['dlr'] : [];
+        foreach (is_array($dlr['mapping'] ?? null) ? $dlr['mapping'] : [] as $normalized) {
+            if (! in_array($normalized, self::DLR_WORDS, true)) {
+                throw self::invalid('dlr.mapping', 'a carrier word maps to accepted, sent, delivered or undelivered');
+            }
         }
         $limits = is_array($raw['limits'] ?? null) ? $raw['limits'] : [];
         $rate = $limits['throughput_per_second'] ?? 1;
         if (! is_int($rate) || $rate < 1 || $rate > 10_000) {
-            throw new GatewayRefused('config_invalid', 'limits.throughput_per_second must be an int 1..10000');
+            throw self::invalid('limits.throughput_per_second', 'limits.throughput_per_second must be an int 1..10000');
+        }
+        if (isset($limits['max_chars']) && (! is_int($limits['max_chars']) || $limits['max_chars'] < 1)) {
+            throw self::invalid('limits.max_chars', 'limits.max_chars must be a positive int');
         }
 
         return new self($raw);
@@ -264,6 +284,58 @@ final readonly class GatewayConfig
         }
 
         return $out;
+    }
+
+    /** `extra.field` is the dot path, so that the screen can say it beside the field (C-04). */
+    private static function invalid(string $field, string $message): GatewayRefused
+    {
+        return new GatewayRefused('config_invalid', $message, ['field' => $field]);
+    }
+
+    /**
+     * FR-07: a row that cannot be read is refused. Skipped in silence, its messages would count as free.
+     *
+     * @param  array<string, mixed>  $raw
+     */
+    private static function assertRateCard(array $raw): void
+    {
+        $seen = [];
+        foreach (is_array($raw['rate_card'] ?? null) ? $raw['rate_card'] : [] as $row) {
+            $prefix = is_array($row) ? ($row['country_prefix'] ?? null) : null;
+            $price = is_array($row) ? ($row['price_per_segment'] ?? null) : null;
+            $currency = is_array($row) ? ($row['currency'] ?? null) : null;
+            if (! self::isPrefix($prefix) || in_array($prefix, $seen, true) || ! (is_string($price) || is_int($price) || is_float($price)) || ! is_string($currency)) {
+                throw self::invalid('rate_card', 'a rate-card row is one E.164 prefix with its price and currency');
+            }
+            try {
+                RateCard::fromArray(['country_prefix' => $prefix, 'price_per_segment' => $price, 'currency' => $currency]);
+            } catch (\InvalidArgumentException $e) {
+                throw self::invalid('rate_card', $e->getMessage());
+            }
+            $seen[] = $prefix;
+        }
+    }
+
+    /** @param array<string, mixed> $raw */
+    private static function assertSenders(array $raw): void
+    {
+        $sender = is_array($raw['sender'] ?? null) ? $raw['sender'] : [];
+        $named = is_array($sender['per_country'] ?? null) ? $sender['per_country'] : [];
+        foreach ($named as $prefix => $name) {
+            if (! self::isPrefix($prefix) || ! is_string($name) || trim($name) === '' || mb_strlen($name) > self::MAX_SENDER) {
+                throw self::invalid('sender.per_country', 'a sender rule is one E.164 prefix with its sender name');
+            }
+        }
+        $default = $sender['default'] ?? null;
+        if ($default !== null && (! is_string($default) || mb_strlen($default) > self::MAX_SENDER)) {
+            throw self::invalid('sender.default', 'the sender name is too long');
+        }
+    }
+
+    /** @phpstan-assert-if-true string $prefix */
+    public static function isPrefix(mixed $prefix): bool
+    {
+        return is_string($prefix) && preg_match('/^\+[1-9][0-9]{0,14}$/', $prefix) === 1;
     }
 
     /**
