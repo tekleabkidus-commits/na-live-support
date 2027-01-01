@@ -237,7 +237,9 @@ final class TicketOperationsController extends Controller
                     $held = Ticket::query()->whereKey($ticket->identifier())->lock('FOR NO KEY UPDATE')->firstOrFail();
                     $before = [$held->department_id, $held->getAttribute('queue_id')];
                     $assigneeId = $held->assignee_id;
-                    $moved = $this->transfers->transfer($held, $input['department_id'], $user, $input['queue_id'] ?? null);
+                    // The ticket is there already, as after a second press: no second event, no second entry.
+                    $there = $held->department_id === $input['department_id'] && in_array($input['queue_id'] ?? null, [null, $before[1]], true);
+                    $moved = $there ? $held : $this->transfers->transfer($held, $input['department_id'], $user, $input['queue_id'] ?? null);
                     $changed = $before !== [$moved->department_id, $moved->getAttribute('queue_id')];
 
                     if (! $changed) {
