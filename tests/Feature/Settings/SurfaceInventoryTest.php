@@ -18,6 +18,10 @@ it('every page of the platform is in the list of the sweep, or says why it is no
     }
     $list = json_decode((string) file_get_contents(base_path('tests/Browser/support/surfaces.json')), true, 8, JSON_THROW_ON_ERROR);
     $known = [...array_keys($list['pages']), ...array_keys($list['elsewhere'])];
+    // And from the other side: a controller may hand the page's name on, so every file counts too.
+    foreach (Finder::create()->files()->in(resource_path('js/Pages'))->name('*.vue') as $file) {
+        $drawn[] = str_replace('\\', '/', substr($file->getRelativePathname(), 0, -4));
+    }
     expect(array_values(array_diff(array_unique($drawn), $known)))->toBe([])
         ->and(array_values(array_filter($known, static fn (string $page): bool => ! is_file(resource_path("js/Pages/{$page}.vue")))))->toBe([]);
 });

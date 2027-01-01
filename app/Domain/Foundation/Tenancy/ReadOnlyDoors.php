@@ -47,10 +47,19 @@ final class ReadOnlyDoors
         'workflow.macros.preview' => 'a question: what does this macro write',
         'workflow.rules.dry_run' => 'a question: what would this rule do',
         'workflow.sla.example' => 'a question: when would this target end',
+        // Whoever looks into a fault reads the reports: these ask for numbers with a body (Doc 15 FR-12 to FR-15).
+        'reports.panel' => 'a question: the numbers of one chart',
+        'reports.dashboards.preview' => 'a question: what would these widgets show',
+        'reports.dashboards.offer' => 'a question: which shapes fit this number',
+        'reports.dashboards.audience' => 'a question: what would these people see',
     ];
 
-    /** One door for both directions: open to switch the AI off, shut to switch it on again. */
-    public const OPEN_TO_STOP = 'ai.backoffice.killswitches.flip';
+    /** @var array<string, string> one door for both directions => the field that says "stop": open to stop, shut to start again */
+    public const OPEN_TO_STOP = [
+        'ai.backoffice.killswitches.flip' => 'off', // the AI, for the company or a part of it
+        'settings.stops.ai' => 'stopped', // the same from the page with both stops (Doc 16 B6-S16)
+        'settings.stops.sends' => 'stopped', // everything that leaves, in every channel
+    ];
 
     public function refuses(Request $request): bool
     {
@@ -58,7 +67,7 @@ final class ReadOnlyDoors
 
         return ! $request->isMethodSafe()
             && ! isset(self::STAY_OPEN[$door])
-            && ! ($door === self::OPEN_TO_STOP && $request->boolean('off'));
+            && ! (isset(self::OPEN_TO_STOP[$door]) && $request->boolean(self::OPEN_TO_STOP[$door]));
     }
 
     /** 503: nothing is wrong with the request, and the same one works later. */

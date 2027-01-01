@@ -22,6 +22,21 @@
         "Admin/Ai/Thresholds": {
             "path": "/admin/ai/thresholds"
         },
+        "Admin/Audit/Exports": {
+            "path": "/admin/audit/exports"
+        },
+        "Admin/Audit/Holds": {
+            "path": "/admin/audit/holds"
+        },
+        "Admin/Audit/Integrity": {
+            "path": "/admin/audit/integrity"
+        },
+        "Admin/Audit/Investigations": {
+            "path": "/admin/audit/investigations"
+        },
+        "Admin/Audit/Log": {
+            "path": "/admin/audit/log"
+        },
         "Admin/Kb/Editor": {
             "path": "/admin/kb/variants/{id}/edit",
             "from": "/admin/kb",
@@ -45,6 +60,18 @@
             "from": "/admin/organization",
             "find": "\"departments\":\\[\\{\"id\":\"([0-9a-f-]{36})",
             "optional": true
+        },
+        "Admin/Privacy/Erasure": {
+            "path": "/admin/privacy/erasures/{id}",
+            "from": "/admin/privacy/erasures/list",
+            "find": "\"id\":\"([0-9a-f-]{36})\"",
+            "optional": true
+        },
+        "Admin/Privacy/Erasures": {
+            "path": "/admin/privacy/erasures"
+        },
+        "Admin/Privacy/Exports": {
+            "path": "/admin/privacy/exports"
         },
         "Admin/Rbac/PendingGrants": {
             "path": "/admin/pending-grants"
@@ -172,6 +199,27 @@
             "from": "/inbox/list?view=unassigned",
             "find": "\"conversation_id\":\"([0-9a-f-]{36})\""
         },
+        "Reports/Dashboard": {
+            "path": "/reports/dashboards/new"
+        },
+        "Reports/Dashboards": {
+            "path": "/reports/dashboards"
+        },
+        "Reports/Exports": {
+            "path": "/reports/exports"
+        },
+        "Reports/Family": {
+            "path": "/reports/agent"
+        },
+        "Reports/Home": {
+            "path": "/reports"
+        },
+        "Reports/Live": {
+            "path": "/reports/live"
+        },
+        "Reports/Schedules": {
+            "path": "/reports/schedules"
+        },
         "Security/Devices": {
             "path": "/security"
         },
@@ -210,14 +258,19 @@
         },
         "Workflow/Sla": {
             "path": "/admin/workflow/sla"
+        },
+        "Workflow/Webhooks": {
+            "path": "/admin/workflow/webhooks"
         }
     },
     "elsewhere": {
         "Admin/Settings/ModuleOff": "needs a switched-off module",
         "Auth/Invitation": "needs a living invitation",
         "Auth/ResetPassword": "needs a living link",
+        "Auth/SetPasswordForm": "is a part of two pages",
         "Customers/Tombstone": "needs a merged customer",
         "Kb/Tombstone": "needs an archived article",
+        "Reports/Tv": "needs the address of an open wall screen",
         "Workflow/Execution": "needs a rule that ran"
     }
 }

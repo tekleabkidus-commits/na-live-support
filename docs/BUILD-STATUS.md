@@ -26,6 +26,12 @@ project actually stands. A row is only `DONE` when its acceptance criteria have 
 | 18 | Infrastructure & DevOps | CONTINUOUS | all | — | gates added per session; Laravel Cloud launch prep below |
 | 19 | QA Strategy & Test Plans | CONTINUOUS | all | — | traceability grows per session |
 
+## DOCUMENTS 15, 16 AND 17 AND THE REPAIRS ON ONE BRANCH (2027-01-01; branch `claude/all-documents-joined`, not merged, not live)
+
+Four lines of work that were built side by side, joined and tested together. Which builder stayed where two lines had the same thing, what only
+the join needed, and how the database moves: [JOINED-DOCUMENTS-15-16-17.md](JOINED-DOCUMENTS-15-16-17.md). "Waits for the owner" in the rows
+above still holds: nothing of this is on `main`.
+
 ## SESSION 17 — AUDIT LOGGING & COMPLIANCE (2027-01-01; Doc 17, first build; branch `claude/doc17-audit-privacy`, not merged)
 
 ```

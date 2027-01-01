@@ -82,6 +82,8 @@ return [
     'rbac.roles.soft_limit.help' => 'Past this the roles page suggests to tidy up.',
     'media.max_mb.label' => 'Largest file a customer can send',
     'media.max_mb.help' => 'A bigger file is refused with a clear message.',
+    'audit.retention.months.label' => 'Keep audit entries for',
+    'audit.retention.months.help' => 'At least 24 months. Entries under a legal hold stay whatever this says.',
     'retention.messages.months.label' => 'Delete messages after',
     'retention.messages.months.help' => 'Messages of a conversation under legal hold are kept whatever this says.',
     'retention.media.months.label' => 'Delete attachments after',

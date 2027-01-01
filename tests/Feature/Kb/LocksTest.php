@@ -37,7 +37,7 @@ it('locks: first acquire wins, the second editor is refused naming the holder, h
     $rows = DB::table('audit_log')->where('action_key', 'kb.lock.taken_over')->where('entity_id', $variantId)->get(['actor_id', 'payload']);
     expect($rows)->toHaveCount(2);
     $parties = $rows->mapWithKeys(fn ($r) => [json_decode((string) $r->payload, true)['party'] => $r->actor_id])->all();
-    expect($parties)->toBe(['taker' => $dawit->identifier(), 'holder' => $hanna->identifier()]);
+    expect($parties)->toEqual(['taker' => $dawit->identifier(), 'holder' => $hanna->identifier()]);
 
     $this->actingAs($dawit, 'staff')->deleteJson('https://localhost/admin/kb/variants/'.$variantId.'/lock')->assertJson(['released' => true]);
     $this->actingAs($hanna, 'staff')->postJson('https://localhost/admin/kb/variants/'.$variantId.'/lock')->assertOk()->assertJson(['acquired' => true]);

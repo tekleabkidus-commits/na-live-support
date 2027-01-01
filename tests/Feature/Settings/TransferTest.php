@@ -59,7 +59,7 @@ function transferWork(string $id, User $by, ?string $only = null): void
 }
 
 /** @return array{0: mixed, 1: User} */
-function transferScene(): array
+function settingsTransferScene(): array
 {
     Queue::fake();
 
@@ -67,7 +67,7 @@ function transferScene(): array
 }
 
 it('writes a file with everything FR-13 names, and nothing that belongs to a person, a stop or the platform', function (): void {
-    [, $admin] = transferScene();
+    [, $admin] = settingsTransferScene();
     app(SettingsRepository::class)->set('tickets.autoclose.hours', 9);
     app(TextOverrides::class)->put('settings.group.general', 'en', 'Basics', $admin->identifier());
     $calendar = app(CalendarWriter::class)->create('Main', 'Africa/Addis_Ababa', ['1' => [['open' => '08:00', 'close' => '17:00']]], $admin->identifier(), true);
@@ -88,7 +88,7 @@ it('writes a file with everything FR-13 names, and nothing that belongs to a per
 });
 
 it('has no shape a secret could take: every secret of the registry is refused at the door', function (): void {
-    transferScene();
+    settingsTransferScene();
     $file = app(ConfigFile::class);
     $secrets = array_filter(require base_path('registries/settings.php'), static fn (array $row): bool => $row['type'] === 'encrypted-string');
     expect($secrets)->not->toBe([]);
@@ -106,7 +106,7 @@ it('has no shape a secret could take: every secret of the registry is refused at
 });
 
 it('reads a file only when this platform signed it and is not older than it', function (): void {
-    [, $admin] = transferScene();
+    [, $admin] = settingsTransferScene();
     $reason = static function (string $json) use ($admin): string {
         try {
             transferOpen($admin, $json);
@@ -128,7 +128,7 @@ it('reads a file only when this platform signed it and is not older than it', fu
 });
 
 it('a file of this workspace changes nothing, whatever is in it', function (): void {
-    [, $admin] = transferScene();
+    [, $admin] = settingsTransferScene();
     app(SettingsRepository::class)->set('tickets.autoclose.hours', 9);
     app(CalendarWriter::class)->create('Main', 'Africa/Addis_Ababa', ['1' => [['open' => '08:00', 'close' => '17:00']]], $admin->identifier(), true);
     $id = transferOpen($admin, transferFile());
@@ -137,7 +137,7 @@ it('a file of this workspace changes nothing, whatever is in it', function (): v
 });
 
 it('says about every row what it is, before anything is applied', function (): void {
-    [, $admin] = transferScene();
+    [, $admin] = settingsTransferScene();
     app(SettingsRepository::class)->set('sms.default_gateway_id', '');
     $id = transferOpen($admin, transferFile(static function (array $c): array {
         $c['workspace'] = 'Habesha Support';
@@ -180,7 +180,7 @@ it('says about every row what it is, before anything is applied', function (): v
 });
 
 it('applies what is ticked and only that, each with its own entry in the audit log', function (): void {
-    [, $admin] = transferScene();
+    [, $admin] = settingsTransferScene();
     $role = (string) $admin->role?->getAttribute('name');
     $id = transferOpen($admin, transferFile(static function (array $c) use ($role): array {
         $c['settings']['tickets.autoclose.hours'] = 14;
@@ -224,7 +224,7 @@ it('applies what is ticked and only that, each with its own entry in the audit l
 });
 
 it('stops at the first that fails, keeps what was applied, and goes on from there', function (): void {
-    [, $admin] = transferScene();
+    [, $admin] = settingsTransferScene();
     $settings = app(SettingsRepository::class);
     $was = $settings->get('tickets.autoclose.hours');
     $id = transferOpen($admin, transferFile(static function (array $c): array {
@@ -259,7 +259,7 @@ it('stops at the first that fails, keeps what was applied, and goes on from ther
 });
 
 it('asks for the right of every row when the list is made and again when it is applied', function (): void {
-    [, $admin] = transferScene();
+    [, $admin] = settingsTransferScene();
     $change = static function (array $c): array {
         $c['settings']['tickets.autoclose.hours'] = 14;
         $c['flags']['voice.enabled'] = false;
@@ -279,7 +279,7 @@ it('asks for the right of every row when the list is made and again when it is a
 });
 
 it('never closes the last way in for customers, and takes nothing along that it did not say', function (): void {
-    [, $admin] = transferScene();
+    [, $admin] = settingsTransferScene();
     $rows = transferRows(transferOpen($admin, transferFile(static function (array $c): array {
         foreach (['telegram.enabled', 'livechat.enabled'] as $channel) {
             $c['flags'][$channel] = false;
@@ -293,7 +293,7 @@ it('never closes the last way in for customers, and takes nothing along that it 
 });
 
 it('waits as a whole for a second person when the company wants two', function (): void {
-    transferScene();
+    settingsTransferScene();
     [$first, $second] = [settingsPerson([...TRANSFER_RIGHTS, 'admin.roles.manage', 'admin.overrides.manage'], 'First'), settingsPerson([...TRANSFER_RIGHTS, 'admin.roles.manage', 'admin.overrides.manage'], 'Second')];
     app(SettingsRepository::class)->set('rbac.four_eyes', true);
     $id = transferOpen($first, transferFile(static function (array $c): array {
@@ -311,7 +311,7 @@ it('waits as a whole for a second person when the company wants two', function (
 });
 
 it('takes a look with its pictures into another workspace', function (): void {
-    [$tenant, $admin] = transferScene();
+    [$tenant, $admin] = settingsTransferScene();
     Illuminate\Support\Facades\Storage::fake(brandDisk());
     config(['media.disk' => brandDisk(), 'media.sse' => false]);
     brandScanner(App\Domain\Conversations\Media\ScanVerdict::Clean);
@@ -337,7 +337,7 @@ it('takes a look with its pictures into another workspace', function (): void {
 });
 
 it('shows no list to another company, and the page to whoever may only read', function (): void {
-    [, $admin] = transferScene();
+    [, $admin] = settingsTransferScene();
     $id = transferOpen($admin, transferFile());
     $reader = settingsPerson(['settings.view'], 'Reader');
     settingsPage($reader, '/transfer')->assertOk();
@@ -352,7 +352,7 @@ it('shows no list to another company, and the page to whoever may only read', fu
 });
 
 it('NFR-06: a full file is written and compared quickly', function (): void {
-    [, $admin] = transferScene();
+    [, $admin] = settingsTransferScene();
     $keys = array_slice(array_keys(array_filter(app(App\Domain\Translations\ShippedTexts::class)->in('en'), static fn (string $v): bool => ! str_contains($v, ':') && ! str_contains($v, '|') && ! str_contains($v, '<'))), 0, 2000);
     $keys = array_values(array_filter($keys, static fn (string $k): bool => ! App\Domain\Translations\TextRules::isGuarded($k)));
     $started = microtime(true);
@@ -368,7 +368,7 @@ it('NFR-06: a full file is written and compared quickly', function (): void {
 });
 
 it('goes in and out from the command line, in the name of an admin of that company', function (): void {
-    [$tenant, $admin] = transferScene();
+    [$tenant, $admin] = settingsTransferScene();
     $path = tempnam(sys_get_temp_dir(), 'cfg').'.json';
     file_put_contents($path, transferFile(static function (array $c): array {
         $c['settings']['tickets.autoclose.hours'] = 14;

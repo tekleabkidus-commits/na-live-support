@@ -82,6 +82,8 @@ return [
     'rbac.roles.soft_limit.help' => 'ከዚህ በላይ ሲሆን የድርሻዎች ገጽ እንዲስተካከል ይመክራል።',
     'media.max_mb.label' => 'ደንበኛ ሊልከው የሚችለው ትልቁ ፋይል',
     'media.max_mb.help' => 'ከዚህ የሚበልጥ ፋይል ግልጽ በሆነ መልእክት አይፈቀድም።',
+    'audit.retention.months.label' => 'የኦዲት ግቤቶችን አቆይ ለ',
+    'audit.retention.months.help' => 'ቢያንስ 24 ወራት። በሕግ የተያዙ ግቤቶች ይህ ምንም ቢል ይቆያሉ።',
     'retention.messages.months.label' => 'መልእክቶችን ሰርዝ ከ',
     'retention.messages.months.help' => 'በሕግ የተያዘ ውይይት መልእክቶች ይህ ምንም ቢል ይቆያሉ።',
     'retention.media.months.label' => 'አባሪዎችን ሰርዝ ከ',

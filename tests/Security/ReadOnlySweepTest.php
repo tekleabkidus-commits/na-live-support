@@ -30,7 +30,7 @@ const OUTSIDE_THE_STAFF_SURFACE = [
     'foundation.webhook.sms_dlr_signed' => 'a channel delivers', 'foundation.webhook.sms_mo' => 'a channel delivers',
     'auth.widget.session' => 'a visitor', 'auth.widget.broadcast' => 'a visitor', 'csat.widget.submit' => 'a visitor', 'kb.widget.feedback' => 'a visitor',
     'widget.beacon' => 'a visitor', 'widget.context' => 'a visitor', 'widget.forms.steps' => 'a visitor', 'widget.identify' => 'a visitor',
-    'widget.media.store' => 'a visitor', 'widget.messages.store' => 'a visitor', 'widget.receipts' => 'a visitor', 'widget.typing' => 'a visitor',
+    'widget.media.store' => 'a visitor', 'widget.messages.store' => 'a visitor', 'widget.receipts' => 'a visitor', 'widget.typing' => 'a visitor', 'widget.transcript.email' => 'a visitor',
     // Not a company's doors.
     'broadcasting/auth' => 'opens a live connection, stores nothing',
     'horizon.jobs-batches.retry' => 'the platform owner\'s queue screen', 'horizon.retry-jobs.show' => 'the platform owner\'s queue screen',
@@ -102,10 +102,11 @@ it('keeps the list of open staff doors exactly this short', function (): void {
         'auth.password.change', 'auth.2fa.begin', 'auth.2fa.confirm', 'auth.sessions.revoke', 'auth.sessions.revoke_others', 'inbox.status.heartbeat', 'sms.broadcasts.cancel',
         'ai.backoffice.thresholds.simulate', 'ai.backoffice.thresholds.flips', 'customers.merge.preview', 'sms.gateways.resolve', 'sms.templates.validate',
         'widgets.config.validate', 'workflow.forms.preview', 'workflow.macros.preview', 'workflow.rules.dry_run', 'workflow.sla.example',
-    ]);
+        'reports.panel', 'reports.dashboards.preview', 'reports.dashboards.offer', 'reports.dashboards.audience',
+    ])->and(ReadOnlyDoors::OPEN_TO_STOP)->toBe(['ai.backoffice.killswitches.flip' => 'off', 'settings.stops.ai' => 'stopped', 'settings.stops.sends' => 'stopped']);
 });
 
-it('lets a company stop the AI and a group SMS, because both go on working meanwhile; it starts neither', function (): void {
+it('lets a company stop the AI, a group SMS and everything that leaves, because all of it goes on meanwhile; it starts none of them', function (): void {
     [$tenant, $user] = readOnlyScene();
     $post = function (string $door, array $body = []) use ($user) {
         readOnlyFresh();
@@ -119,6 +120,14 @@ it('lets a company stop the AI and a group SMS, because both go on working meanw
     $post('/admin/ai/kill-switches/flip', [...$switch, 'off' => false])->assertStatus(503)->assertJsonPath('code', 'emergency_read_only');
     $post('/admin/ai/kill-switches/flip', $switch)->assertStatus(503);
     expect(asTenant($tenant, fn (): mixed => DB::table('ai_kill_switches')->where('surface', 'chatbot')->value('is_off')))->toBeTrue();
+
+    // The same from the page with both stops, and everything that leaves.
+    $post('/admin/settings/stops/ai/copilot', ['stopped' => true])->assertOk();
+    $post('/admin/settings/stops/ai/copilot', ['stopped' => false])->assertStatus(503);
+    $post('/admin/settings/stops/sends', ['stopped' => true])->assertOk();
+    $post('/admin/settings/stops/sends', ['stopped' => false])->assertStatus(503);
+    expect(asTenant($tenant, fn (): mixed => app(App\Support\Settings\SettingsRepository::class)->get('messaging.hold_all_sends')))->toBeTrue()
+        ->and(asTenant($tenant, fn (): mixed => DB::table('ai_kill_switches')->where('surface', 'copilot')->value('is_off')))->toBeTrue();
 
     // The door is open, and its own rules stand: there is no such group SMS.
     $post('/admin/sms/api/broadcasts/'.Str::uuid7().'/cancel')->assertNotFound();
