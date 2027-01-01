@@ -63,7 +63,9 @@ const sign = (c: Cell): string =>
         : !c.open
           ? '–'
           : c.by !== 'own'
-            ? '◐'
+            ? c.by === 'role'
+                ? '◐'
+                : '◌'
             : c.on
               ? '●'
               : '○';
@@ -360,6 +362,7 @@ const smsOff = computed(() => me.value.sms === 'module' || me.value.sms === 'gat
                 <span><i aria-hidden="true">●</i> {{ t('key.own_on') }}</span>
                 <span><i aria-hidden="true">○</i> {{ t('key.own_off') }}</span>
                 <span><i aria-hidden="true">◐</i> {{ t('key.follows') }}</span>
+                <span><i aria-hidden="true">◌</i> {{ t('key.standard') }}</span>
                 <span><i aria-hidden="true">🔒</i> {{ t('key.locked') }}</span>
                 <span><i aria-hidden="true">–</i> {{ t('key.closed') }}</span>
             </p>

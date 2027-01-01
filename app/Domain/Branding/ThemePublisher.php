@@ -131,7 +131,7 @@ final class ThemePublisher
         return [
             'staff' => DB::table('users')->whereNotNull('role_id')->whereNull('disabled_at')->count(),
             'widgets' => DB::table('widgets')->whereNull('deleted_at')->count(), 'sites' => array_slice(array_values(array_unique(array_filter($origins))), 0, 5),
-            'emails' => count(EmailTemplates::ALL), 'languages' => count($this->languages->forCustomers()),
+            'emails' => count(EmailTemplates::ALL) - count(EmailTemplates::NOT_SENT_YET), 'languages' => count($this->languages->forCustomers()),
         ];
     }
 
@@ -183,6 +183,8 @@ final class ThemePublisher
             }
             $this->audit->record('branding.published', 'theme', null, AuditActor::Staff, [
                 'version' => $version, 'kind' => $kind, 'restored_version' => $restored, 'changes' => $changes,
+                // BR-03: which state of the draft was looked at before it went out; going back shows the old look beside the live one.
+                'seen' => $revision === null ? 'version '.$restored : 'draft '.$revision,
                 'old_value' => array_intersect_key($live['payload'], array_flip(self::roots($changes))), 'new_value' => array_intersect_key($payload, array_flip(self::roots($changes))),
             ], actorId: $by->identifier());
             $this->events->publish('branding.published', ['tenant_id' => $this->context->tenantId(), 'version' => $version, 'kind' => $kind, 'actor_id' => $by->identifier()]);

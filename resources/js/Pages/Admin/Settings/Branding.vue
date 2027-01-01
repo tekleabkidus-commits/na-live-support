@@ -341,6 +341,8 @@ const blocked = computed(() => failures.value.length);
                     :copy="copy"
                     :languages="languages"
                     :first="first"
+                    :emails="emails ?? []"
+                    :shell="shell"
                 />
                 <HistoryTab
                     v-else-if="tab === 'history'"
@@ -377,6 +379,8 @@ const blocked = computed(() => failures.value.length);
             :live="live"
             :reach="reach"
             :second="second"
+            :names="table('pair')"
+            :places="table('pair_place')"
             :name="back ? (now.facts[first]?.product ?? '') : now.theme.product_name"
             :copy="copy"
             :shell="shell"

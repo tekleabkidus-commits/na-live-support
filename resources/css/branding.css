@@ -389,8 +389,7 @@
     display: grid;
     place-items: center;
     border-radius: 50%;
-    background: var(--ds-brand-accent);
-    color: var(--ds-brand-accent-contrast);
+    color: #ffffff;
     font-size: 7px;
     letter-spacing: 2px;
 }
@@ -543,4 +542,26 @@
         margin: 0;
         border-radius: 0;
     }
+}
+
+/* B7-S17: one tile looked at from near. */
+.br-tile.near {
+    grid-column: 1 / -1;
+}
+.br-thumb.near {
+    height: auto;
+    min-height: 420px;
+}
+.br-thumb.near .shrink {
+    width: 100%;
+    transform: none;
+}
+.br-mailwall {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 12px;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    list-style: none;
 }

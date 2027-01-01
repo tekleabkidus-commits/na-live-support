@@ -6,6 +6,7 @@ use App\Domain\Notifications\Choices;
 use App\Domain\Notifications\Families;
 use App\Domain\Notifications\NotificationGate;
 use App\Domain\Notifications\Recipients;
+use App\Jobs\Notifications\AskAgain;
 use App\Jobs\Notifications\NotifyConsumer;
 use App\Jobs\Notifications\SendNotice;
 use App\Mail\WrittenMail;
@@ -13,6 +14,7 @@ use App\Models\User;
 use App\Support\Settings\SettingsRepository;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 
 require_once __DIR__.'/../Settings/SettingsSupport.php';
@@ -123,10 +125,21 @@ it('lands in the app when the choices cannot be read', function (): void {
         }
     });
     settingsApi($admin, 'PUT', '/notifications/mine', ['family' => 'assignment', 'channel' => 'in_app', 'on' => false])->assertOk();
+    settingsApi($admin, 'PUT', '/notifications/mine', ['family' => 'assignment', 'channel' => 'email', 'on' => true])->assertOk();
+    Queue::fake();
     $broken = true;
     noticeTell($admin);
+    expect(noticeBell($admin))->toBe(['notify.inbox.assignment'])->and(noticeSent($admin))->toBe([]);
+
+    // FS-05: the email and the SMS wait until the choices can be read again; the bell does not ring twice.
+    $again = Queue::pushed(AskAgain::class);
+    expect($again)->toHaveCount(1)->and(fn (): mixed => app()->call([$again->first(), 'handle']))->toThrow(Exception::class);
     $broken = false;
-    expect(noticeBell($admin))->toBe(['notify.inbox.assignment']);
+    app()->call([$again->first(), 'handle']);
+    app()->call([$again->first(), 'handle']);
+    noticeWork();
+    expect(noticeBell($admin))->toBe(['notify.inbox.assignment'])
+        ->and(noticeSent($admin))->toBe(['email:sent']);
 });
 
 it('stops after twenty mails in an hour and leaves the rest in the bell', function (): void {
@@ -277,6 +290,26 @@ it('tells the right people about each event nobody else delivers', function (): 
     ])->and(noticeBell($agent))->toHaveCount(5);
 });
 
+it('H-09 to H-13: a ticket that comes back, skills nobody has, a stopped rule or broadcast reach who can act', function (): void {
+    Mail::fake();
+    [$tenant, $supervisor] = settingsScene(['automation.rules.edit', 'reports.supervisor.live', 'tickets.view']);
+    $agent = settingsPerson(['tickets.view'], 'Agent Role');
+    $ticket = ticketFixtureIn($tenant);
+    [$department, $queue] = [(string) Str::uuid7(), (string) Str::uuid7()];
+    DB::table('departments')->insert(['id' => $department, 'tenant_id' => $tenant->identifier(), 'name' => json_encode(['en' => 'Payments']), 'slug' => 'payments']);
+    DB::table('queues')->insert(['id' => $queue, 'tenant_id' => $tenant->identifier(), 'department_id' => $department, 'name' => 'Deposits']);
+    DB::table('tickets')->where('id', $ticket)->update(['assignee_id' => $agent->identifier(), 'department_id' => $department]);
+
+    noticeEvent('rescue.auto_returned', ['ticket_id' => $ticket]);
+    noticeEvent('routing.no_skill_match', ['queue_id' => $queue, 'waiting_count' => 4]);
+    noticeEvent('automation.loop_guard.tripped', ['rule_id' => (string) Str::uuid7()]);
+    noticeEvent('sms.broadcast.canceled', ['actor_id' => $supervisor->identifier(), 'sent' => 3, 'failed' => 0]);
+    noticeEvent('ticket.deescalated', ['ticket_id' => $ticket, 'actor_id' => $supervisor->identifier()]);
+    noticeEvent('ticket.deescalated', ['ticket_id' => $ticket, 'actor_id' => $agent->identifier()]); // their own doing: no news
+    expect(noticeBell($supervisor))->toBe(['notify.routing.rescue_flagged', 'notify.routing.no_skill_match', 'notify.automation.problem', 'notify.sms.broadcast_finished'])
+        ->and(noticeBell($agent))->toBe(['notify.inbox.escalation']);
+});
+
 it('has a sentence for every category in both languages, and none of them shows a key', function (): void {
     [$tenant] = settingsScene();
     $ticket = ticketFixtureIn($tenant);
@@ -334,11 +367,11 @@ it('tells the admins once when a quota is used up, though the work that hit it w
     $tenant = createTenant(['quota_overrides' => ['quota.ai_tokens_per_day' => 10]]);
     activateTenant($tenant);
     bindTenant($tenant);
-    Illuminate\Support\Facades\Queue::fake();
+    Queue::fake();
     foreach ([1, 2, 3] as $ignored) {
         expect(fn (): mixed => app(App\Support\Quota\QuotaMeter::class)->allow(App\Support\Quota\Quota::AiTokensPerDay, 11, App\Support\Quota\QuotaSurface::Staff))->toThrow(App\Support\Quota\QuotaExceeded::class);
     }
-    $told = Illuminate\Support\Facades\Queue::pushed(App\Jobs\Notifications\TellQuota::class);
+    $told = Queue::pushed(App\Jobs\Notifications\TellQuota::class);
     expect($told)->toHaveCount(1);
     app()->call([$told->first(), 'handle']);
     expect(outboxPayloads('tenant.quota_exceeded'))->toEqualCanonicalizing([['quota' => 'ai_tokens_per_day', 'tenant_id' => $tenant->identifier()]]);

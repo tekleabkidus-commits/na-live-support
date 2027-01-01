@@ -6,21 +6,37 @@
 // only simulator. Tokens only; both colourways; the WindowChip is the SHARED
 // component Doc 07 consumes.
 import StopButton from '@/Components/Backoffice/StopButton.vue';
-import { ref } from 'vue';
+import { computed } from 'vue';
+import SettingConfirm from '@/Components/Settings/SettingConfirm.vue';
+import SettingRow, { type Row } from '@/Components/Settings/SettingRow.vue';
+import { useSettingRows } from '@/Components/Settings/settingRows';
+import { choice, text, useWide, type Texts } from '@/Components/Settings/screens';
 import WindowChip from '../../../Components/Telegram/WindowChip.vue';
 
 const props = defineProps<{
-    windowHours: number;
-    closingHours: number;
-    closingNotify: boolean;
+    rows: Row[];
+    may: boolean;
+    fourEyes: boolean;
+    copy: Texts;
+    shell: Texts;
+    words: Texts;
     calibration: { observed_hours: number | null; connection: string } | null;
-    readonly: boolean; // true at 375 (row J19)
     staging: boolean; // D04 simulator is staging-only
     sampleExpiry: string | null; // for the shared chip preview
     t: Record<string, string>;
 }>();
 
-const hours = ref(props.windowHours);
+const wide = useWide();
+const readonly = computed(() => !wide.value); // row J19
+const says = (key: string, vars: Record<string, string | number> = {}): string =>
+    text(props.copy, key, vars);
+const desk = useSettingRows({
+    rows: () => props.rows,
+    shell: () => props.shell,
+    say: says,
+    reload: ['rows'],
+});
+const { chosen, panels, problems, waits, note, busy, changes, partly } = desk;
 </script>
 
 <template>
@@ -46,45 +62,50 @@ const hours = ref(props.windowHours);
                 {{ t.readonly_notice }}
             </p>
 
-            <!-- D01/D02 — window_hours + closing settings (per-key row contract) -->
-            <section
-                data-frame="D01"
-                class="mt-6 rounded-xl border p-5"
-                :style="{ borderColor: 'var(--ds-border)', background: 'var(--ds-panel-bg)' }"
-            >
-                <div class="flex items-start justify-between gap-4">
-                    <div class="min-w-0">
-                        <label
-                            class="block text-sm font-medium"
-                            :style="{ color: 'var(--ds-text-primary)' }"
-                            for="win-hours"
-                            >{{ t.window_hours_label }}</label
-                        >
-                        <p class="mt-0.5 text-xs" :style="{ color: 'var(--ds-text-muted)' }">
-                            {{ t.window_hours_help }}
-                        </p>
-                    </div>
-                    <input
-                        id="win-hours"
-                        v-model.number="hours"
-                        type="number"
-                        min="1"
-                        max="24"
-                        :disabled="readonly"
-                        :aria-readonly="readonly"
-                        data-setting="window_hours"
-                        class="w-20 rounded-lg border px-3 py-2 text-end text-sm"
-                        :style="{
-                            borderColor: 'var(--ds-border-strong)',
-                            background: readonly ? 'var(--ds-inset-bg)' : 'var(--ds-panel-soft)',
-                            color: 'var(--ds-text-primary)',
-                        }"
+            <!-- D01/D02: the keys of this screen, each the same row as on the settings pages -->
+            <section data-frame="D01" class="mt-6">
+                <p v-if="partly" class="set-bad" role="alert">{{ partly }}</p>
+                <p v-else-if="note" class="set-good" role="status" data-testid="saved">
+                    {{ note }}
+                </p>
+                <div class="set-card">
+                    <SettingRow
+                        v-for="row in rows"
+                        :key="row.key"
+                        :row="row"
+                        :copy="copy"
+                        :data-setting="row.key"
+                        :model-value="row.key in chosen ? chosen[row.key] : row.value"
+                        :changed="row.key in chosen"
+                        :may="may && !readonly"
+                        :panel="panels[row.key]"
+                        :problem="problems[row.key]"
+                        :waiting="waits[row.key]"
+                        @update:model-value="desk.change(row, $event)"
+                        @reset="desk.reset(row)"
                     />
                 </div>
-                <p class="mt-2 text-[11px]" :style="{ color: 'var(--ds-text-faint)' }">
-                    {{ t.window_hours_bounds }}
-                </p>
+                <div v-if="may && !readonly && changes.length" class="set-acts mt-3">
+                    <button
+                        type="button"
+                        class="set-btn p"
+                        :disabled="busy"
+                        data-testid="save"
+                        @click="desk.save"
+                    >
+                        {{ busy ? says('saving') : choice(says('save'), changes.length) }}
+                    </button>
+                    <button
+                        type="button"
+                        class="set-btn"
+                        data-testid="discard"
+                        @click="desk.discard"
+                    >
+                        {{ says('discard') }}
+                    </button>
+                </div>
             </section>
+            <SettingConfirm :desk="desk" :words="words" :four-eyes="fourEyes" />
 
             <!-- The SHARED window chip preview (Doc 07 consumes the same one) -->
             <section data-frame="D03" class="mt-6 flex items-center gap-3">
@@ -139,3 +160,5 @@ const hours = ref(props.windowHours);
         </div>
     </div>
 </template>
+
+<style src="../../../../css/settings.css"></style>

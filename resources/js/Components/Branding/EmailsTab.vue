@@ -46,6 +46,19 @@ const problem = ref('');
 const busy = ref(false);
 const theme = computed(() => props.desk.draft.theme);
 const locked = computed(() => !props.desk.open.value);
+/** SEC-02: where each link of the email leads, in letters, for eyes and for a screen reader. */
+const links = computed(() =>
+    [
+        ...new DOMParser()
+            .parseFromString(
+                (seen.value?.html ?? '').replaceAll(' style="', ' data-look="'),
+                'text/html',
+            )
+            .querySelectorAll('a[href]'),
+    ]
+        .map((a) => ({ label: a.textContent?.trim() ?? '', url: a.getAttribute('href') ?? '' }))
+        .filter((l, i, all) => l.label !== l.url && all.findIndex((o) => o.url === l.url) === i),
+);
 let turn = 0;
 
 async function look(): Promise<void> {
@@ -211,7 +224,16 @@ async function release(): Promise<void> {
                     :title="email.name"
                     :lang="language"
                 />
+                <div v-if="!plain && links.length" class="set-muted" data-testid="email-links">
+                    <b>{{ p('links') }}</b>
+                    <ul>
+                        <li v-for="l in links" :key="l.url + l.label">
+                            {{ l.label }}: {{ l.url }}
+                        </li>
+                    </ul>
+                </div>
             </template>
+            <div v-else-if="!failed" class="set-skel" aria-busy="true" />
             <div v-if="failed" class="br-find stop" role="alert">
                 <b>{{ p('failed') }}</b>
                 <p>{{ p('failed_body') }}</p>
@@ -236,7 +258,7 @@ async function release(): Promise<void> {
                 >
                     {{ e('hold') }}
                 </button>
-                <a class="set-btn sm" href="/admin/settings/texts?search=emails.">{{
+                <a class="set-btn sm" href="/admin/settings/texts?state=all&q=emails.">{{
                     e('texts')
                 }}</a>
             </div>

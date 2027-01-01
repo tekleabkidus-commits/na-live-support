@@ -1,11 +1,11 @@
 <script setup lang="ts">
 // Doc 16 FR-02 (B7-S17): where does the look show? Each tile is the surface itself, small and drawn from
 // the draft. Those that another page owns open that page.
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { choice, text, type Texts } from '../Settings/screens';
-import ChromeMock from './ChromeMock.vue';
-import FooterMock from './FooterMock.vue';
-import LoginMock from './LoginMock.vue';
+import EmailWall from './EmailWall.vue';
+import type { Email } from './EmailsTab.vue';
+import SurfaceDrawing from './SurfaceDrawing.vue';
 import TileBox from './TileBox.vue';
 import type { Draft, Language } from './types';
 
@@ -25,7 +25,11 @@ const props = defineProps<{
     copy: Texts;
     languages: Language[];
     first: string;
+    emails: Email[];
+    shell: Texts;
 }>();
+/** The one tile that is drawn large; for the emails, every one of them in every language (B7-S17 Q03). */
+const near = ref('');
 const n = (key: string, vars: Record<string, string | number> = {}): string =>
     text(props.copy, 'inventory.' + key, vars);
 const look = computed(() => props.draft.facts[props.first]);
@@ -37,7 +41,6 @@ const gaps = computed(() => props.tiles.filter((t) => t.gap !== null).length);
 const here = computed(() => props.tiles.filter((t) => t.tab !== null).length);
 const hrefOf = (t: Tile): string | null =>
     t.tab === null ? t.href : '/admin/settings/branding/' + t.tab;
-const m = (key: string): string => text(props.copy, 'mock.' + key);
 </script>
 
 <template>
@@ -45,38 +48,32 @@ const m = (key: string): string => text(props.copy, 'mock.' + key);
         {{ gaps ? '◈ ' + choice(n('gaps'), gaps) : '✓ ' + n('all_complete') }}
     </p>
     <div class="br-wall">
-        <article v-for="t in tiles" :key="t.key" class="br-tile" :data-testid="'tile-' + t.key">
-            <div v-if="look" class="br-thumb" :style="style" aria-hidden="true">
+        <article
+            v-for="t in tiles"
+            :key="t.key"
+            class="br-tile"
+            :class="{ near: near === t.key }"
+            :data-testid="'tile-' + t.key"
+        >
+            <div
+                v-if="look"
+                class="br-thumb"
+                :class="{ near: near === t.key }"
+                :style="style"
+                aria-hidden="true"
+            >
                 <TileBox :broken="n('broken')">
-                    <div v-if="t.key === 'login'" class="shrink">
-                        <LoginMock
-                            :look="look"
-                            :copy="copy"
-                            :language="first"
-                            :languages="languages"
-                        />
-                    </div>
-                    <ChromeMock v-else-if="t.key === 'chrome'" small :look="look" :copy="copy" />
-                    <FooterMock
-                        v-else-if="t.key === 'emails'"
+                    <SurfaceDrawing
+                        :surface="t.key"
                         :look="look"
-                        :address="draft.theme.email.address[first] ?? ''"
-                        :legal="draft.theme.email.legal[first] ?? ''"
                         :color="draft.theme.colors.primary"
+                        :address="draft.theme.email.address[first]"
+                        :legal="draft.theme.email.legal[first]"
+                        :note="t.note"
+                        :copy="copy"
+                        :languages="languages"
+                        :language="first"
                     />
-                    <div v-else-if="t.key === 'errors'" class="br-404">
-                        <b>404</b><span>{{ m('not_found') }}</span
-                        ><span class="btn">{{ m('back') }}</span>
-                    </div>
-                    <div v-else-if="t.key === 'widget'" class="br-chat"><i>●●●</i></div>
-                    <div v-else-if="t.key === 'assistant'" class="br-ai">
-                        ✦ {{ m('assistant') }}
-                    </div>
-                    <div v-else-if="t.key === 'documents'" class="br-doc">
-                        <b>{{ look.product }}</b
-                        ><i /><i /><i /><small>{{ look.copyright }}</small>
-                    </div>
-                    <div v-else class="br-count">{{ t.note }}</div>
                 </TileBox>
             </div>
             <h2>{{ t.label }}</h2>
@@ -88,6 +85,24 @@ const m = (key: string): string => text(props.copy, 'mock.' + key);
                 {{ t.gap.text }}: {{ n(t.gap.stops ? 'stops' : 'warns') }}
             </p>
             <p v-else-if="t.tab" class="set-chip">✓ {{ n('complete') }}</p>
+            <EmailWall
+                v-if="near === t.key && t.key === 'emails'"
+                :emails="emails"
+                :languages="languages"
+                :shell="shell"
+                :broken="n('broken')"
+            />
+            <button
+                v-if="look"
+                type="button"
+                class="set-link"
+                :aria-expanded="near === t.key"
+                :aria-label="n(near === t.key ? 'smaller' : 'closer') + ': ' + t.label"
+                :data-testid="'closer-' + t.key"
+                @click="near = near === t.key ? '' : t.key"
+            >
+                {{ n(near === t.key ? 'smaller' : 'closer') }}
+            </button>
             <a
                 v-if="hrefOf(t)"
                 class="set-link"

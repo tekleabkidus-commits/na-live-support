@@ -195,6 +195,8 @@ return [
         'outgoing' => 'Outgoing messages',
         'channels' => 'Channels',
         'channels_note' => 'Turning one off parks incoming messages. Nothing is lost, and customers get no error.',
+        'modules' => 'Everything else',
+        'modules_note' => 'Turning a part off hides it and keeps its data. What arrives for it waits.',
         'channels_short' => 'Stopping one parks what arrives. Customers see no error and nothing is lost.',
         'all_flags' => 'All feature flags →',
         'now' => 'Now: :figure',

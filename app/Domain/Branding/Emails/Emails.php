@@ -13,7 +13,6 @@ use App\Domain\Translations\Languages;
 use App\Support\Tenancy\TenantContext;
 use Illuminate\Contracts\Config\Repository as Config;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 

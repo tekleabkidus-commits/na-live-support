@@ -130,7 +130,7 @@ for (const theme of ['light', 'dark'] as const) {
             await page.goto('/admin/telegram/reply-window');
             await expect(page.locator('[data-frame="D01"]')).toBeVisible();
             // C2: window_hours is a real control; the shared chip (D03) renders.
-            await expect(page.locator('[data-setting="window_hours"]')).toBeVisible();
+            await expect(page.locator('[data-setting="telegram.business.window_hours"]')).toBeVisible();
             await expect(page.locator('[data-frame="D03"] [data-window-state]')).toBeVisible();
             await axeClean(page, `S03 ${tag}`);
         });

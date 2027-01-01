@@ -4,6 +4,7 @@
 import { computed, ref } from 'vue';
 import { choice, text, type Texts } from '../Settings/screens';
 import ColorField from './ColorField.vue';
+import PairTable from './PairTable.vue';
 import FindingCard from './FindingCard.vue';
 import type { Editor } from './desk';
 import type { Finding } from './types';
@@ -77,34 +78,7 @@ const FIXED = [
             }}</span>
         </div>
         <p class="set-muted">{{ c('floor') }}</p>
-        <table class="br-table">
-            <thead>
-                <tr>
-                    <th scope="col">{{ c('col_pair') }}</th>
-                    <th scope="col">{{ c('col_place') }}</th>
-                    <th scope="col">{{ c('col_ratio') }}</th>
-                    <th scope="col">{{ c('col_result') }}</th>
-                </tr>
-            </thead>
-            <tbody>
-                <tr v-for="p in shown" :key="p.key" :data-testid="'pair-' + p.key">
-                    <th scope="row">
-                        <span
-                            class="br-sw"
-                            :style="{ background: p.bg, color: p.fg }"
-                            aria-hidden="true"
-                            >Aa</span
-                        >
-                        {{ names[p.key] }}
-                    </th>
-                    <td>{{ places[p.key] }}</td>
-                    <td>{{ p.ratio.toFixed(1) }}:1</td>
-                    <td :class="{ no: !p.passes }">
-                        {{ p.passes ? '✓ ' + c('pass') : '✕ ' + c('fail') }}
-                    </td>
-                </tr>
-            </tbody>
-        </table>
+        <PairTable :pairs="shown" :names="names" :places="places" :copy="copy" />
         <button v-if="pairs.length > 5" type="button" class="set-link" @click="all = !all">
             {{ all ? c('less') : c('more') }}
         </button>

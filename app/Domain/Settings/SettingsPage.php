@@ -85,7 +85,12 @@ final class SettingsPage
             }
         }
 
-        return ['rows' => $this->rows($this->catalog->group($group)), 'links' => $links];
+        $rows = $this->catalog->group($group);
+        if ($group === 'ai') {
+            $rows[] = $this->catalog->find('quota.ai_tokens_per_day'); // FR-08: one key on two pages, the bar stands under Quotas
+        }
+
+        return ['rows' => $this->rows($rows), 'links' => $links];
     }
 
     /**

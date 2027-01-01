@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Settings;
 
+use App\Domain\Settings\SettingsCatalog;
+use App\Domain\Settings\SettingsPage;
 use App\Domain\Translations\LanguageRefused;
 use App\Domain\Translations\Languages;
 use App\Domain\Translations\OperatorTexts;
@@ -40,10 +42,12 @@ final class TextsController extends SettingsScreens
 
     // ── N09 to N11: the languages ──────────────────────────────────────────
 
-    public function languages(Request $request, Readiness $readiness): InertiaResponse
+    public function languages(Request $request, Readiness $readiness, SettingsPage $settings, SettingsCatalog $catalog): InertiaResponse
     {
         return Inertia::render('Admin/Settings/Languages', $this->base($request, 'Admin/Settings/Languages', 'translations') + [
             'default' => $this->languages->default(),
+            'row' => fn (): array => $settings->rows([$catalog->find('tenant.default_language')]),
+            'rowCopy' => __('settings.screen'), 'words' => ['confirm' => __('settings.confirm')],
             'chain' => array_map($this->name(...), $this->languages->chain($this->languages->default() === 'en' ? 'am' : $this->languages->default())),
             'languages' => fn (): array => array_map(function (string $code, array $state) use ($readiness): array {
                 $ready = $readiness->of($code);

@@ -165,9 +165,6 @@ return [
         'window' => [
             'title' => 'Reply window',
             'readonly_notice' => 'Editing the reply window needs a larger screen. Values are read-only here.',
-            'window_hours_label' => 'Window length (hours)',
-            'window_hours_help' => 'How long you can reply on behalf of the account after a customer writes.',
-            'window_hours_bounds' => 'Minimum 1, maximum 24 — the platform ceiling matches Telegram behaviour.',
             'preview_label' => 'Preview',
             'chip_closes_in' => 'Closes in',
             'chip_expired' => 'Window expired',

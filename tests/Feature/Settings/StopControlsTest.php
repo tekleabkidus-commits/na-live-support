@@ -54,3 +54,17 @@ it('the hold of the SMS module alone (Doc 14) stays a switch of its own', functi
     app(SettingsRepository::class)->set('sms.hold_all_sends', true);
     expect(app(ModuleGate::class)->sendsHeld())->toBeFalse();
 });
+
+it('B6-S16: every other module has its switch there too, and any one of the three rights opens the page', function (): void {
+    [, $user] = settingsScene(['features.toggle']);
+    $page = settingsPage($user, '/stops')->assertOk()->viewData('page')['props']['page'];
+    $catalog = app(App\Domain\Modules\ModuleCatalog::class);
+    expect(array_column($page['modules'], 'key'))->toBe(array_values(array_diff($catalog->modules(), array_column($page['channels'], 'key'))))->not->toBe([])
+        ->and(array_unique(array_column($page['modules'], 'may')))->toBe([true]);
+
+    foreach (['ai.killswitch', 'settings.edit'] as $i => $right) {
+        $page = settingsPage(settingsPerson([$right], 'Stop Role '.$i), '/stops')->assertOk()->viewData('page')['props']['page'];
+        expect(array_unique(array_column($page['modules'], 'may')))->toBe([false], $right);
+    }
+    settingsPage(settingsPerson(['tickets.view'], 'Agent Role'), '/stops')->assertForbidden();
+});

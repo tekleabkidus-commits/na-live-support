@@ -195,7 +195,6 @@ return [
         'chain_own' => 'Their own choice',
         'chain_default' => ':language, your default',
         'chain_body' => 'If a text is missing in the person\'s language we try your default, then English. English is always last and always complete, so it cannot be switched off.',
-        'change_default' => 'Change the default language →',
         'part' => [
             'bots' => 'Bot messages',
             'welcome' => 'Welcome of the web chat',

@@ -164,9 +164,6 @@ return [
         'window' => [
             'title' => 'የመልስ መስኮት',
             'readonly_notice' => 'የመልስ መስኮቱን ማስተካከል ትልቅ ስክሪን ይፈልጋል። እዚህ ዋጋዎቹ ለንባብ ብቻ ናቸው።',
-            'window_hours_label' => 'የመስኮት ርዝመት (ሰዓታት)',
-            'window_hours_help' => 'ደንበኛ ከጻፈ በኋላ በመለያው ስም ለምን ያህል ጊዜ መመለስ እንደሚችሉ።',
-            'window_hours_bounds' => 'ዝቅተኛ 1፣ ከፍተኛ 24 — የመድረኩ ጣሪያ ከቴሌግራም ባህሪ ጋር ይመሳሰላል።',
             'preview_label' => 'ቅድመ እይታ',
             'chip_closes_in' => 'ይዘጋል በ',
             'chip_expired' => 'መስኮቱ አልፎበታል',

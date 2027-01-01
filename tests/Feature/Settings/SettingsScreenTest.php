@@ -38,7 +38,9 @@ it('FR-08: every registered setting is on exactly one page, named and explained 
         $shown = [...$shown, ...array_column($rows, 'key')];
     }
     $catalog = array_column(app(SettingsCatalog::class)->all(), 'key');
-    expect(array_diff($registered, $catalog))->toBe([])->and(array_diff_assoc($shown, array_unique($shown)))->toBe([]);
+    expect(array_diff($registered, $catalog))->toBe([])
+        // FR-08 names the AI quota in two places: beside the AI settings, and under the quotas with its bar.
+        ->and(array_values(array_diff_assoc($shown, array_unique($shown))))->toBe(['quota.ai_tokens_per_day']);
     foreach (['en', 'am'] as $language) {
         foreach ($catalog as $key) {
             foreach (['label', 'help'] as $part) {

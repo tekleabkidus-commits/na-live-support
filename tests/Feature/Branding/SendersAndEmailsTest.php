@@ -154,3 +154,16 @@ it('looks the addresses of every company up once an hour', function (): void {
         cleanupTenants([$tenant->identifier()]);
     }
 });
+
+it('FR-04: shows every email as it will go out, with the draft, the live look or an earlier one', function (): void {
+    [, $admin] = brandScene();
+    $look = static fn (string $query = '') => settingsApi($admin, 'GET', '/branding/emails/'.array_key_first(EmailTemplates::ALL).$query);
+    $live = $look('?language=en')->assertOk();
+    expect($live->json())->toHaveKeys(['subject', 'html', 'text', 'from'])->and($live->json('subject'))->not->toBe('')->and($live->json('html'))->toContain('<html');
+
+    brandSave($admin, ['product_name' => 'Selam Support'])->assertOk();
+    expect($look('?language=am')->assertOk()->json('html'))->toContain('Selam Support')->toContain('lang="am"')
+        ->and($look('?language=en&version=1')->assertOk()->json('html'))->not->toContain('Selam Support');
+    $look('?language=en&version=99')->assertNotFound();
+    settingsApi($admin, 'GET', '/branding/emails/invented?language=en')->assertNotFound();
+});

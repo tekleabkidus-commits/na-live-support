@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Notifications;
 
+use App\Jobs\Notifications\AskAgain;
 use App\Jobs\Notifications\SendNotice;
 use App\Models\User;
 use App\Support\Rbac\CapabilityMapProvider;
@@ -44,6 +45,9 @@ final class NotificationGate
     {
         $family = Families::of($category);
         $plan = $this->plan($userId, $family);
+        if ($plan['unknown'] ?? false) {
+            AskAgain::dispatch($category, $userId, $eventId, $facts, $ticketId, $conversationId)->delay(60)->afterCommit();
+        }
 
         if ($plan['in_app'] || in_array($category, self::ALWAYS_STORED, true)) {
             DB::table('inbox_notifications')->insertOrIgnore([
@@ -114,7 +118,7 @@ final class NotificationGate
         return $holders;
     }
 
-    /** @return array{in_app: bool, email: bool, sms: bool} */
+    /** @return array{in_app: bool, email: bool, sms: bool, unknown?: true} */
     private function plan(string $userId, string $family): array
     {
         try {
@@ -123,7 +127,7 @@ final class NotificationGate
         } catch (Throwable $e) {
             Log::error('the choices about notices cannot be read: this one lands in the app', ['metric' => 'notifications.fail_open', 'family' => $family, 'exception' => $e::class]);
 
-            return ['in_app' => true, 'email' => false, 'sms' => false];
+            return ['in_app' => true, 'email' => false, 'sms' => false, 'unknown' => true];
         }
         $goes = static fn (string $channel): bool => $cells[$channel]['on'] && ! $cells[$channel]['quiet'];
 

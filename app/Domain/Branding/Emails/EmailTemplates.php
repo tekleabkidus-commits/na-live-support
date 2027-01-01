@@ -14,6 +14,12 @@ namespace App\Domain\Branding\Emails;
 final class EmailTemplates
 {
     /**
+     * Drawn, translated and checked like the others, but nothing sends them yet: the report belongs to
+     * Doc 15, and a customer has no mail address on this platform. Who sends one takes it out of here.
+     */
+    public const NOT_SENT_YET = ['scheduled_report', 'ticket_resolved'];
+
+    /**
      * before/after: the paragraphs over and under the button. sample: what a preview is filled with;
      * a value with a dot in front is a text key.
      *

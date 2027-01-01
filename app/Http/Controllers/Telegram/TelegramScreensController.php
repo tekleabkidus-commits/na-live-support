@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Telegram;
 
+use App\Domain\Settings\PendingChanges;
+use App\Domain\Settings\SettingsCatalog;
+use App\Domain\Settings\SettingsPage;
 use App\Models\TelegramBot;
 use App\Models\User;
 use App\Support\Rbac\PageCapabilities;
@@ -129,15 +132,16 @@ final class TelegramScreensController
         return $user instanceof User ? $this->capabilities->for($user, $page) : [];
     }
 
-    public function window(Request $request): Response
+    /** B6-S03: the reply window. Its keys are rows of the settings engine (Doc 16 FR-08), shown where the window is explained. */
+    public function window(Request $request, SettingsPage $settings, SettingsCatalog $catalog, PendingChanges $pending): Response
     {
         return Inertia::render('Admin/Telegram/WindowSettings', [
             't' => __('telegram.ui.window'),
-            'windowHours' => 24,
-            'closingHours' => 2,
-            'closingNotify' => true,
+            'rows' => fn (): array => $settings->rows(array_map($catalog->find(...), ['telegram.business.window_hours', 'telegram.window.closing_hours', 'telegram.window.closing_notify'])),
+            'may' => $this->can($request, 'Admin/Settings/Group')['settings.edit'] ?? false,
+            'fourEyes' => $pending->needed(),
+            'copy' => __('settings.screen'), 'shell' => __('settings.shell'), 'words' => ['confirm' => __('settings.confirm')],
             'calibration' => null,
-            'readonly' => false,
             'staging' => ! app()->environment('production'),
             'sampleExpiry' => now()->addHour()->toIso8601String(),
         ]);

@@ -16,6 +16,7 @@ use App\Domain\Notifications\RoleDefaults;
 use App\Domain\Settings\ListShape;
 use App\Domain\Settings\PendingChanges;
 use App\Domain\Settings\SettingsWriter;
+use App\Domain\Settings\SignInPlaces;
 use App\Domain\Settings\Transfer\TransferRefused;
 use App\Domain\Settings\Transfer\Transfers;
 use App\Domain\Settings\WorkspacePlace;
@@ -75,6 +76,12 @@ final class ModulesServiceProvider extends ServiceProvider
         PendingChanges::applyWith('notification.mandate', static function (array $payload, User $by): array {
             $text = static fn (string $key): string => Scalar::text($payload[$key] ?? '');
             app(RoleDefaults::class)->mandate($text('role'), $text('family'), $text('channel'), ($payload['mandated'] ?? false) === true, $text('reason'), $by);
+
+            return [];
+        });
+        PendingChanges::applyWith('role.places', static function (array $payload, User $by): array {
+            $places = array_values(array_filter((array) ($payload['places'] ?? []), is_string(...)));
+            app(SignInPlaces::class)->put(Scalar::text($payload['role'] ?? ''), $places, $by);
 
             return [];
         });

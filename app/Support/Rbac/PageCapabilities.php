@@ -68,7 +68,7 @@ final class PageCapabilities
         'Admin/Sms/Settings' => ['settings.view', 'settings.edit'],
         // Doc 16 §8: the settings Backoffice. Reading is `settings.view`; every control asks for its own key.
         'Admin/Settings/Group' => ['settings.view', 'settings.edit'],
-        'Admin/Settings/Languages' => ['settings.view', 'languages.manage'],
+        'Admin/Settings/Languages' => ['settings.view', 'settings.edit', 'languages.manage'],
         'Admin/Settings/Texts' => ['settings.view', 'languages.manage'],
         'Admin/Settings/Branding' => ['settings.view', 'branding.edit'],
         'Admin/Settings/Notifications' => ['settings.view'],

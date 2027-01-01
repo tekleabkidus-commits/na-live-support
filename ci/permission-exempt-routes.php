@@ -152,6 +152,7 @@ return [
      | Doc 16: what belongs to every page and shows only what everybody sees anyway.
      */
     'branding.picture' => 'A logo, a favicon or the picture of the sign-in page (Doc 16 FR-01): asked for by mail programs, websites and the sign-in page. Published by its nature; the address holds the random id of one unchanging file.',
+    'settings.stops.page' => 'Doc 16 AC-10: one of three rights opens it (features.toggle, ai.killswitch, settings.edit), each for its own control. The controller refuses whoever has none (StopControlsTest), and every control has a door with its own right.',
     'settings.notifications.page' => 'Doc 16 FR-09: which notices I get myself. It shows and changes nothing of anybody else, so everybody who can sign in has it.',
     'settings.notifications.choose' => 'My own choice about my own notices (Doc 16 FR-09).',
     'settings.notifications.phone' => 'My own phone number for notices, with my consent (Doc 16 FR-09).',

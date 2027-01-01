@@ -31,7 +31,7 @@ Route::middleware([
     Route::get('flags', [SwitchesController::class, 'flags'])->middleware('permission:settings.view')->name('flags.page');
     Route::post('flags/{key}', [SwitchesController::class, 'flip'])->where('key', '[a-z0-9_.-]+')
         ->middleware(['permission:features.toggle', 'audit:features.toggled'])->name('flags.flip');
-    Route::get('stops', [SwitchesController::class, 'stops'])->middleware('permission:features.toggle')->name('stops.page');
+    Route::get('stops', [SwitchesController::class, 'stops'])->name('stops.page');
     Route::post('stops/ai/{surface}', [SwitchesController::class, 'ai'])
         ->middleware(['permission:ai.killswitch', 'audit:ai.killswitch.changed'])->name('stops.ai');
     Route::post('stops/sends', [SwitchesController::class, 'hold'])
@@ -112,6 +112,8 @@ Route::middleware([
     Route::put('values', [SettingsController::class, 'save'])->middleware(['permission:settings.edit', 'audit:tenant.setting_changed'])->name('save');
     Route::delete('values/{key}', [SettingsController::class, 'reset'])->where('key', '[a-z0-9_.-]+')
         ->middleware(['permission:settings.edit', 'audit:tenant.setting_changed'])->name('reset');
+    Route::put('roles/{id}/places', [SettingsController::class, 'places'])->whereUuid('id')
+        ->middleware(['permission:settings.edit', 'audit:rbac.role.updated'])->name('places');
     Route::post('changes/{id}', [SettingsController::class, 'decide'])->whereUuid('id')
         ->middleware(['permission:settings.view', 'audit:change.decided'])->name('decide');
     Route::get('branding/{tab}', [BrandingController::class, 'page'])->middleware('permission:settings.view')->name('branding.tab');

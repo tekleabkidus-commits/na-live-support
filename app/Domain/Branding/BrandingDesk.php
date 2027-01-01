@@ -78,7 +78,7 @@ final class BrandingDesk
         ] + match ($tab) {
             'emails' => ['emails' => $this->emails(), 'versions' => array_slice($history, 1)],
             'senders' => ['senders' => $this->senders($theme)],
-            'inventory' => ['tiles' => $this->surfaces->tiles($this->report($theme) ?? ['failures' => [], 'warnings' => [], 'groups' => [], 'pairs' => [], 'regions' => []], $viewer)],
+            'inventory' => ['emails' => $this->emails(), 'tiles' => $this->surfaces->tiles($this->report($theme) ?? ['failures' => [], 'warnings' => [], 'groups' => [], 'pairs' => [], 'regions' => []], $viewer)],
             'history' => ['history' => $history],
             default => [],
         };
@@ -129,8 +129,8 @@ final class BrandingDesk
 
         return [
             'version' => $version, 'report' => $this->report($theme), 'facts' => $this->facts($theme),
-            'tokens' => $this->tokens->of($theme) + ['font' => ThemePayload::FONTS[$theme['font']]], 'color' => $theme['colors'],
-            'liveFacts' => $this->facts($live), 'liveTokens' => $this->tokens->of($live) + ['font' => ThemePayload::FONTS[$live['font']]], 'liveColor' => $live['colors'],
+            'tokens' => $this->tokens->of($theme) + ['font' => ThemePayload::FONTS[$theme['font']]], 'color' => $theme['colors'], 'email' => $theme['email'],
+            'liveFacts' => $this->facts($live), 'liveTokens' => $this->tokens->of($live) + ['font' => ThemePayload::FONTS[$live['font']]], 'liveColor' => $live['colors'], 'liveEmail' => $live['email'],
         ] + $this->surfaces->compared($changes);
     }
 

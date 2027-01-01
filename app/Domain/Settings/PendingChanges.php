@@ -36,12 +36,13 @@ final class PendingChanges
         'branding.rollback' => 'branding.edit',
         'notification.mandate' => 'settings.edit',
         'config.import' => 'settings.edit',
+        'role.places' => 'settings.edit',
     ];
 
     /** Where a waiting change stands to be read. */
     private const PAGES = [
         'setting.change' => '/admin/settings', 'branding.publish' => '/admin/settings/branding', 'branding.rollback' => '/admin/settings/branding',
-        'notification.mandate' => '/admin/settings/notifications/roles', 'config.import' => '/admin/settings/transfer',
+        'notification.mandate' => '/admin/settings/notifications/roles', 'config.import' => '/admin/settings/transfer', 'role.places' => '/admin/settings/security',
     ];
 
     /** @var array<string, callable(array<string, mixed>, User): array<string, mixed>> */

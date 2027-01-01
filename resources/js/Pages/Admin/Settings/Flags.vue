@@ -6,8 +6,9 @@
 import { computed, ref } from 'vue';
 import { router } from '@inertiajs/vue3';
 import AskDialog from '@/Components/Settings/AskDialog.vue';
+import DependencyLines from '@/Components/Settings/DependencyLines.vue';
 import SettingsShell, { type MenuRow } from '@/Components/Settings/SettingsShell.vue';
-import { ask, text, type Texts } from '@/Components/Settings/screens';
+import { ask, text, useFresh, type Texts } from '@/Components/Settings/screens';
 
 interface Confirm {
     title: string;
@@ -101,6 +102,10 @@ async function flip(given: { typed: string; reason: string }): Promise<void> {
     else failed.value = { ...a, why: r.problem };
     router.reload({ only: ['board', 'menu', 'backoffice_nav'] });
 }
+/** The card somebody points at or stands on: its lines are drawn. */
+const near = ref('');
+const home = ref<HTMLElement | null>(null);
+useFresh(['board'], 15, () => asking.value !== null || busy.value);
 const quick = (card: Card): Confirm | null => card.confirm;
 const ways = computed(() => {
     const to = new Map<string, string[]>();
@@ -155,7 +160,8 @@ const ways = computed(() => {
             {{ failed.why }} {{ c('failed_body') }}
         </div>
 
-        <div class="board" data-testid="flag-board">
+        <div ref="home" class="board" data-testid="flag-board">
+            <DependencyLines :edges="board.edges" :board="home" :near="near" />
             <article
                 v-for="card in board.modules"
                 :id="card.key"
@@ -163,6 +169,10 @@ const ways = computed(() => {
                 class="set-card mod"
                 :class="{ off: !card.on }"
                 :data-testid="'flag-' + card.key"
+                @mouseenter="near = card.key"
+                @mouseleave="near = ''"
+                @focusin="near = card.key"
+                @focusout="near = ''"
             >
                 <div class="mod-h">
                     <div>
@@ -288,6 +298,7 @@ const ways = computed(() => {
 
 <style scoped>
 .board {
+    position: relative;
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
     gap: 12px;

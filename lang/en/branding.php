@@ -264,6 +264,7 @@ return [
         'read_only' => 'You can look at the branding. Changing it needs the right “Edit branding”.',
         'left_preview' => 'You left the draft. You see the published look again.',
         'pane' => [
+            'links' => 'Where the links lead',
             'title' => 'Preview',
             'login' => 'Sign-in page',
             'chrome' => 'Staff app',
@@ -444,6 +445,8 @@ return [
             'sees' => 'What the reader sees',
         ],
         'inventory' => [
+            'closer' => 'Look closer',
+            'smaller' => 'Make it small again',
             'broken' => 'This one cannot be drawn now',
             'sub' => 'Every place where your look shows, drawn from the draft.',
             'complete' => 'Complete',
@@ -488,6 +491,7 @@ return [
             'yes_ask' => 'Ask the second admin',
             'blocked' => 'Not ready to publish yet',
             'blocked_body' => '{1} One thing has to be repaired.|[2,*] :count things have to be repaired.',
+            'pairs' => 'All :count pairs of colors, measured',
             'must' => 'To repair: :count',
             'may' => 'Good to know: :count. These do not stop the publish.',
             'go' => 'Go there',

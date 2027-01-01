@@ -1,14 +1,13 @@
 <script setup lang="ts">
-// B6-S11 J01 to J19: one group of settings. What a person chose stays on the page until they save;
-// each key then gets its own answer, so one refusal never loses the others (J18). What a change
-// will do is asked for while it is still a choice (J08, J09).
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
-import { router } from '@inertiajs/vue3';
-import AskDialog from '@/Components/Settings/AskDialog.vue';
+// B6-S11 J01 to J19: one group of settings, made from the registry.
+import { computed, ref } from 'vue';
 import PendingList, { type Pending } from '@/Components/Settings/PendingList.vue';
-import SettingRow, { type Panel, type Row } from '@/Components/Settings/SettingRow.vue';
+import SettingConfirm from '@/Components/Settings/SettingConfirm.vue';
+import SettingRow, { type Row } from '@/Components/Settings/SettingRow.vue';
 import SettingsShell, { type MenuRow } from '@/Components/Settings/SettingsShell.vue';
-import { ask, choice, text, useWide, type Texts } from '@/Components/Settings/screens';
+import SignInPlaces, { type PlaceRole } from '@/Components/Settings/SignInPlaces.vue';
+import { useSettingRows } from '@/Components/Settings/settingRows';
+import { choice, text, useWide, type Texts } from '@/Components/Settings/screens';
 
 const props = defineProps<{
     copy: Texts;
@@ -33,6 +32,7 @@ const props = defineProps<{
         }[];
     } | null;
     company: string;
+    places: { roles: PlaceRole[]; here: string; copy: Texts } | null;
     start: { key: string; label: string; done: boolean; href: string | null }[] | null;
 }>();
 
@@ -43,132 +43,16 @@ const w = (path: string, vars: Record<string, string | number> = {}): string =>
 const wide = useWide();
 const mayEdit = computed(() => props.can['settings.edit'] === true && wide.value);
 
-const chosen = reactive<Record<string, unknown>>({});
-const panels = reactive<Record<string, Panel | null>>({});
-const problems = reactive<Record<string, string>>({});
-const waits = reactive<Record<string, string>>({});
-const failed = ref<string[]>([]);
-const note = ref('');
-const savedCount = ref(0);
-const busy = ref(false);
-const asking = ref(false);
-
-const free = computed(() => props.page.rows.filter((r) => r.editable));
-const held = computed(() => props.page.rows.filter((r) => !r.editable));
-const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
-const changes = computed(() => free.value.filter((r) => r.key in chosen));
-const risky = computed(() => changes.value.filter((r) => r.high_risk || r.typed));
-const word = computed(() => {
-    const row = changes.value.find((r) => r.typed && stronger(r));
-    return row?.typed ?? null;
+const desk = useSettingRows({
+    rows: () => props.page.rows,
+    shell: () => props.shell,
+    say: t,
+    reload: ['page', 'pending', 'start', 'menu'],
 });
-function stronger(row: Row): boolean {
-    const value = chosen[row.key];
-    if (value === true) return true;
-    const before = Array.isArray(row.value) ? (row.value as string[]) : [];
-    return Array.isArray(value) && (value as string[]).some((v) => !before.includes(v));
-}
-
-const timers: Record<string, ReturnType<typeof setTimeout>> = {};
-function change(row: Row, value: unknown): void {
-    note.value = '';
-    delete problems[row.key];
-    if (same(value, row.value) || (row.control === 'secret' && value === ''))
-        delete chosen[row.key];
-    else chosen[row.key] = value;
-    if (!row.counts) return;
-    clearTimeout(timers[row.key]);
-    timers[row.key] = setTimeout(async () => {
-        if (!(row.key in chosen)) return void delete panels[row.key];
-        const asked = chosen[row.key];
-        const r = await ask(props.shell, 'POST', '/admin/settings/consequence', {
-            key: row.key,
-            value: asked,
-        });
-        if (same(asked, chosen[row.key]))
-            panels[row.key] = r.ok ? (r.json.panel as Panel | null) : null;
-    }, 250);
-}
-function discard(): void {
-    for (const key of Object.keys(chosen)) delete chosen[key];
-    for (const key of Object.keys(problems)) delete problems[key];
-    failed.value = [];
-}
-function save(): void {
-    if (risky.value.length > 0) asking.value = true;
-    else void send();
-}
-async function send(typed = '', only: string[] | null = null): Promise<void> {
-    busy.value = true;
-    const rows = changes.value.filter((r) => only === null || only.includes(r.key));
-    const answer = await ask(props.shell, 'PUT', '/admin/settings/values', {
-        changes: rows.map((r) => ({
-            key: r.key,
-            value: chosen[r.key],
-            version: r.overridden ? r.version : 0,
-            typed: r.typed ? typed : null,
-        })),
-    });
-    busy.value = asking.value = false;
-    if (!answer.ok) {
-        note.value = '';
-        failed.value = [];
-        problems[rows[0]?.key ?? ''] = answer.problem;
-        return;
-    }
-    const results = answer.json.results as { key: string; state: string; message: string | null }[];
-    failed.value = results
-        .filter((r) => ['refused', 'conflict'].includes(r.state))
-        .map((r) => r.key);
-    for (const r of results) {
-        delete problems[r.key];
-        if (failed.value.includes(r.key)) problems[r.key] = r.message ?? '';
-        else {
-            delete chosen[r.key];
-            delete panels[r.key];
-            if (r.state === 'waiting') waits[r.key] = r.message ?? '';
-        }
-    }
-    const saved = results.filter((r) => r.state === 'saved').length;
-    savedCount.value = saved;
-    note.value = saved > 0 ? choice(t('saved'), saved) : '';
-    router.reload({ only: ['page', 'pending', 'start', 'menu'] });
-}
-const partly = computed(() => {
-    if (failed.value.length === 0) return '';
-    const key = failed.value.join(', ');
-    return savedCount.value > 0
-        ? t('partly', { key, count: savedCount.value })
-        : t('failed_one', { key });
-});
-async function reset(row: Row): Promise<void> {
-    const r = await ask(props.shell, 'DELETE', '/admin/settings/values/' + row.key);
-    delete chosen[row.key];
-    if (!r.ok) problems[row.key] = r.problem;
-    else if (r.json.state === 'waiting') waits[row.key] = String(r.json.message ?? '');
-    else note.value = t('reset_done');
-    router.reload({ only: ['page', 'pending'] });
-}
-
-// A page left with unsaved choices asks first; nothing is lost by a wrong click.
-const leaving = (e: BeforeUnloadEvent): void => {
-    if (changes.value.length > 0) e.preventDefault();
-};
-onMounted(() => window.addEventListener('beforeunload', leaving));
-onBeforeUnmount(() => window.removeEventListener('beforeunload', leaving));
+const { chosen, panels, problems, waits, failed, note, busy, free, held, changes, partly } = desk;
+const { change, discard, save, send, reset } = desk;
 
 const startHidden = ref(false);
-const say = (row: Row): string => {
-    const value = chosen[row.key];
-    if (row.control === 'secret') return '•••';
-    if (typeof value === 'boolean') return value ? t('on') : t('off');
-    if (Array.isArray(value)) return value.length ? value.join(', ') : t('none');
-    if (value && typeof value === 'object') return Object.values(value).flat().join(' · ');
-    return (
-        row.choices?.find((c) => c.value === value)?.label ??
-        `${String(value)}${row.unit ? ' ' + row.unit : ''}`
-    );
-};
 </script>
 
 <template>
@@ -290,6 +174,15 @@ const say = (row: Row): string => {
             />
         </section>
 
+        <SignInPlaces
+            v-if="places"
+            :roles="places.roles"
+            :here="places.here"
+            :copy="places.copy"
+            :shell="shell"
+            :may="mayEdit"
+        />
+
         <a v-for="link in page.links" :key="link.href + link.label" :href="link.href" class="cross">
             <span
                 ><b>{{ link.label }}</b
@@ -311,39 +204,7 @@ const say = (row: Row): string => {
             />
         </details>
 
-        <AskDialog
-            v-if="asking"
-            :title="
-                changes.length === 1
-                    ? w('confirm.title', { label: changes[0]?.label ?? '' })
-                    : w('confirm.title_many', { count: changes.length })
-            "
-            :yes="w('confirm.save')"
-            :no="w('confirm.cancel')"
-            :busy="busy"
-            :word="word"
-            :word-label="word ? w('confirm.type', { word }) : ''"
-            testid="settings-confirm"
-            @no="asking = false"
-            @yes="send($event.typed)"
-        >
-            <p v-for="row in changes" :key="row.key">
-                {{ w('confirm.change', { label: row.label, old: row.said, new: say(row) }) }}
-            </p>
-            <template v-for="row in changes" :key="'p' + row.key">
-                <ul v-if="panels[row.key]" class="ask-lines">
-                    <li v-for="(line, i) in panels[row.key]!.lines" :key="i">
-                        <span aria-hidden="true">{{
-                            line.tone === 'ok' ? '✓' : line.tone === 'warn' ? '!' : '·'
-                        }}</span>
-                        {{ line.text }}
-                    </li>
-                </ul>
-            </template>
-            <p class="set-muted">
-                {{ fourEyes && risky.length ? w('confirm.four_eyes') : w('confirm.recorded') }}
-            </p>
-        </AskDialog>
+        <SettingConfirm :desk="desk" :words="words" :four-eyes="fourEyes" />
     </SettingsShell>
 </template>
 

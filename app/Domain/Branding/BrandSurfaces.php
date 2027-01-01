@@ -35,7 +35,7 @@ final class BrandSurfaces
         'emails' => ['product_name', 'company_name', 'logo_light', 'colors.primary', 'email.', 'copyright', 'links', 'senders.'],
         'errors' => ['product_name', 'logo_light', 'logo_dark', 'colors.', 'font', 'links'],
         'documents' => ['product_name', 'company_name', 'logo_light', 'copyright', 'colors.accent'],
-        'widget' => ['colors.accent', 'links'],
+        'widget' => ['colors.primary', 'links'],
     ];
 
     public function __construct(private readonly SettingsPage $pages, private readonly ModuleGate $gate) {}

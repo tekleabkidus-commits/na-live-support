@@ -42,12 +42,16 @@ final class SwitchesController extends SettingsScreens
         ]);
     }
 
-    public function stops(Request $request): InertiaResponse
+    public function stops(Request $request): InertiaResponse|JsonResponse
     {
         $base = $this->base($request, 'Admin/Settings/Stops', 'flags.stops');
 
         /** @var array<string, bool> $can */
         $can = $base['can'];
+        if (! in_array(true, $can, true)) {
+            // One of three rights opens this page, each moves its own control (B6-S16): the one it is named after is asked for.
+            return ProblemDetails::response(ErrorCode::Forbidden, 403, (string) __('rbac.denied', ['permission' => 'features.toggle']), extra: ['permission' => 'features.toggle']);
+        }
 
         return Inertia::render('Admin/Settings/Stops', $base + [
             'confirmCopy' => __('flags.confirm'),

@@ -3,10 +3,8 @@
 // one as pictures, so that somebody in a hurry sees which one they want.
 import { computed, ref } from 'vue';
 import { ask, choice, text, type Texts } from '../Settings/screens';
-import ChromeMock from './ChromeMock.vue';
-import FooterMock from './FooterMock.vue';
-import LoginMock from './LoginMock.vue';
-import type { Facts, Language, Report, Tokens, Version } from './types';
+import SurfaceDrawing from './SurfaceDrawing.vue';
+import type { Facts, Language, Report, Theme, Tokens, Version } from './types';
 
 export interface Compared {
     version: number;
@@ -14,9 +12,11 @@ export interface Compared {
     facts: Record<string, Facts>;
     tokens: Tokens;
     color: { primary: string };
+    email: Theme['email'];
     liveFacts: Record<string, Facts>;
     liveTokens: Tokens;
     liveColor: { primary: string };
+    liveEmail: Theme['email'];
     differ: { key: string; label: string; fields: string }[];
     same: string[];
 }
@@ -51,6 +51,7 @@ const halves = computed(() =>
                   look: seen.value.facts[props.first],
                   tokens: seen.value.tokens,
                   color: seen.value.color.primary,
+                  email: seen.value.email,
               },
               {
                   key: 'now',
@@ -58,11 +59,11 @@ const halves = computed(() =>
                   look: seen.value.liveFacts[props.first],
                   tokens: seen.value.liveTokens,
                   color: seen.value.liveColor.primary,
+                  email: seen.value.liveEmail,
               },
           ]
         : [],
 );
-const DRAWN = ['login', 'chrome', 'emails'];
 </script>
 
 <template>
@@ -113,38 +114,25 @@ const DRAWN = ['login', 'chrome', 'emails'];
                 >
                     <h2>{{ d.label }}</h2>
                     <p class="set-muted">{{ d.fields }}</p>
-                    <div v-if="DRAWN.includes(d.key)" class="br-two">
+                    <div class="br-two">
                         <figure
                             v-for="half in halves"
                             :key="half.key"
                             :style="{ ...half.tokens.light, fontFamily: half.tokens.font }"
                         >
                             <figcaption class="set-chip">{{ half.label }}</figcaption>
-                            <template v-if="half.look">
-                                <div v-if="d.key === 'login'" class="br-thumb">
-                                    <div class="shrink">
-                                        <LoginMock
-                                            :look="half.look"
-                                            :copy="copy"
-                                            :language="first"
-                                            :languages="languages"
-                                        />
-                                    </div>
-                                </div>
-                                <ChromeMock
-                                    v-else-if="d.key === 'chrome'"
-                                    small
+                            <div v-if="half.look" class="br-thumb">
+                                <SurfaceDrawing
+                                    :surface="d.key"
                                     :look="half.look"
-                                    :copy="copy"
-                                />
-                                <FooterMock
-                                    v-else
-                                    :look="half.look"
-                                    address=""
-                                    legal=""
                                     :color="half.color"
+                                    :address="half.email.address[first]"
+                                    :legal="half.email.legal[first]"
+                                    :copy="copy"
+                                    :languages="languages"
+                                    :language="first"
                                 />
-                            </template>
+                            </div>
                         </figure>
                     </div>
                 </article>

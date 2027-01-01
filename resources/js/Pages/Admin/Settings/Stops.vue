@@ -7,7 +7,7 @@ import { computed, ref } from 'vue';
 import { router } from '@inertiajs/vue3';
 import AskDialog from '@/Components/Settings/AskDialog.vue';
 import SettingsShell, { type MenuRow } from '@/Components/Settings/SettingsShell.vue';
-import { ask, choice, text, type Texts } from '@/Components/Settings/screens';
+import { ask, choice, text, useFresh, type Texts } from '@/Components/Settings/screens';
 
 interface Control {
     id: string;
@@ -63,6 +63,7 @@ const props = defineProps<{
     page: {
         controls: Control[];
         channels: Channel[];
+        modules: Channel[];
         stopped: number;
         log: { at: string; what: string; why: string | null; who: string }[];
     };
@@ -78,6 +79,11 @@ const channelsOff = computed(() => props.page.channels.filter((x) => !x.on));
 
 const control = ref<Control | null>(null);
 const channel = ref<Channel | null>(null);
+const lists = computed(() => [
+    { key: 'channels', rows: props.page.channels },
+    { key: 'modules', rows: props.page.modules },
+]);
+useFresh(['page'], 15, () => control.value !== null || channel.value !== null);
 const busy = ref('');
 const problem = ref('');
 
@@ -234,18 +240,20 @@ function resume(x: Channel): void {
             </article>
         </section>
 
-        <section class="set-card pad chans" data-testid="stops-channels">
+        <section
+            v-for="list in lists"
+            :key="list.key"
+            class="set-card pad chans"
+            :data-testid="'stops-' + list.key"
+        >
             <div class="chans-h">
-                <h2>{{ t('channels') }}</h2>
-                <span class="set-muted">{{ t('channels_note') }}</span>
-                <a class="set-link" href="/admin/settings/flags">{{ t('all_flags') }}</a>
+                <h2>{{ t(list.key) }}</h2>
+                <span class="set-muted">{{ t(list.key + '_note') }}</span>
+                <a v-if="list.key === 'channels'" class="set-link" href="/admin/settings/flags">{{
+                    t('all_flags')
+                }}</a>
             </div>
-            <div
-                v-for="x in page.channels"
-                :key="x.key"
-                class="chan"
-                :data-testid="'channel-' + x.key"
-            >
+            <div v-for="x in list.rows" :key="x.key" class="chan" :data-testid="'channel-' + x.key">
                 <span
                     ><b>{{ x.name }}</b>
                     <span class="set-chip" :class="x.on ? 'ok' : 'bad'">{{
@@ -263,6 +271,17 @@ function resume(x: Channel): void {
                     @click="((problem = ''), (channel = x))"
                 >
                     {{ t('channel_stop') }}
+                </button>
+                <button
+                    v-else-if="list.key === 'modules'"
+                    type="button"
+                    class="set-btn"
+                    :disabled="!x.may || busy === x.key"
+                    :data-testid="'resume-' + x.key"
+                    :aria-label="t('channel_start') + ': ' + x.name"
+                    @click="resume(x)"
+                >
+                    {{ t('channel_start') }}
                 </button>
             </div>
         </section>

@@ -6,6 +6,9 @@ import { ref } from 'vue';
 import { router } from '@inertiajs/vue3';
 import SettingsShell, { type MenuRow } from '@/Components/Settings/SettingsShell.vue';
 import TextTabs from '@/Components/Settings/TextTabs.vue';
+import SettingConfirm from '@/Components/Settings/SettingConfirm.vue';
+import SettingRow, { type Row } from '@/Components/Settings/SettingRow.vue';
+import { useSettingRows } from '@/Components/Settings/settingRows';
 import { ask, choice, text, type Texts } from '@/Components/Settings/screens';
 
 interface Language {
@@ -29,11 +32,24 @@ const props = defineProps<{
     menu: MenuRow[];
     default: string;
     chain: { own: string; name: string }[];
+    row: Row[];
+    rowCopy: Texts;
+    words: Texts;
     languages: Language[];
 }>();
 const t = (path: string, vars: Record<string, string | number> = {}): string =>
     text(props.copy, 'languages.' + path, vars);
 const may = props.can['languages.manage'] === true;
+const says = (key: string, vars: Record<string, string | number> = {}): string =>
+    text(props.rowCopy, key, vars);
+const desk = useSettingRows({
+    rows: () => props.row,
+    shell: () => props.shell,
+    say: says,
+    reload: ['row', 'languages', 'default', 'chain'],
+});
+const { chosen, panels, problems, waits, note, changes } = desk;
+const mayDefault = props.can['settings.edit'] === true;
 const busy = ref('');
 const said = ref('');
 const problem = ref('');
@@ -201,9 +217,30 @@ async function change(l: Language, on: boolean, customers: boolean): Promise<voi
                 </template>
             </p>
             <p>{{ t('chain_body') }}</p>
-            <a class="set-link" href="/admin/settings/general#tenant.default_language">{{
-                t('change_default')
-            }}</a>
+            <p v-if="note" class="set-good" role="status">{{ note }}</p>
+            <SettingRow
+                v-for="one in row"
+                :key="one.key"
+                :row="one"
+                :copy="rowCopy"
+                :model-value="one.key in chosen ? chosen[one.key] : one.value"
+                :changed="one.key in chosen"
+                :may="mayDefault"
+                :panel="panels[one.key]"
+                :problem="problems[one.key]"
+                :waiting="waits[one.key]"
+                @update:model-value="desk.change(one, $event)"
+                @reset="desk.reset(one)"
+            />
+            <span v-if="changes.length" class="set-acts">
+                <button type="button" class="set-btn p" data-testid="save" @click="desk.save">
+                    {{ choice(says('save'), changes.length) }}
+                </button>
+                <button type="button" class="set-btn" @click="desk.discard">
+                    {{ says('discard') }}
+                </button>
+            </span>
+            <SettingConfirm :desk="desk" :words="words" :four-eyes="false" />
         </section>
     </SettingsShell>
 </template>

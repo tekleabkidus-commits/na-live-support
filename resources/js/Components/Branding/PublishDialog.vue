@@ -4,6 +4,7 @@
 // read. When something fails there is no name to type at all: a list of what to repair stands there.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import { ask, choice, text, type Texts } from '../Settings/screens';
+import PairTable from './PairTable.vue';
 import type { Draft, Finding, Report, Version } from './types';
 
 const props = defineProps<{
@@ -14,6 +15,8 @@ const props = defineProps<{
     live: Version | null;
     reach: { staff: number; widgets: number; sites: string[]; emails: number; languages: number };
     second: boolean;
+    names: Record<string, string>;
+    places: Record<string, string>;
     name: string;
     copy: Texts;
     shell: Texts;
@@ -60,6 +63,16 @@ const title = computed(() => {
         ready: props.back ? d('back_title', { version }) : d('title'),
     }[view.value];
 });
+/** What has to be repaired, under the name of the check that found it (B7-S19 S13). */
+const work = computed(() =>
+    (props.report?.groups ?? [])
+        .map((g) => ({ ...g, found: props.report!.failures.filter((f) => f.group === g.key) }))
+        .filter((g) => g.found.length > 0),
+);
+/** Every pair that was measured, those that fail first (S02). */
+const pairs = computed(() =>
+    [...(props.report?.pairs ?? [])].sort((a, b) => Number(a.passes) - Number(b.passes)),
+);
 const right = computed(() => typed.value.trim().toLowerCase() === props.name.trim().toLowerCase());
 
 /** B7-S19 S06: the gate waits while its guard is away, and asks again by itself. */
@@ -130,28 +143,31 @@ async function publish(): Promise<void> {
                     }}
                 </p>
                 <h3>{{ d('must', { count: report.failures.length }) }}</h3>
-                <ul class="br-work" role="alert">
-                    <li
-                        v-for="f in report.failures"
-                        :key="f.field"
-                        :data-testid="'must-' + f.group"
-                    >
-                        <span aria-hidden="true">✕</span>
-                        <span
-                            ><b>{{ f.title }}</b
-                            ><br />{{ f.body }}</span
-                        >
-                        <button
-                            v-if="!back"
-                            type="button"
-                            class="set-btn sm"
-                            :aria-label="d('go') + ': ' + f.title"
-                            @click="emit('go', f)"
-                        >
-                            {{ d('go') }}
-                        </button>
-                    </li>
-                </ul>
+                <section v-for="g in work" :key="g.key" role="alert">
+                    <h4>{{ g.label }}</h4>
+                    <ul class="br-work">
+                        <li v-for="f in g.found" :key="f.field" :data-testid="'must-' + f.group">
+                            <span aria-hidden="true">✕</span>
+                            <span
+                                ><b>{{ f.title }}</b
+                                ><br />{{ f.body }}</span
+                            >
+                            <button
+                                v-if="!back"
+                                type="button"
+                                class="set-btn sm"
+                                :aria-label="d('go') + ': ' + f.title"
+                                @click="emit('go', f)"
+                            >
+                                {{ d('go') }}
+                            </button>
+                        </li>
+                    </ul>
+                </section>
+                <details v-if="pairs.some((p) => !p.passes)" open data-testid="all-pairs">
+                    <summary>{{ d('pairs', { count: pairs.length }) }}</summary>
+                    <PairTable :pairs="pairs" :names="names" :places="places" :copy="copy" />
+                </details>
                 <template v-if="report.warnings.length">
                     <h3>{{ d('may', { count: report.warnings.length }) }}</h3>
                     <ul class="br-work">
@@ -197,6 +213,10 @@ async function publish(): Promise<void> {
                         <span class="set-muted">{{ g.note }}</span>
                     </li>
                 </ul>
+                <details v-if="pairs.length" data-testid="all-pairs">
+                    <summary>{{ d('pairs', { count: pairs.length }) }}</summary>
+                    <PairTable :pairs="pairs" :names="names" :places="places" :copy="copy" />
+                </details>
                 <ul v-if="report.warnings.length" class="br-work">
                     <li v-for="f in report.warnings" :key="f.field">
                         <span aria-hidden="true">◈</span

@@ -1,6 +1,7 @@
 // What the settings pages share: filling a sentence, choosing its form for a number, the door to
 // the server, and "is this screen wide enough to edit on".
 import { onBeforeUnmount, onMounted, ref, type Ref } from 'vue';
+import { router } from '@inertiajs/vue3';
 import { door, tr } from '../Widgets/shared';
 
 export { tr };
@@ -76,4 +77,18 @@ export function useWide(from = 768): Ref<boolean> {
     });
     onBeforeUnmount(() => query?.removeEventListener('change', look));
     return wide;
+}
+
+/**
+ * A page that shows something that moves by itself reads that part again while somebody looks at it
+ * (EC-06: what waits behind a switch, and how it drains). Never under an open question.
+ */
+export function useFresh(parts: string[], seconds: number, hold: () => boolean): void {
+    let timer: ReturnType<typeof setInterval> | undefined;
+    onMounted(() => {
+        timer = setInterval(() => {
+            if (!document.hidden && !hold()) router.reload({ only: parts });
+        }, seconds * 1000);
+    });
+    onBeforeUnmount(() => clearInterval(timer));
 }

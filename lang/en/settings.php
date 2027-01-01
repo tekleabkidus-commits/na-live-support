@@ -11,6 +11,7 @@ declare(strict_types=1);
 return [
     'nav' => 'Settings',
     'shell' => [
+        'loading' => 'Loading…',
         'title' => 'Settings',
         'nav_label' => 'Settings groups',
         'backoffice' => 'Backoffice',
@@ -286,7 +287,24 @@ return [
         'look' => 'Put in your logo and colors',
         'hide' => 'Hide this list',
     ],
+    'places' => [
+        'title' => 'Where each role may sign in from',
+        'body' => 'With a list, the people of that role can sign in only from these addresses, such as your office. Who is signed in already stays in until the session ends.',
+        'people' => '{0} nobody|{1} one person|[2,*] :count people',
+        'everywhere' => 'From everywhere',
+        'edit' => 'Change',
+        'label' => 'Addresses for :role, one on each line',
+        'help' => 'One address like 196.188.1.7, or a range like 196.188.0.0/16. Leave it empty for everywhere. You are at :here now.',
+        'save' => 'Save',
+        'cancel' => 'Cancel',
+        'saved' => 'Saved. It counts from the next time somebody of :role signs in.',
+        'waiting' => 'Waiting for a second person.',
+    ],
     'pending' => [
+        'place_wrong' => '“:reason” is no address. Write one like 196.188.1.7, or a range like 196.188.0.0/16.',
+        'place_many' => 'At most :reason addresses for a role.',
+        'place_own' => 'This is your own role, and :reason, where you are now, is not in the list. You would shut yourself out.',
+        'place_changed' => 'Somebody changed this role in the meantime. Look at it again.',
         'list_criteria' => 'Write 1 to 12 points. Each needs a text of at most 160 characters and a weight from 1 to 10.',
         'list_lines' => 'Write at most 12 lines in each language, each of at most 160 characters.',
         'list_words' => 'Write at most 20 words in each language, each of at most 40 characters.',
@@ -310,6 +328,7 @@ return [
             'branding_rollback' => 'Go back to the look of version :version',
             'notification_mandate' => ':family for :role: :state',
             'config_import' => 'Apply :count rows of :file',
+            'role_places' => 'Where :role may sign in from: :old becomes :new',
         ],
     ],
 ];

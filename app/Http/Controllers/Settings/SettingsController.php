@@ -12,7 +12,9 @@ use App\Domain\Settings\QuotaBars;
 use App\Domain\Settings\SettingsCatalog;
 use App\Domain\Settings\SettingsPage;
 use App\Domain\Settings\SettingsWriter;
+use App\Domain\Settings\SignInPlaces;
 use App\Domain\Settings\StartList;
+use App\Models\Role;
 use App\Support\Settings\SettingsRegistry;
 use App\Support\Settings\SettingsRepository;
 use App\Support\Values\Scalar;
@@ -34,12 +36,32 @@ final class SettingsController extends SettingsScreens
         private readonly PendingChanges $pending,
     ) {}
 
+    /** Doc 02 SEC-05: the addresses from which the people of one role may sign in. */
+    public function places(Request $request, string $id, SignInPlaces $places): JsonResponse
+    {
+        $role = Role::query()->whereNull('deleted_at')->findOrFail($id);
+        $input = $this->read($request, ['places' => ['present', 'array', 'max:200'], 'places.*' => ['nullable', 'string', 'max:60'], 'version' => ['required', 'integer']]);
+        if ($input instanceof JsonResponse) {
+            return $input;
+        }
+        try {
+            $state = $places->save($role, array_map(Scalar::text(...), array_values((array) $input['places'])), $request->integer('version'), $this->person($request), (string) $request->ip());
+        } catch (ChangeRefused $refused) {
+            return $this->refused($refused->reason, $refused->sentence());
+        }
+        if ($state !== 'saved') {
+            $this->nothingChanged($request);
+        }
+
+        return new JsonResponse(['state' => $state]);
+    }
+
     public function home(): RedirectResponse
     {
         return redirect('/admin/settings/general');
     }
 
-    public function group(Request $request, string $group, QuotaBars $quotas, StartList $start, CompanyName $company): InertiaResponse
+    public function group(Request $request, string $group, QuotaBars $quotas, StartList $start, CompanyName $company, SignInPlaces $places): InertiaResponse
     {
         if (! in_array($group, SettingsCatalog::REGISTRY_GROUPS, true)) {
             throw new NotFoundHttpException;
@@ -54,8 +76,9 @@ final class SettingsController extends SettingsScreens
             'words' => ['confirm' => __('settings.confirm'), 'pending' => __('settings.pending'), 'quota' => __('settings.quota'), 'start' => __('settings.start'), 'anatomy' => __('settings.anatomy')],
             'fourEyes' => $this->pending->needed(),
             'page' => fn (): array => $this->page->group($group, $user),
-            'pending' => fn (): array => $this->pending->waiting($user, ['setting.change']),
+            'pending' => fn (): array => $this->pending->waiting($user, ['setting.change', 'role.places']),
             'quotas' => $group === 'quotas' ? ['mark' => $quotas->mark(), 'bars' => $quotas->all()] : null,
+            'places' => fn (): ?array => $group === 'security' ? ['roles' => $places->roles(), 'here' => (string) $request->ip(), 'copy' => __('settings.places')] : null,
             'start' => $group === 'general' ? $start->for($user) : null,
         ]);
     }

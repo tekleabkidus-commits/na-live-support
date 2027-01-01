@@ -65,6 +65,7 @@ final class StopControls
 
         return [
             'controls' => $controls,
+            'modules' => array_map(fn (string $module): array => $this->channel($module, ! $away && ($can['features.toggle'] ?? false), $history, $waiting), array_values(array_diff($this->catalog->modules(), $this->channels()))),
             'channels' => array_map(fn (string $module): array => $this->channel($module, ! $away && ($can['features.toggle'] ?? false), $history, $waiting), $this->channels()),
             'stopped' => count(array_filter($controls, static fn (array $c): bool => $c['stopped'] === true)) + count(array_filter($this->channels(), fn (string $m): bool => ! $this->flags->active($m))),
             'log' => $this->log(),
