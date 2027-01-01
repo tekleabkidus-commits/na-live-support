@@ -32,7 +32,8 @@ final class EmergencyReadOnly
 
     public function isOn(): bool
     {
-        return DB::table('tenants')->where('id', $this->context->tenantId())->whereNotNull('read_only_since')->exists();
+        // The whole row, as the door check reads it: a page also opens in the minute before the column is there.
+        return Tenant::query()->find($this->context->tenantId())?->getAttribute('read_only_since') !== null;
     }
 
     public function isOnFor(string $tenantId): bool
