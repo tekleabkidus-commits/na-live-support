@@ -34,14 +34,18 @@ function onKeydown(event: KeyboardEvent): void {
         (event.shiftKey ? last : first)?.focus();
     }
 }
-/** The first field, not the close button. */
+/** The first field, not the close button. A field that is not there yet gets the keyboard when it comes. */
+let waiting = false;
 function focusInside(): void {
-    (root.value?.querySelector<HTMLElement>('[data-autofocus]') ?? root.value)?.focus();
+    const field = root.value?.querySelector<HTMLElement>('[data-autofocus]') ?? null;
+    waiting = field === null;
+    (field ?? root.value)?.focus();
 }
 // A step that takes the place of another one takes the focused button away with it: the keyboard must
 // not fall through to the inbox behind.
 const steps = new MutationObserver(() => {
-    if (document.activeElement === document.body) focusInside();
+    const now = document.activeElement;
+    if (now === document.body || (waiting && now === root.value)) focusInside();
 });
 onMounted(() => {
     before = document.activeElement instanceof HTMLElement ? document.activeElement : null;

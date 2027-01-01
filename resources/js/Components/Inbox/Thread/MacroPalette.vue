@@ -19,6 +19,7 @@ const props = defineProps<{
     ticketId: string | null;
     mode: 'reply' | 'note';
     bySlash: boolean; // "/" opened it: what is typed here can still become ordinary text
+    early: string; // letters that came before this had the keyboard: the beginning of the search
     t: Record<string, string>;
     xsrf: () => string;
 }>();
@@ -90,18 +91,27 @@ const groups = computed(() => {
 const order = computed(() => groups.value.flatMap((group) => group.rows.map((one) => one.index)));
 
 let latest = 0;
+let shown = ''; // the words that the list on the screen belongs to
 async function search(): Promise<void> {
     const mine = ++latest;
-    const answer = await fetch(`${base.value}?q=${encodeURIComponent(query.value.trim())}`, {
+    const words = query.value.trim();
+    const answer = await fetch(`${base.value}?q=${encodeURIComponent(words)}`, {
         headers: { Accept: 'application/json' },
     }).catch(() => null);
     const body = answer?.ok ? ((await answer.json().catch(() => null)) as MacroOffer | null) : null;
     if (mine !== latest) return; // a later letter has asked again
     failed.value = body === null;
-    if (body !== null) offer.value = body;
+    if (body !== null) {
+        offer.value = body;
+        shown = words;
+    }
     selected.value = order.value[0] ?? 0;
 }
 let searchTimer: ReturnType<typeof setTimeout> | null = null;
+watch(
+    () => props.early,
+    (letters) => (query.value = letters),
+);
 watch(query, (value) => {
     // "/ " is a slash in a sentence, not a search.
     if (props.bySlash && /^\s/.test(value)) {
@@ -140,11 +150,17 @@ function move(step: 1 | -1): void {
 }
 
 async function insert(): Promise<void> {
-    const row = current.value;
-    if (row === null || inserting.value) return;
+    if (inserting.value) return;
     inserting.value = true;
     insertFailed.value = false;
     try {
+        // Enter right after the last letter: the list is still the one before it, and its first row another macro.
+        if (shown !== query.value.trim()) {
+            if (searchTimer) clearTimeout(searchTimer);
+            await search();
+        }
+        const row = current.value;
+        if (row === null || shown !== query.value.trim()) return;
         const answer = await fetch(`${base.value}/${row.id}/insert`, {
             method: 'POST',
             headers: {
@@ -209,6 +225,7 @@ function onOutside(event: PointerEvent): void {
     close(true);
 }
 onMounted(() => {
+    query.value = props.early;
     void search();
     void nextTick(() => input.value?.focus());
     document.addEventListener('pointerdown', onOutside);

@@ -2797,6 +2797,7 @@ onMounted(() => {
             :ticket-id="panelTicketId"
             :mode="mode"
             :by-slash="macros.bySlash.value"
+            :early="macros.early.value"
             :t="macros.t.value"
             :xsrf="xsrf"
             @close="macros.close"

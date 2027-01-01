@@ -125,12 +125,10 @@ async function fileDoor(page: Page, settings: Partial<Door> = {}): Promise<Door>
     return door;
 }
 
-const pdf = (name: string, padding = 0): { name: string; mimeType: string; buffer: never } => ({
+const pdf = (name: string, padding = 0): { name: string; mimeType: string; buffer: Buffer } => ({
     name,
     mimeType: 'application/pdf',
-    buffer: new TextEncoder().encode(
-        `%PDF-1.4\n[FIXTURE] ${name}\n${' '.repeat(padding)}%%EOF`,
-    ) as never,
+    buffer: Buffer.from(`%PDF-1.4\n[FIXTURE] ${name}\n${' '.repeat(padding)}%%EOF`),
 });
 const rows = (page: Page) => page.locator('[data-role="reply-file"]');
 
