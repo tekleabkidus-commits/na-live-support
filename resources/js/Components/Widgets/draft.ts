@@ -25,6 +25,7 @@ export const draft = ref<WidgetConfig>({
     behavior: {
         hours_source: 'tenant',
         file_upload: true,
+        voice: true,
         sound: null,
         csat: true,
         proactive: [],
