@@ -42,7 +42,7 @@ it('EC-06: Telegram off keeps every update once and whole, and hands them out ol
     RouteTelegramUpdate::dispatchSync($bot, parkedUpdate(72, 'member'));
     RouteTelegramUpdate::dispatchSync($bot, parkedUpdate(71)); // delivered again
     expect(app(ParkedWork::class)->counts())->toBe(['telegram.enabled' => 2])
-        ->and(outboxPayloads('telegram.bot_blocked'))->toBe([], 'nothing ran while it was off');
+        ->and(waitingEvents('telegram.bot_blocked'))->toBe([], 'nothing ran while it was off');
 
     Queue::fake();
     app(ModuleSwitches::class)->flip('telegram.enabled', true, $user->identifier());
@@ -70,7 +70,7 @@ it('EC-06: a second update does not overtake one that still waits, although the 
     app(ModuleSwitches::class)->flip('telegram.enabled', true, $user->identifier());
     RouteTelegramUpdate::dispatchSync($bot, parkedUpdate(82, 'member'));
     expect(app(ParkedWork::class)->counts())->toBe(['telegram.enabled' => 2])
-        ->and(outboxPayloads('telegram.bot_unblocked'))->toBe([]);
+        ->and(waitingEvents('telegram.bot_unblocked'))->toBe([]);
     Queue::assertPushed(ReleaseParkedWork::class, 2);
 });
 

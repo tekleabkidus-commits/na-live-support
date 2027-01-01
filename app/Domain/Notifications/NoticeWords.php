@@ -49,7 +49,7 @@ final class NoticeWords
             'company' => $this->company->now(),
             'ticket' => $number === null ? '' : '#'.Scalar::text($number),
             'person' => $name('users', $facts['person_id'] ?? null),
-            'queue' => $name('queues', $facts['queue_id'] ?? null),
+            'queue' => $name('queues', $facts['queue'] ?? null),
             'gateway' => $name('sms_gateways', $facts['gateway_id'] ?? null),
             'bot' => $name('telegram_bots', $facts['bot_id'] ?? null, 'username'),
             'account' => isset($facts['connection_id']) ? Scalar::text(DB::table('telegram_business_connections')->where('connection_id', Scalar::text($facts['connection_id']))->orderByDesc('created_at')->value('account_name')) : '',

@@ -220,7 +220,7 @@ it('applies what is ticked and only that, each with its own entry in the audit l
         ->and(DB::table('audit_log')->where('id', $after['tickets.autoclose.hours']['audit'])->value('action_key'))->toBe('tenant.setting_changed')
         ->and(auditPayloads('config.imported'))->toHaveCount(1)
         ->and(auditPayloads('config.imported')[0]['counts'])->toMatchArray(['failed' => 0, 'applied' => count($rows) - 1, 'not_attempted' => 0])
-        ->and(outboxPayloads('config.imported')[0])->toMatchArray(['applied' => count($rows) - 1, 'failed' => 0]);
+        ->and(waitingEvents('config.imported')[0])->toMatchArray(['applied' => count($rows) - 1, 'failed' => 0]);
 });
 
 it('stops at the first that fails, keeps what was applied, and goes on from there', function (): void {

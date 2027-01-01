@@ -40,8 +40,8 @@ it('AC-03, §8: a module goes off with a reason, one audit entry and one event, 
     settingsApi($user, 'POST', '/flags/surveys.enabled', ['on' => false, 'reason' => 'Questions are being rewritten'])->assertOk()->assertJson(['on' => false, 'moved' => ['surveys.enabled']]);
     expect(app(ModuleGate::class)->on('surveys.enabled'))->toBeFalse()
         ->and(auditPayloads('features.toggled'))->toBe([['key' => 'surveys.enabled', 'reason' => 'Questions are being rewritten', 'new_value' => false, 'old_value' => true, 'cascade_from' => null]])
-        ->and(outboxPayloads('features.toggled'))->toHaveCount(1)
-        ->and(outboxPayloads('features.toggled')[0])->toMatchArray(['tenant_id' => $tenant->identifier(), 'feature_key' => 'surveys.enabled', 'is_on' => false]);
+        ->and(waitingEvents('features.toggled'))->toHaveCount(1)
+        ->and(waitingEvents('features.toggled')[0])->toMatchArray(['tenant_id' => $tenant->identifier(), 'feature_key' => 'surveys.enabled', 'is_on' => false]);
 
     settingsApi($user, 'POST', '/flags/surveys.enabled', ['on' => false])->assertOk()->assertJson(['moved' => []]);
     expect(auditPayloads('features.toggled'))->toHaveCount(1);

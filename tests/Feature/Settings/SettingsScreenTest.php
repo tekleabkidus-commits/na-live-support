@@ -153,13 +153,13 @@ it('NFR-06: near a limit the admins are told once per window, before the limit s
         app(QuotaMeter::class)->allow(Quota::AiTokensPerDay, 7, QuotaSurface::Staff);
         runScheduledCommand('quota:thresholds');
         bindTenant($tenant);
-        expect(outboxPayloads('tenant.quota_threshold_reached'))->toBe([], '70 of 100 is not past the mark of 80');
+        expect(waitingEvents('tenant.quota_threshold_reached'))->toBe([], '70 of 100 is not past the mark of 80');
 
         app(QuotaMeter::class)->allow(Quota::AiTokensPerDay, 2, QuotaSurface::Staff);
         runScheduledCommand('quota:thresholds');
         runScheduledCommand('quota:thresholds');
         bindTenant($tenant);
-        $told = outboxPayloads('tenant.quota_threshold_reached');
+        $told = waitingEvents('tenant.quota_threshold_reached');
         expect($told)->toHaveCount(1)->and($told[0])->toMatchArray(['quota' => 'ai_tokens_per_day', 'threshold_percent' => 80]);
     } finally {
         cleanupTenants([$tenant->identifier()]);

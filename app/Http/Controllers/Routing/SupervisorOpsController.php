@@ -148,7 +148,7 @@ final class SupervisorOpsController extends Controller
         // Doc 16 T-05: the note reaches each of them the way they and their role decided.
         $id = (string) Str::uuid7();
         foreach (array_diff($contract['recipients'], [$supervisor->identifier()]) as $member) {
-            $this->notices->tell($contract['category'], $member, $id, ['queue_id' => $contract['queue_id'], 'person_id' => $supervisor->identifier(), 'note' => $contract['note']]);
+            $this->notices->tell($contract['category'], $member, $id, ['queue' => $contract['queue_id'], 'person_id' => $supervisor->identifier(), 'note' => $contract['note']]);
         }
 
         return new JsonResponse(['ok' => true, 'delivery' => $contract]);

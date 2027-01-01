@@ -41,7 +41,7 @@ final class Recipients
             'queue.temporary_grant.created' => $this->pullIn($get('queue_id'), $get('user_id')),
             'rescue.flagged' => $this->supervisors($this->departmentOfTicket($ticket), 'notify.routing.rescue_flagged', ['kind' => $get('reason')], $ticket),
             'rescue.auto_returned' => $this->supervisors($this->departmentOfTicket($ticket), 'notify.routing.rescue_flagged', ['kind' => 'returned'], $ticket),
-            'routing.no_skill_match' => $this->supervisors($this->departmentOfQueue($get('queue_id')), 'notify.routing.no_skill_match', ['queue_id' => $get('queue_id'), 'count' => $get('waiting_count')]),
+            'routing.no_skill_match' => $this->supervisors($this->departmentOfQueue($get('queue_id')), 'notify.routing.no_skill_match', ['queue' => $get('queue_id'), 'count' => $get('waiting_count')]),
             'automation.notify.requested' => $this->rule($payload, $ticket),
             'automation.loop_guard.tripped' => $this->holders('automation.rules.edit', 'notify.automation.problem', ['kind' => 'guard', 'rule_id' => $get('rule_id')]),
             'automation.webhook.disabled' => $this->holders('automation.rules.edit', 'notify.automation.problem', ['kind' => 'webhook', 'rule_id' => $get('rule_id')]),
@@ -72,10 +72,10 @@ final class Recipients
     /** @return list<Notice> */
     private function pullIn(string $queueId, string $userId): array
     {
-        $notices = $this->one($userId, 'notify.inbox.pulled_in', ['queue_id' => $queueId], null);
+        $notices = $this->one($userId, 'notify.inbox.pulled_in', ['queue' => $queueId], null);
         $again = app(\App\Domain\Routing\Temporary\PullIn::class)->recurrenceHint($queueId, $userId) !== null;
 
-        return $again ? [...$notices, ...$this->supervisors($this->departmentOfQueue($queueId), 'notify.routing.pull_in_recurring', ['queue_id' => $queueId, 'person_id' => $userId], null, $userId)] : $notices;
+        return $again ? [...$notices, ...$this->supervisors($this->departmentOfQueue($queueId), 'notify.routing.pull_in_recurring', ['queue' => $queueId, 'person_id' => $userId], null, $userId)] : $notices;
     }
 
     /**

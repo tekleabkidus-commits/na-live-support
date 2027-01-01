@@ -374,5 +374,5 @@ it('tells the admins once when a quota is used up, though the work that hit it w
     $told = Queue::pushed(App\Jobs\Notifications\TellQuota::class);
     expect($told)->toHaveCount(1);
     app()->call([$told->first(), 'handle']);
-    expect(outboxPayloads('tenant.quota_exceeded'))->toEqualCanonicalizing([['quota' => 'ai_tokens_per_day', 'tenant_id' => $tenant->identifier()]]);
+    expect(waitingEvents('tenant.quota_exceeded'))->toEqualCanonicalizing([['quota' => 'ai_tokens_per_day', 'tenant_id' => $tenant->identifier()]]);
 });

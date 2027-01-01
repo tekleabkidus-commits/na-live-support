@@ -61,7 +61,7 @@ function auditPayloads(string $action): array
 }
 
 /** @return list<array<string, mixed>> the events of this name that wait to go out, oldest first */
-function outboxPayloads(string $name): array
+function waitingEvents(string $name): array
 {
     return DB::table('outbox')->where('name', $name)->orderBy('id')->pluck('payload')
         ->map(static fn (string $p): array => json_decode($p, true))->all();

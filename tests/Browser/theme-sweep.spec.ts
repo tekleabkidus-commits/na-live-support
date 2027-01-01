@@ -156,7 +156,14 @@ for (const name of new Set(PAGES.map(([component]) => area(component)))) {
                 if (surface.from && surface.find) {
                     const answer = await (await page.request.get(surface.from)).text();
                     const id = new RegExp(surface.find).exec(answer)?.[1];
-                    if (!id && surface.optional) return;
+                    if (!id && surface.optional) {
+                        // Said out loud: what was not looked at stands in the report of the run.
+                        test.info().annotations.push({
+                            type: 'not looked at',
+                            description: `${component}: the test company has none`,
+                        });
+                        return;
+                    }
                     expect(id, `an id for ${component} in ${surface.from}`).toBeTruthy();
                     path = path.replace('{id}', id!);
                 }
@@ -181,3 +188,87 @@ for (const name of new Set(PAGES.map(([component]) => area(component)))) {
         await context.close();
     });
 }
+
+/** The pages behind one component that differ most from each other: each group, each part of the look. */
+const SETTINGS = {
+    groups: [
+        ...['general', 'security', 'tickets', 'channels', 'notifications', 'ai', 'sms', 'files'],
+        ...['routing', 'quotas', 'transfer', 'stops', 'flags', 'languages', 'texts?state=all'],
+    ],
+    branding: ['', ...['login', 'emails', 'links', 'senders', 'inventory', 'history']].map(
+        (tab) => 'branding/' + tab,
+    ),
+};
+for (const [name, paths] of Object.entries(SETTINGS)) {
+    test(`Settings, ${name}: each of them holds in the hostile look`, async ({ browser }) => {
+        test.setTimeout(20_000 * paths.length);
+        const context = await browser.newContext({
+            ignoreHTTPSErrors: true,
+            storageState: seat,
+            extraHTTPHeaders: TEST_LANGUAGE,
+        });
+        const page = await context.newPage();
+        const problems: string[] = [];
+        for (const path of paths) {
+            const data = new Set<string>();
+            for (const width of [1440, 375]) {
+                await page.setViewportSize({ width, height: 900 });
+                const answer = await page.goto('/admin/settings/' + path, {
+                    waitUntil: 'networkidle',
+                });
+                expect(answer?.status(), path).toBe(200);
+                values((await inertia(page)).props, data);
+                problems.push(
+                    ...(await faults(page, data))
+                        // The branding pages show drafts beside the look of the platform.
+                        .filter((p) => name !== 'branding' || !p.startsWith('no token has it'))
+                        .map((p) => `${path} ${width} px: ${p}`),
+                );
+            }
+        }
+        expect(problems).toEqual([]);
+        await context.close();
+    });
+}
+
+test('what is no page of the app holds too: the error page, a printed chat and every email', async ({
+    browser,
+}) => {
+    test.setTimeout(120_000);
+    const context = await browser.newContext({
+        ignoreHTTPSErrors: true,
+        storageState: seat,
+        extraHTTPHeaders: TEST_LANGUAGE,
+    });
+    const page = await context.newPage();
+    const problems: string[] = [];
+    const look = async (what: string, data = new Set<string>()): Promise<void> => {
+        for (const word of NAME.match(/\p{L}{3,}/gu) ?? []) data.add(word);
+        problems.push(...(await faults(page, data)).map((p) => `${what}: ${p}`));
+    };
+    expect((await page.goto('/admin/nowhere-at-all'))?.status()).toBe(404);
+    await expect(page.locator('body')).toContainText(NAME);
+    await look('the error page');
+
+    const list = await (await page.request.get('/inbox/list?view=unassigned')).text();
+    const id = /"conversation_id":"([0-9a-f-]{36})"/.exec(list)?.[1];
+    expect(id, 'a chat to print').toBeTruthy();
+    const said = new Set<string>(); // what the people in this chat wrote and are called
+    values(await (await page.request.get('/inbox/thread/' + id)).json(), said);
+    await page.goto(`/inbox/thread/${id}/print`);
+    await look('a printed chat', said);
+
+    await page.goto('/admin/settings/branding/emails', { waitUntil: 'networkidle' });
+    const shown = (await inertia(page)).props as { emails: { rows: { key: string }[] } };
+    expect(shown.emails.rows.length).toBeGreaterThan(5);
+    for (const { key } of shown.emails.rows) {
+        const email = (await (
+            await page.request.get(`/admin/settings/branding/emails/${key}?language=en`)
+        ).json()) as { html: string; text: string };
+        await page.setContent(email.html);
+        expect(email.html, key).toContain(NAME);
+        await look('email ' + key);
+    }
+    expect(problems).toEqual([]);
+    await context.close();
+});

@@ -20,6 +20,9 @@ use Illuminate\Support\Facades\DB;
  */
 final class StopControls
 {
+    /** Any one of them opens the page; each moves its own control (B6-S16). */
+    public const RIGHTS = ['features.toggle', 'ai.killswitch', 'settings.edit'];
+
     private const HOLD = 'messaging.hold_all_sends';
 
     private const AI = ['chatbot' => 'ai_chatbot.enabled', 'copilot' => 'ai_copilot.enabled'];

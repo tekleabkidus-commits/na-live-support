@@ -32,7 +32,7 @@ it('keeps the first look as version 1 and publishes a draft as version 2, with o
         ->and($entry['changes'])->toBe(['product_name', 'colors.primary'])
         ->and($entry['seen'])->toMatch('/^draft \d+$/', 'BR-03: which state was looked at before it went out')
         ->and($entry['old_value']['colors']['primary'])->toBe('#22211d')->and($entry['new_value']['colors']['primary'])->toBe('#2f5ac8')
-        ->and(outboxPayloads('branding.published'))->toHaveCount(1);
+        ->and(waitingEvents('branding.published'))->toHaveCount(1);
 });
 
 it('has no way past a color nobody can read, not even for somebody who skips the page', function (): void {

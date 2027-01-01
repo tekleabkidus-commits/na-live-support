@@ -144,7 +144,11 @@ test('an open page takes the new colors and keeps what is being written', async 
     });
     await page.route('**/brand/now*', (route) =>
         route.fulfill({
-            json: { version: 9999, css: ':root{--ds-accent:#123456;}', text: 'The new look is live.' },
+            json: {
+                version: 9999,
+                css: ':root{--ds-accent:#123456;}',
+                text: 'The new look is live.',
+            },
         }),
     );
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
@@ -175,20 +179,55 @@ test('an earlier look is seen beside the live one and comes back through the sam
     await expect(page).toHaveTitle('Fixture Operator A');
 });
 
-test('every part reads on a phone, edits on a computer, and passes the accessibility check', async ({
+test('where the look shows: every place can be looked at closer, and every email in every language', async ({
     page,
 }) => {
-    for (const tab of ['', '/colors', '/login', '/emails', '/links', '/senders', '/inventory', '/history']) {
-        await page.setViewportSize({ width: 1440, height: 900 });
-        await page.goto(BASE + tab);
-        await page.getByTestId('tab-identity').waitFor();
-        const axe = await new AxeBuilder({ page }).analyze();
-        expect(axe.violations, tab).toEqual([]);
-        await page.setViewportSize({ width: 375, height: 812 });
-        await expect(page.getByTestId('settings-narrow')).toBeVisible();
-        const over = await page.evaluate(
-            () => document.documentElement.scrollWidth - window.innerWidth,
-        );
-        expect(over, tab).toBeLessThanOrEqual(0);
-    }
+    await page.goto(BASE + '/inventory');
+    const tiles = page.locator('[data-testid^="tile-"]');
+    expect(await tiles.count()).toBeGreaterThanOrEqual(10);
+    await expect(page.locator('[data-testid^="tile-"] .br-thumb')).toHaveCount(await tiles.count());
+    await page.getByTestId('closer-login').click();
+    await expect(page.getByTestId('closer-login')).toHaveAttribute('aria-expanded', 'true');
+
+    // One email that cannot be drawn says so in its own tile; the others stand.
+    await page.route('**/branding/emails/reset?language=am', (route) => route.abort());
+    const began = Date.now();
+    await page.getByTestId('closer-emails').click();
+    const wall = page.getByTestId('email-wall');
+    await expect(wall.locator('[aria-busy="true"]')).toHaveCount(0);
+    expect(Date.now() - began).toBeLessThan(2000); // B7-S17: the whole wall within two seconds
+    const mails = await wall.locator('li').count();
+    expect(mails).toBeGreaterThan(10);
+    await expect(wall.locator('iframe')).toHaveCount(mails - 1);
+    await expect(wall.locator('.br-count')).toHaveCount(1);
 });
+
+for (const scheme of ['light', 'dark'] as const) {
+    test(`every part reads on a phone, edits on a computer, and passes the accessibility check, ${scheme}`, async ({
+        page,
+    }) => {
+        await page.emulateMedia({ colorScheme: scheme });
+        for (const tab of [
+            '',
+            '/colors',
+            '/login',
+            '/emails',
+            '/links',
+            '/senders',
+            '/inventory',
+            '/history',
+        ]) {
+            await page.setViewportSize({ width: 1440, height: 900 });
+            await page.goto(BASE + tab);
+            await page.getByTestId('tab-identity').waitFor();
+            const axe = await new AxeBuilder({ page }).analyze();
+            expect(axe.violations, tab).toEqual([]);
+            await page.setViewportSize({ width: 375, height: 812 });
+            await expect(page.getByTestId('settings-narrow')).toBeVisible();
+            const over = await page.evaluate(
+                () => document.documentElement.scrollWidth - window.innerWidth,
+            );
+            expect(over, tab).toBeLessThanOrEqual(0);
+        }
+    });
+}

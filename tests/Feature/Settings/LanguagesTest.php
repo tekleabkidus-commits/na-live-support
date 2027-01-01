@@ -26,7 +26,7 @@ it('a language goes on for the team at once, and for customers only when the com
     [, $user] = settingsScene();
     settingsApi($user, 'PUT', '/languages/om', ['on' => true, 'customers' => false])->assertOk();
     expect(app(Languages::class)->enabled())->toBe(['en', 'am', 'om'])
-        ->and(outboxPayloads('languages.changed')[0])->toMatchArray(['language_code' => 'om', 'is_enabled' => true, 'is_customer_enabled' => false]);
+        ->and(waitingEvents('languages.changed')[0])->toMatchArray(['language_code' => 'om', 'is_enabled' => true, 'is_customer_enabled' => false]);
 
     $ready = app(Readiness::class)->of('om');
     expect($ready['ready'])->toBeFalse()->and($ready['percent'])->toBeLessThan(1.0);

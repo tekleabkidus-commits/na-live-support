@@ -185,13 +185,11 @@ test('a person puts up their own picture, colleagues see it in the inbox, and it
         g.fill();
         return c.toDataURL('image/png').split(',')[1] ?? '';
     });
-    await page
-        .getByTestId('my-picture-file')
-        .setInputFiles({
-            name: 'me.png',
-            mimeType: 'image/png',
-            buffer: Buffer.from(drawn, 'base64'),
-        });
+    await page.getByTestId('my-picture-file').setInputFiles({
+        name: 'me.png',
+        mimeType: 'image/png',
+        buffer: Buffer.from(drawn, 'base64'),
+    });
     const mine = page.getByTestId('my-picture').locator('img');
     await expect(mine).toBeVisible();
     expect(await mine.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(0);

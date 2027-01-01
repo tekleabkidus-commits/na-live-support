@@ -3035,7 +3035,7 @@ entries:
     owner: platform-engineering
     status: partial
     gap: >-
-      the numbers on the cards are counted from the tables; comparing them with the realtime numbers of document 15 waits until both are joined. The drain was run with small numbers, not with 10,000.
+      the numbers on the cards are counted from the tables; comparing them with the realtime numbers of document 15 waits until both are joined. The drain drill was run with 10,000 waiting pieces.
     justification: >-
       Every door of every module from the route list, the inbox, the website chat, reply-time clocks; ModuleSwitchesTest (what needs what, the last way in), ParkedWorkTest (nothing lost, nothing overtaken), StopControlsTest; a store that is away changes nothing and refuses switching.
   - ac_ref: "Doc16 AC-08"

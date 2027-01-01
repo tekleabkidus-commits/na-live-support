@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Support\Rbac;
 
+use App\Domain\Modules\StopControls;
 use App\Models\User;
 use Illuminate\Routing\Router;
 use RuntimeException;
@@ -63,19 +64,25 @@ final class LandingPage
     public function for(User $user): string
     {
         foreach (self::PAGES as $name) {
-            if ($this->maps->verdictFor($user, $this->permissionOf($name))->allowed) {
-                return $name;
+            foreach ($this->rightsOf($name) as $right) {
+                if ($this->maps->verdictFor($user, $right)->allowed) {
+                    return $name;
+                }
             }
         }
 
         return self::FALLBACK;
     }
 
-    private function permissionOf(string $name): string
+    /** @return list<string> any one of them opens this page */
+    public function rightsOf(string $name): array
     {
+        if ($name === 'settings.stops.page') {
+            return StopControls::RIGHTS; // the one page that three rights open: its controller asks for them
+        }
         foreach ($this->router->getRoutes()->getByName($name)?->gatherMiddleware() ?? [] as $middleware) {
             if (is_string($middleware) && str_starts_with($middleware, 'permission:')) {
-                return substr($middleware, strlen('permission:'));
+                return [substr($middleware, strlen('permission:'))];
             }
         }
 

@@ -52,7 +52,7 @@ final class BackofficeNav
         return [
             'off' => array_keys(array_filter(self::ROWS, fn (string $module): bool => ! $this->modules->on($module))),
             'settings' => $map->allows('settings.view') ? ['href' => '/admin/settings', 'label' => (string) __('settings.nav')] : null,
-            'stops' => $map->allows('features.toggle') || $map->allows('ai.killswitch') || $map->allows('settings.edit') ? $this->stopButton() : null,
+            'stops' => array_filter(StopControls::RIGHTS, $map->allows(...)) !== [] ? $this->stopButton() : null,
         ];
     }
 

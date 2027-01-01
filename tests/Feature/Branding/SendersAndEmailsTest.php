@@ -37,7 +37,7 @@ it('uses an address of the company only while its DNS says so, and goes back to 
     expect(app(SenderDomains::class)->observe())->toBe(1)->and(app(SenderDomains::class)->observe())->toBe(0)
         ->and(app(Emails::class)->sender($draft, 'auth'))->toBe(['no-reply@platform.example', 'The Platform'])
         ->and(array_column(auditPayloads('branding.sender_state_changed'), 'new_state'))->toBe(['verified', 'lapsed'])
-        ->and(outboxPayloads('branding.sender_state_changed'))->toHaveCount(2);
+        ->and(waitingEvents('branding.sender_state_changed'))->toHaveCount(2);
 
     // An address book that does not answer says nothing about the address.
     brandDns(array_map(static fn (): ?array => null, brandRecords('mail.selam.example')));

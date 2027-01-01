@@ -21,15 +21,15 @@ not give is the step to the live system: this branch ends in an open pull reques
 
 ## 2. What is new in the code
 
-| Part | Where |
-|---|---|
-| Settings pages, four eyes, start list | `app/Domain/Settings`, `resources/js/Pages/Admin/Settings` |
-| Configuration file | `app/Domain/Settings/Transfer`, `app/Jobs/Settings/RunImport.php`, `php artisan configuration:file` |
-| Modules, switches, parked work, stop page | `app/Domain/Modules`, `app/Support/Flags` |
-| Look, checks, pictures, senders, e-mails | `app/Domain/Branding`, `app/Mail`, `resources/views/mail` |
-| Languages, own texts, hits | `app/Domain/Translations`, `app/Support/I18n` |
-| Notification gate, preferences, delivery | `app/Domain/Notifications` |
-| Sweep of every page | `tests/Browser/theme-sweep.spec.ts`, `tests/Browser/support/surfaces.json` |
+| Part                                      | Where                                                                                               |
+| ----------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| Settings pages, four eyes, start list     | `app/Domain/Settings`, `resources/js/Pages/Admin/Settings`                                          |
+| Configuration file                        | `app/Domain/Settings/Transfer`, `app/Jobs/Settings/RunImport.php`, `php artisan configuration:file` |
+| Modules, switches, parked work, stop page | `app/Domain/Modules`, `app/Support/Flags`                                                           |
+| Look, checks, pictures, senders, e-mails  | `app/Domain/Branding`, `app/Mail`, `resources/views/mail`                                           |
+| Languages, own texts, hits                | `app/Domain/Translations`, `app/Support/I18n`                                                       |
+| Notification gate, preferences, delivery  | `app/Domain/Notifications`                                                                          |
+| Sweep of every page                       | `tests/Browser/theme-sweep.spec.ts`, `tests/Browser/support/surfaces.json`                          |
 
 Tables, all with row protection and column grants: `pending_changes`, `tenant_feature_flags`,
 `parked_module_work`, `tenant_languages`, `translation_overrides`, `translation_hits`, `brand_assets`,
@@ -40,6 +40,7 @@ Tables, all with row protection and column grants: `pending_changes`, `tenant_fe
 ## 3. Decisions
 
 **Settings**
+
 - What a page needs to know about a key stands beside the key in `registries/settings.php` (`ui`). A key that
   says nothing is placed by its name and drawn by its type, so a key of a later document is on a page on its first day.
 - "Channels" is a group of its own. Document 16 names fourteen groups; the Telegram and web chat keys fit none of them.
@@ -49,6 +50,7 @@ Tables, all with row protection and column grants: `pending_changes`, `tenant_fe
 - The company's name is one value, `tenant.company_name`; the look has its own `product_name`.
 
 **Switches**
+
 - Thirteen modules, all on at first. Copilot and Chatbot need the Knowledge Base.
 - Off means: no menu row, no surface, every door answers `feature_disabled`, new work is parked whole and
   let through in order afterwards. ADR 0061.
@@ -59,6 +61,7 @@ Tables, all with row protection and column grants: `pending_changes`, `tenant_fe
 - `messaging.hold_all_sends` holds every channel; `sms.hold_all_sends` stays for SMS alone.
 
 **Languages and texts**
+
 - Own wording lies over the shipped text of the same language, in every hop of the fallback chain.
 - Texts with a legal duty (responsible gaming, opt-out) are locked in the text table and edited in their own editor.
 - A language can be shown to customers only when the company's own texts exist in it. The platform's own texts
@@ -66,6 +69,7 @@ Tables, all with row protection and column grants: `pending_changes`, `tenant_fe
 - Oromo is in the list of languages, off everywhere, with no translation yet.
 
 **Look**
+
 - One accent color; the dark theme is worked out from it. The meaning colors (danger, warning, good) cannot be changed.
 - The contrast check has no way past it (N-18). An unreadable color is refused with the nearest one that reads.
 - E-mails are drawn when they are sent, one layout with one body each, and can be held at a version. If the layout
@@ -76,6 +80,7 @@ Tables, all with row protection and column grants: `pending_changes`, `tenant_fe
 - Only the Ethiopic font file is in the repository. The list of Latin fonts names fonts of the system until the files are there.
 
 **Notifications**
+
 - Choice of the person, else standard of the role, else of the platform. A mandate cannot be switched off and falls
   back from SMS to e-mail to the bell.
 - The quick mute silences e-mail, SMS and the desktop; the bell still counts.
@@ -83,27 +88,43 @@ Tables, all with row protection and column grants: `pending_changes`, `tenant_fe
 - If the gate cannot read the preferences, the bell gets the notice: nothing is lost in silence.
 
 **Configuration file**
+
 - Signed; a file that was changed by hand is refused. Secrets, people's own choices, stops and what the platform
   holds are never in it. Nothing is removed by an import, and the look goes into the draft only. ADR 0063.
 
 **Smaller duties**
+
 - A staff picture is put up by the person, seen by colleagues, never by customers.
 - The quality criteria and the review checklist are ordinary settings now (`ai.qa.rubric`, `kb.review.checklist`);
   the file that stood in for the criteria is gone.
 
+**From the second look over the checklist**
+
+- From which addresses a role may sign in (document 02, SEC-05) stands on the page "Security". Nobody can shut
+  themselves out with it, and it waits for a second person when the company wants two.
+- The stop page opens with any one of the three rights it uses. Each control still asks for its own.
+- The pages for switches and stops look again every 15 seconds: two people may work on one incident.
+- When the choices of a person could not be read, the bell gets the notice at once and the e-mail is tried again
+  for some hours. Before, it was lost.
+- Two e-mails have a template and are sent by nobody yet: the one for a resolved ticket (a customer has no e-mail
+  address here) and the one for a scheduled report (document 15). The dialog before a publish does not count them.
+- Budgets in `SettingsBudgetsTest` are asserted five times over in CI, whose machines are slower and shared;
+  `PERF_BUDGETS_ENFORCE=1` asserts them as they are written.
+
 **Left out, on purpose**
+
 - A company's own web address for the staff app (§19 names it as later work).
 - MJML: document 16 names it as one way; plain templates with inline styles do the same without a new dependency.
 
 ## 4. Where documents 15, 16 and 17 meet
 
-| Place | What to do when they join |
-|---|---|
-| `registries/*.php`, `lang/*` | Each document adds its own block at the end. Both sides stay. |
-| Reports module card | `ModuleUsage` counts nothing for reports yet. Document 15 adds the number of saved reports there. The routes `reports.*` are switched by the module already. |
-| Scheduled reports | Document 15 announces a finished report with its own event; `NotificationGate` delivers it. The family for it is the one line to add in `registries/notification-families.php`. |
-| Audit log page (document 17) | An import and a published look link to their entries by the entry's id (`AuditLogger::last()`). |
-| Retention settings (document 17) | They are on the Files page and carry the note about legal hold. New keys of document 17 appear there without a change. |
+| Place                            | What to do when they join                                                                                                                                                       |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `registries/*.php`, `lang/*`     | Each document adds its own block at the end. Both sides stay.                                                                                                                   |
+| Reports module card              | `ModuleUsage` counts nothing for reports yet. Document 15 adds the number of saved reports there. The routes `reports.*` are switched by the module already.                    |
+| Scheduled reports                | Document 15 announces a finished report with its own event; `NotificationGate` delivers it. The family for it is the one line to add in `registries/notification-families.php`. |
+| Audit log page (document 17)     | The rows of an import result get their link when that page exists. An import and a published look link to their entries by the entry's id (`AuditLogger::last()`).              |
+| Retention settings (document 17) | They are on the Files page and carry the note about legal hold. New keys of document 17 appear there without a change.                                                          |
 
 **Order to join:** 15, then 16, then 17. Document 16 reads what 15 counts, and 17 reads everything's entries.
 Any order works; the later one takes main in and keeps both sides of the shared files.
