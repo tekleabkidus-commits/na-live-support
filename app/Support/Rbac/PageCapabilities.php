@@ -49,6 +49,7 @@ final class PageCapabilities
         'Workflow/Hub' => ['automation.rules.view', 'sla.policies.view', 'forms.view', 'fields.manage', 'macros.personal.manage', 'settings.view'],
         'Workflow/Rules' => ['automation.rules.view', 'automation.rules.edit', 'automation.rules.activate'],
         'Workflow/RuleEditor' => ['automation.rules.view', 'automation.rules.edit', 'automation.rules.activate'],
+        'Workflow/Webhooks' => ['automation.rules.view', 'settings.edit'],
         'Workflow/Sla' => ['sla.policies.view', 'sla.policies.edit'],
         'Workflow/Hours' => ['sla.policies.view', 'sla.policies.edit'],
         'Workflow/Macros' => ['macros.personal.manage', 'macros.shared.manage'],
