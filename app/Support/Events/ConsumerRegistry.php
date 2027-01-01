@@ -229,8 +229,9 @@ final class ConsumerRegistry
         'message.delivered' => [ConversationSignalConsumer::class],
         'message.failed' => [ConversationSignalConsumer::class, ListProjectorConsumer::class],
         'message.canceled' => [ConversationSignalConsumer::class, ListProjectorConsumer::class],
-        'message.edited' => [ConversationSignalConsumer::class],
-        'message.deleted' => [ConversationSignalConsumer::class],
+        // The projector: the row's last message and the words in search are the present ones (Doc 04 BR-03).
+        'message.edited' => [ConversationSignalConsumer::class, ListProjectorConsumer::class],
+        'message.deleted' => [ConversationSignalConsumer::class, ListProjectorConsumer::class],
         'note.added' => [ConversationSignalConsumer::class],
         // Doc 04 FR-15: the reply that newer ones may pass says so in the open conversation.
         'conversation.lane_skipped' => [ConversationSignalConsumer::class],

@@ -220,3 +220,21 @@ it('C-10: a customer\'s message, a note, a message of another chat and another c
     bindTenant($tenant);
     expect($reply->refresh()->body)->toBe('You get 2,500 birr');
 });
+
+it('the list of conversations follows: a changed reply shows its new words in every row of the chat, one that was taken back shows none', function (): void {
+    [$tenant, $conversation, $agent, , $reply] = sentReplyScene();
+    [$older] = inboxTicketRow($tenant->identifier(), $conversation, 'closed');
+    $rows = fn (): array => DB::table('ticket_list_items')->where('conversation_id', $conversation->identifier())->pluck('snippet')->unique()->values()->all();
+    foreach (DB::table('tickets')->where('conversation_id', $conversation->identifier())->pluck('id') as $id) {
+        app(App\Domain\Inbox\ReadModels\ListProjector::class)->recomputeTicket($id);
+    }
+    expect(DB::table('ticket_list_items')->where('ticket_id', $older->identifier())->exists())->toBeTrue()->and($rows())->toBe(['You get 2,500 birr']);
+
+    changeReply($agent, $reply, 'You get 3,500 birr')->assertOk();
+    runListProjector(relayOutboxRow('message.edited'));
+    expect($rows())->toBe(['You get 3,500 birr']);
+
+    changeReply($agent, $reply, null)->assertOk();
+    runListProjector(relayOutboxRow('message.deleted'));
+    expect($rows())->not->toContain('You get 3,500 birr')->not->toContain('You get 2,500 birr');
+});

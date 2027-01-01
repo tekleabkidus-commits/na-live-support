@@ -98,7 +98,7 @@ final class IndexSearchDocuments implements ShouldQueue
 
         if ($this->messageId !== null) {
             /** @var object{id: string, body: string|null, kind: string}|null $message */
-            $message = DB::table('messages')->where('id', $this->messageId)
+            $message = DB::table('messages')->where('id', $this->messageId)->whereNull('deleted_at')
                 ->select(['id', 'body', 'kind'])->first();
 
             // Notes never index (N-04's posture: internal content stays out

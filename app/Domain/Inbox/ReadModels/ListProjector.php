@@ -129,6 +129,18 @@ final class ListProjector
             return;
         }
 
+        // Doc 04 FR-21/FR-22, BR-03: every row of the chat shows its last message, and search holds the words.
+        if (in_array($name, ['message.edited', 'message.deleted'], true)) {
+            foreach (DB::table('ticket_list_items')->where('conversation_id', self::str($payload, 'conversation_id'))->pluck('ticket_id')->all() as $ticketId) {
+                if (is_string($ticketId)) {
+                    $this->recomputeTicket($ticketId);
+                }
+            }
+            dispatch(new \App\Jobs\Inbox\RefreshMessageDocument($event->tenant_id, self::str($payload, 'message_id')));
+
+            return;
+        }
+
         $this->rescueFlags->settle($event->id, $name, $payload); // before the rows are read: the Rescue list follows the flag
         $affected = $this->affectedTicketIds($name, $payload);
         foreach ($affected as $ticketId) {
