@@ -92,7 +92,7 @@ function tamper(Tenant $tenant, string $sql, array $bindings = []): int
     });
 }
 
-function auditRows(Tenant $tenant, string $table): Illuminate\Database\Query\Builder
+function auditTable(Tenant $tenant, string $table): Illuminate\Database\Query\Builder
 {
     return DB::connection('pgsql_platform')->table($table)->where('tenant_id', $tenant->identifier());
 }

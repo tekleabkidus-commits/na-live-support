@@ -52,14 +52,14 @@ it('FR-12/R-04: the nightly sample always takes the newest sealed day and at lea
     auditDays($this->tenant, ['2026-10-20' => 1, '2026-11-19' => 2]);
     advanceChain($this->tenant);
     asPlatformWorker(static fn () => Artisan::call('audit:verify-sample'));
-    $check = auditRows($this->tenant, 'audit_verifications')->where('trigger', 'nightly')->sole();
+    $check = auditTable($this->tenant, 'audit_verifications')->where('trigger', 'nightly')->sole();
     expect($check->status)->toBe('ok')->and($check->day_to)->toBe('2026-11-19')->and($check->days_checked)->toBeGreaterThanOrEqual(2);
 
     tamper($this->tenant, "DELETE FROM audit_log WHERE occurred_at >= '2026-11-19' AND payload->>'number' = '1'");
     expect(asPlatformWorker(static fn (): int => Artisan::call('audit:verify-sample')))->toBe(1);
-    $broken = auditRows($this->tenant, 'audit_verifications')->where('status', 'mismatch')->first();
+    $broken = auditTable($this->tenant, 'audit_verifications')->where('status', 'mismatch')->first();
     expect($broken->break_day)->toBe('2026-11-19')
-        ->and(auditRows($this->tenant, 'audit_log')->where('action_key', 'audit.verify.mismatch')->exists())->toBeTrue();
+        ->and(auditTable($this->tenant, 'audit_log')->where('action_key', 'audit.verify.mismatch')->exists())->toBeTrue();
 });
 
 it('FR-13: when several days are broken, each one says so, has its own alarm, and is good again only after a good check of that day', function (): void {
@@ -70,7 +70,7 @@ it('FR-13: when several days are broken, each one says so, has its own alarm, an
     $run = fn (string $from, string $to): int => asPlatformWorker(fn (): int => Artisan::call('audit:verify', ['tenant' => $this->tenant->identifier(), 'from' => $from, 'to' => $to]));
     $states = fn (): array => asTenant($this->tenant, static fn (): array => array_column(app(App\Domain\Audit\Reading\SealStates::class)->of(['2026-11-15', '2026-11-16', '2026-11-17']), 'state'));
     expect($run('2026-11-15', '2026-11-17'))->toBe(1)->and($states())->toBe(['mismatch', 'sealed', 'mismatch'])
-        ->and(auditRows($this->tenant, 'audit_log')->where('action_key', 'audit.verify.mismatch')->pluck('payload')->map(static fn (string $p): string => json_decode($p, true)['day'])->sort()->values()->all())->toBe(['2026-11-15', '2026-11-17']);
+        ->and(auditTable($this->tenant, 'audit_log')->where('action_key', 'audit.verify.mismatch')->pluck('payload')->map(static fn (string $p): string => json_decode($p, true)['day'])->sort()->values()->all())->toBe(['2026-11-15', '2026-11-17']);
     tamper($this->tenant, "UPDATE audit_log SET entity = 'ticket' WHERE occurred_at < '2026-11-16'");
     expect($run('2026-11-15', '2026-11-15'))->toBe(0)->and($states())->toBe(['sealed', 'sealed', 'mismatch'])
         ->and(fn () => app(App\Support\Operations\AuditChecks::class)->all()[0]->run())->not->toBeNull();
@@ -83,7 +83,7 @@ it('FR-12: an entry that somebody removes before it is linked breaks its day, wi
     Log::spy();
     advanceChain($this->tenant);
     Log::shouldHaveReceived('critical')->withArgs(static fn (string $message, array $context): bool => $message === 'AUDIT CHAIN MISMATCH' && $context['day'] === '2026-11-18')->once();
-    expect(auditRows($this->tenant, 'audit_log')->where('action_key', 'audit.verify.mismatch')->count())->toBe(1);
+    expect(auditTable($this->tenant, 'audit_log')->where('action_key', 'audit.verify.mismatch')->count())->toBe(1);
     $day = verifyChain($this->tenant, '2026-11-18')['days'][0];
     expect($day['status'])->toBe('mismatch')->and($day['break'])->toMatchArray(['kind' => 'entry_missing', 'position' => 2]);
 });
@@ -94,7 +94,7 @@ it('T-04/FS-04: a seal goes to the outside anchor with hashes only; one that is 
     auditDays($this->tenant, ['2026-11-18' => 2]);
     Http::fakeSequence('anchor.example/*')->pushStatus(503)->push(['reference' => 'receipt-1'])->push(['reference' => 'receipt-2']);
     advanceChain($this->tenant);
-    $anchors = fn () => auditRows($this->tenant, 'audit_anchors')->orderBy('day');
+    $anchors = fn () => auditTable($this->tenant, 'audit_anchors')->orderBy('day');
     expect($anchors()->pluck('status', 'day')->all())->toBe(['2026-11-18' => 'waiting', '2026-11-19' => 'waiting']);
     $run = static fn (): string => asPlatformWorker(static function (): string {
         Artisan::call('audit:anchor');
@@ -113,7 +113,7 @@ it('T-04/FS-04: a seal goes to the outside anchor with hashes only; one that is 
     expect($anchors()->pluck('reference')->all())->toEqualCanonicalizing(['receipt-1', 'receipt-2']);
 
     Http::assertSent(function (Request $request): bool {
-        $hash = auditRows($this->tenant, 'audit_day_seals')->where('day', $request['day'])->value('seal_hash');
+        $hash = auditTable($this->tenant, 'audit_day_seals')->where('day', $request['day'])->value('seal_hash');
 
         return array_keys($request->data()) === ['tenant', 'day', 'seal_hash'] && $request['seal_hash'] === $hash && $request->hasHeader('Authorization', 'Bearer fixture-token')
             && $request->hasHeader('Idempotency-Key', $this->tenant->identifier().'-'.$request['day']);
@@ -125,7 +125,7 @@ it('T-04: without an anchor nothing waits, and no address without https is writt
     $this->tenant = auditCompany('2026-11-19');
     auditDays($this->tenant, ['2026-11-19' => 1]);
     advanceChain($this->tenant);
-    expect(auditRows($this->tenant, 'audit_anchors')->count())->toBe(0);
+    expect(auditTable($this->tenant, 'audit_anchors')->count())->toBe(0);
 
     config(['audit.anchor.http.endpoint' => 'http://anchor.example/seals']);
     Http::fake();

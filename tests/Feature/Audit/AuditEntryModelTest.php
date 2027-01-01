@@ -152,10 +152,10 @@ it('FR-05/EC-11: a high entry reaches the security feed through the outbox, with
             auditEntry('audit.hold.created', ['scope' => 'tenant', 'reason' => 'Fixture secret reason'], User('Hold Fixture'), entity: 'audit_hold');
         });
         commitFixtures();
-        expect(auditRows($tenant, 'outbox')->where('name', 'audit.high_visibility_recorded')->count())->toBe(0); // written, not told yet
+        expect(auditTable($tenant, 'outbox')->where('name', 'audit.high_visibility_recorded')->count())->toBe(0); // written, not told yet
         advanceChain($tenant, now('UTC')->toDateString());
 
-        $events = auditRows($tenant, 'outbox')->where('name', 'audit.high_visibility_recorded')->get();
+        $events = auditTable($tenant, 'outbox')->where('name', 'audit.high_visibility_recorded')->get();
         expect($events)->toHaveCount(1)->and($events[0]->payload)->not->toContain('secret');
 
         Log::spy();

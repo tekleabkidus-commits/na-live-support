@@ -172,10 +172,10 @@ it('FR-12/FR-06: an export that finds a broken day raises the alarm, says which 
         };
         $files = exportFiles($tenant, $export(['from' => '2025-01-10', 'to' => '2026-11-19', 'actor_type' => 'system']));
         expect(json_decode($files['parameters.json'], true)['days_not_checked'])->toBe(['from' => '2025-01-10', 'before' => '2025-10-16'])->and($files['report.html'])->toContain('Not checked in this report')
-            ->and(auditRows($tenant, 'audit_access_counts')->pluck('high_entries')->all())->toBe([1])
-            ->and(auditRows($tenant, 'audit_log')->where('action_key', 'audit.verify.mismatch')->count())->toBe(0);
+            ->and(auditTable($tenant, 'audit_access_counts')->pluck('high_entries')->all())->toBe([1])
+            ->and(auditTable($tenant, 'audit_log')->where('action_key', 'audit.verify.mismatch')->count())->toBe(0);
         $export(['from' => '2025-01-10', 'to' => '2025-01-11']);
-        expect(auditRows($tenant, 'audit_log')->where('action_key', 'audit.verify.mismatch')->count())->toBe(1);
+        expect(auditTable($tenant, 'audit_log')->where('action_key', 'audit.verify.mismatch')->count())->toBe(1);
     } finally {
         cleanupTenants([$tenant->identifier()]);
     }

@@ -22,7 +22,7 @@ it('AC-03/FR-12: links every entry in order, seals each closed day, and the chec
         $done = advanceChain($tenant);
         expect($done)->toBe(['linked' => 10, 'sealed' => 3, 'busy' => false]);
 
-        $seals = auditRows($tenant, 'audit_day_seals')->orderBy('day')->get();
+        $seals = auditTable($tenant, 'audit_day_seals')->orderBy('day')->get();
         // EC-02: the day without entries has a seal too.
         expect($seals->pluck('entry_count', 'day')->all())->toBe(['2026-11-17' => 3, '2026-11-18' => 0, '2026-11-19' => 5])
             ->and($seals[1]->prev_seal_hash)->toBe($seals[0]->seal_hash)->and($seals[2]->prev_seal_hash)->toBe($seals[1]->seal_hash);
@@ -41,7 +41,7 @@ it('AC-03/FR-12: a change by somebody with full power over the database is found
     try {
         auditDays($tenant, ['2026-11-18' => 6, '2026-11-19' => 4]);
         advanceChain($tenant);
-        $link = auditRows($tenant, 'audit_chain')->where('chain_day', '2026-11-18')->where('position', 4)->first();
+        $link = auditTable($tenant, 'audit_chain')->where('chain_day', '2026-11-18')->where('position', 4)->first();
         expect($attack($tenant, $link))->toBeGreaterThan(0);
 
         $report = verifyChain($tenant, '2026-11-18', '2026-11-19');
@@ -49,7 +49,7 @@ it('AC-03/FR-12: a change by somebody with full power over the database is found
             ->and($report['days'][0]['break']['kind'])->toBe($kind)->and($report['days'][0]['break']['position'])->toBe($position)
             // The untouched day is still good, except where the day before it was sealed again.
             ->and($report['days'][1]['status'])->toBe($what === 'the seal' ? 'mismatch' : 'ok');
-        expect(auditRows($tenant, 'audit_verifications')->where('status', 'mismatch')->value('break_position'))->toBe($position);
+        expect(auditTable($tenant, 'audit_verifications')->where('status', 'mismatch')->value('break_position'))->toBe($position);
     } finally {
         cleanupTenants([$tenant->identifier()]);
     }
@@ -89,13 +89,13 @@ it('NFR-05/FS-01: a writer that is killed in the middle leaves no gap and no dou
         for ($i = 0; $i < 2; $i++) {
             expect(fn () => advanceChain($tenant))->toThrow(RuntimeException::class, 'killed');
         }
-        expect(auditRows($tenant, 'audit_chain')->count())->toBe(0)->and(auditRows($tenant, 'audit_chain_pending')->count())->toBe(200);
+        expect(auditTable($tenant, 'audit_chain')->count())->toBe(0)->and(auditTable($tenant, 'audit_chain_pending')->count())->toBe(200);
 
         advanceChain($tenant);
-        expect(auditRows($tenant, 'audit_chain')->count())->toBe(200)
-            ->and(auditRows($tenant, 'audit_chain')->distinct()->count('audit_id'))->toBe(200)
-            ->and(auditRows($tenant, 'audit_chain_pending')->count())->toBe(0)
-            ->and(auditRows($tenant, 'audit_chain')->max('position'))->toBe(200)
+        expect(auditTable($tenant, 'audit_chain')->count())->toBe(200)
+            ->and(auditTable($tenant, 'audit_chain')->distinct()->count('audit_id'))->toBe(200)
+            ->and(auditTable($tenant, 'audit_chain_pending')->count())->toBe(0)
+            ->and(auditTable($tenant, 'audit_chain')->max('position'))->toBe(200)
             ->and(verifyChain($tenant, '2026-11-19')['status'])->toBe('ok');
     } finally {
         cleanupTenants([$tenant->identifier()]);
@@ -129,7 +129,7 @@ it('EC-01: an entry that is committed after its day was sealed is linked into th
         auditDays($tenant, ['2026-11-18' => 1, '2026-11-19' => 1]);
         advanceChain($tenant);
 
-        expect(auditRows($tenant, 'audit_chain')->orderBy('chain_day')->orderBy('position')->pluck('chain_day')->all())->toBe(['2026-11-18', '2026-11-18', '2026-11-19', '2026-11-19'])
+        expect(auditTable($tenant, 'audit_chain')->orderBy('chain_day')->orderBy('position')->pluck('chain_day')->all())->toBe(['2026-11-18', '2026-11-18', '2026-11-19', '2026-11-19'])
             ->and(verifyChain($tenant, '2026-11-18', '2026-11-19')['status'])->toBe('ok');
     } finally {
         cleanupTenants([$tenant->identifier()]);
@@ -164,7 +164,7 @@ it('EC-07: during a change of the canonical form both forms are written, checked
         auditDays($tenant, ['2026-11-19' => 2]);
         advanceChain($tenant);
 
-        $seals = auditRows($tenant, 'audit_day_seals')->orderBy('day')->get()->map(fn ($s) => [$s->canon_version, $s->next_version, $s->next_final_hash !== null])->all();
+        $seals = auditTable($tenant, 'audit_day_seals')->orderBy('day')->get()->map(fn ($s) => [$s->canon_version, $s->next_version, $s->next_final_hash !== null])->all();
         expect($seals)->toBe([[1, null, false], [1, 2, true], [2, null, false]])
             ->and(verifyChain($tenant, '2026-11-17', '2026-11-19')['status'])->toBe('ok');
 
@@ -209,11 +209,11 @@ it('D-4: entries from before the chain are linked by the first run, and their se
         tamper($tenant, 'DELETE FROM audit_chain_pending');  // as they were before the trigger existed
         advanceChain($tenant);
 
-        $seals = auditRows($tenant, 'audit_day_seals')->orderBy('day')->get();
+        $seals = auditTable($tenant, 'audit_day_seals')->orderBy('day')->get();
         expect($seals)->toHaveCount(10)->and($seals->where('retroactive', true)->count())->toBe(9)->and($seals->last()->retroactive)->toBeFalse()
             ->and(verifyChain($tenant, '2026-11-10', '2026-11-19'))->toMatchArray(['status' => 'ok', 'entries_checked' => 3]);
         // The feed is for news: old entries are not told again.
-        expect(auditRows($tenant, 'outbox')->where('name', 'audit.high_visibility_recorded')->count())->toBe(0);
+        expect(auditTable($tenant, 'outbox')->where('name', 'audit.high_visibility_recorded')->count())->toBe(0);
     } finally {
         cleanupTenants([$tenant->identifier()]);
     }
@@ -225,7 +225,7 @@ it('D-4: a company that was made on the day of the upgrade, before it, is linked
         auditDays($tenant, [now('UTC')->toDateString() => 2]);
         tamper($tenant, 'DELETE FROM audit_chain_pending');
         expect(runScheduledCommand('audit:chain', ['--now' => true]))->toBe(0)
-            ->and(auditRows($tenant, 'audit_chain')->count())->toBe(2)->and(auditRows($tenant, 'audit_chain_pending')->count())->toBe(0);
+            ->and(auditTable($tenant, 'audit_chain')->count())->toBe(2)->and(auditTable($tenant, 'audit_chain_pending')->count())->toBe(0);
     } finally {
         cleanupTenants([$tenant->identifier()]);
     }
@@ -242,7 +242,7 @@ it('NFR-03: the schedule gives every company with open work its own job on the a
         Queue::assertNotPushed(AdvanceAuditChain::class, fn (AdvanceAuditChain $job): bool => $job->companyId === $new->identifier());
 
         expect(runScheduledCommand('audit:chain', ['--now' => true]))->toBe(0)
-            ->and(auditRows($busy, 'audit_day_seals')->count())->toBe(3);
+            ->and(auditTable($busy, 'audit_day_seals')->count())->toBe(3);
     } finally {
         cleanupTenants([$busy->identifier(), $new->identifier()]);
     }

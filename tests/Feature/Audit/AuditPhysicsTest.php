@@ -79,7 +79,7 @@ it('FR-07/FR-10: the entries from before this document get their class and their
         });
         $migration = require database_path('migrations/2027_01_01_170100_audit_entry_model.php');
         DB::usingConnection('pgsql_migrator', static fn () => DB::transaction(static fn () => (new ReflectionMethod($migration, 'classify'))->invoke($migration, $tenant->identifier())));
-        $rows = auditRows($tenant, 'audit_log')->whereIn('id', $ids)->get(['id', 'visibility', 'secondary_objects'])->keyBy('id');
+        $rows = auditTable($tenant, 'audit_log')->whereIn('id', $ids)->get(['id', 'visibility', 'secondary_objects'])->keyBy('id');
         expect(array_map(static fn (string $id): string => $rows[$id]->visibility, $ids))->toBe(['role' => 'high', 'moved' => 'standard', 'secret' => 'high', 'plain' => 'standard'])
             ->and(json_decode($rows[$ids['moved']]->secondary_objects, true))->toEqual([['id' => $customer, 'type' => 'customer']])
             ->and($rows[$ids['role']]->secondary_objects)->toBeNull();

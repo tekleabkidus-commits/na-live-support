@@ -65,14 +65,14 @@ it('FR-10/FR-11: old entries go, held ones and those of a company that keeps the
             }
             asTenant($longer, fn () => app(SettingsRepository::class)->set('audit.retention.months', 120));
             commitFixtures();
-            $one = auditRows($held, 'audit_log')->orderBy('occurred_at')->first();
+            $one = auditTable($held, 'audit_log')->orderBy('occurred_at')->first();
             holdBy($held, ['scope' => 'object', 'object_type' => 'ticket', 'object_id' => $one->entity_id]);
 
             // First only a look: nothing goes.
-            expect(retention(dryRun: true)[0])->toMatchArray(['removed' => 9, 'kept' => 1])->and(auditRows($plain, 'audit_log')->count())->toBe(5);
+            expect(retention(dryRun: true)[0])->toMatchArray(['removed' => 9, 'kept' => 1])->and(auditTable($plain, 'audit_log')->count())->toBe(5);
 
             expect(retention()[0]['companies'])->toEqualCanonicalizing([$plain->identifier() => ['removed' => 5, 'held' => 0], $held->identifier() => ['removed' => 4, 'held' => 1]]);
-            $old = fn (Tenant $t): int => auditRows($t, 'audit_log')->where('occurred_at', '<', '2020-07-01')->count();
+            $old = fn (Tenant $t): int => auditTable($t, 'audit_log')->where('occurred_at', '<', '2020-07-01')->count();
             expect($old($plain))->toBe(0)->and($old($longer))->toBe(5)->and($old($held))->toBe(1);
 
             // The check knows what retention removed, and still finds what somebody else changes.
@@ -83,7 +83,7 @@ it('FR-10/FR-11: old entries go, held ones and those of a company that keeps the
             expect(verifyChain($held, '2020-06-10')['days'][0]['break']['kind'])->toBe('entry_missing');
 
             // The run is on the record, per company.
-            expect(json_decode((string) auditRows($plain, 'audit_log')->where('action_key', 'audit.retention.executed')->value('payload'), true))->toMatchArray(['before' => '2020-07-01', 'entries_removed' => 5]);
+            expect(json_decode((string) auditTable($plain, 'audit_log')->where('action_key', 'audit.retention.executed')->value('payload'), true))->toMatchArray(['before' => '2020-07-01', 'entries_removed' => 5]);
             // The rebuilt month is as closed as the one before it.
             expect(DB::connection('pgsql_migrator')->scalar("SELECT has_table_privilege('app', 'audit_log_2020_06', 'INSERT, UPDATE, DELETE')"))->toBeFalse()
                 ->and(retention())->toBe([]);
@@ -107,7 +107,7 @@ it('EC-03: a hold made between the count and the drop wins: the check stands ins
                 }
             });
             expect(retention()[0]['companies'][$tenant->identifier()])->toBe(['removed' => 0, 'held' => 3])
-                ->and($made)->toBeTrue()->and(auditRows($tenant, 'audit_log')->where('occurred_at', '<', '2020-07-01')->count())->toBe(3);
+                ->and($made)->toBeTrue()->and(auditTable($tenant, 'audit_log')->where('occurred_at', '<', '2020-07-01')->count())->toBe(3);
         });
     } finally {
         cleanupTenants([$tenant->identifier()]);
