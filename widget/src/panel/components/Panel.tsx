@@ -22,7 +22,8 @@ import { lazy, Suspense } from 'preact/compat';
 import type { WidgetApi } from '../api';
 import { Composer } from './Composer';
 import { Home } from './Home';
-import { lightbox, Thread } from './Thread';
+import { lightbox } from './Media';
+import { Thread } from './Thread';
 
 interface Props {
     onClose: () => void;

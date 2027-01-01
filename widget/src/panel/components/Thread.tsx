@@ -1,6 +1,5 @@
 import type { FunctionComponent } from 'preact';
 import { useLayoutEffect, useRef } from 'preact/hooks';
-import { signal } from '@preact/signals';
 import { t } from '../i18n';
 import {
     config,
@@ -12,7 +11,7 @@ import {
     messages,
 } from '../state';
 import type { Message } from '../types';
-import { Player } from './Player';
+import { MediaItem } from './Media';
 
 function dayLabel(iso: string): string {
     const d = new Date(iso);
@@ -48,51 +47,6 @@ function glyph(m: Message): { text: string; label: string } | null {
     if (state === 'sent') return { text: '✓', label: t('messages.sent') };
     return { text: '…', label: t('messages.sending') };
 }
-
-/** D15/G06: a clean image is a thumbnail that opens the themed lightbox; a document is a card; pending/blocked are labeled, never a broken icon. */
-export const lightbox = signal<{ url: string; alt: string } | null>(null);
-const MediaItem: FunctionComponent<{ item: Message['media'][number] }> = ({ item }) => {
-    if (item.scan !== 'clean' || !item.url) {
-        return (
-            <span
-                class="nlw-media-state"
-                data-role="media-state"
-                data-scan={item.scan ?? 'pending'}
-            >
-                {item.scan === 'pending' || item.scan === 'scanning'
-                    ? t('media.checking')
-                    : t('media.blocked')}
-            </span>
-        );
-    }
-    if (item.kind === 'photo') {
-        return (
-            <button
-                type="button"
-                class="nlw-media-thumb"
-                data-role="media"
-                onClick={() =>
-                    (lightbox.value = { url: item.url ?? '', alt: t('a11y.attachment') })
-                }
-            >
-                <img src={item.url} alt={t('a11y.attachment')} loading="lazy" />
-            </button>
-        );
-    }
-    if (item.kind === 'voice') {
-        return (
-            <span data-role="media" data-kind="voice">
-                <Player url={item.url} seconds={item.duration_seconds ?? null} />
-            </span>
-        );
-    }
-    return (
-        <a class="nlw-media-doc" data-role="media" href={item.url} target="_blank" rel="noopener">
-            <span aria-hidden="true">▤</span> {item.name ?? item.mime ?? item.kind ?? ''}{' '}
-            {item.bytes ? '· ' + Math.round(item.bytes / 1024) + ' KB' : ''}
-        </a>
-    );
-};
 
 const Bubble: FunctionComponent<{ m: Message }> = ({ m }) => {
     const g = glyph(m);

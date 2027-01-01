@@ -64,6 +64,16 @@ final class ArticleMedia
         return ['media_key' => $key, 'file' => $file, 'url' => $this->store->signedUrl($key, 'clean')];
     }
 
+    /** @return array{stream: resource, mime: string}|null */
+    public function open(string $mediaKey): ?array
+    {
+        $stream = $this->filesystems->disk($this->disk)->readStream($mediaKey);
+        $type = strtolower(pathinfo($mediaKey, PATHINFO_EXTENSION));
+
+        return $stream === null || ! in_array($type, self::EXTENSIONS, true) ? null
+            : ['stream' => $stream, 'mime' => 'image/'.($type === 'jpg' ? 'jpeg' : $type)];
+    }
+
     public function exists(string $mediaKey): bool
     {
         return $this->filesystems->disk($this->disk)->exists($mediaKey);

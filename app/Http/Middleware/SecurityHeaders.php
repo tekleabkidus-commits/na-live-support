@@ -45,10 +45,15 @@ final class SecurityHeaders
 
     /**
      * Doc 13 FR-16: a widget frame says here whether it records voice notes (bool). `true` lets that one document
-     * use the microphone and play a recording that is still on the device (`blob:`); `false` closes the microphone
-     * to it. Pages that do not say anything are answered as before.
+     * use the microphone; `false` closes the microphone to it. Pages that do not say anything are answered as before.
      */
     public const REQUEST_RECORDER_ATTRIBUTE = 'widget_recorder';
+
+    /**
+     * Doc 13 FR-16: `true` from the panel of the web chat. It fetches every file with the visitor's own headers, which
+     * an <img> cannot send, and shows what it got, and what is still on the device, from a `blob:` address of its own.
+     */
+    public const REQUEST_FETCHED_FILES_ATTRIBUTE = 'widget_fetched_files';
 
     /**
      * @param  Closure(Request): Response  $next
@@ -108,13 +113,14 @@ final class SecurityHeaders
         };
 
         $media = $this->configuredOrigins('security.csp.media_src');
+        $own = $request->attributes->get(self::REQUEST_FETCHED_FILES_ATTRIBUTE) === true ? ['blob:'] : [];
 
         return implode('; ', [
             "default-src 'self'",
             'script-src '.implode(' ', $script),
             'style-src '.implode(' ', $style),
-            implode(' ', ["img-src 'self' data:", ...$media]),
-            implode(' ', ["media-src 'self'", ...$media, ...($request->attributes->get(self::REQUEST_RECORDER_ATTRIBUTE) === true ? ['blob:'] : [])]),
+            implode(' ', ["img-src 'self' data:", ...$media, ...$own]),
+            implode(' ', ["media-src 'self'", ...$media, ...$own]),
             "font-src 'self'",
             'connect-src '.implode(' ', $connect),
             "object-src 'none'",

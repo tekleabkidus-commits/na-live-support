@@ -27,10 +27,6 @@ async function voiceOn(page: Page): Promise<void> {
         const response = await route.fetch();
         const headers = { ...response.headers() };
         headers['permissions-policy'] = 'microphone=(self)';
-        headers['content-security-policy'] = (headers['content-security-policy'] ?? '').replace(
-            "media-src 'self'",
-            "media-src 'self' blob:",
-        );
         await route.fulfill({ response, headers });
     });
     await page.route(/\/api\/widget\/v1\/config/, async (route) => {
@@ -120,7 +116,7 @@ test('FR-16: record, stop, listen, send — nothing leaves the device before Sen
     expect(uploads).toBe(1);
     const player = message.locator('[data-role=media][data-kind=voice] audio');
     await expect(player).toBeVisible({ timeout: 45000 }); // after the scan (Doc 04 SEC-04)
-    await expect(player).toHaveAttribute('src', /^\/api\/widget\/v1\/media\//);
+    await expect(player).toHaveAttribute('src', /^blob:/); // fetched by the panel: an <audio> cannot say who asks
     await expect(player).toHaveAttribute('aria-label', /^Voice note, \d+ seconds?$/);
     await expect
         .poll(() => player.evaluate((a: HTMLAudioElement) => a.readyState))
