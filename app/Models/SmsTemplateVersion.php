@@ -25,6 +25,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property \Carbon\CarbonImmutable $published_at
  * @property string $status_at_birth
  * @property string|null $note
+ * @property string|null $link_article_id the article {{link}} points to (ADR 0086)
  * @property \Carbon\CarbonImmutable $created_at
  */
 #[Fillable([
@@ -37,6 +38,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'published_by',
     'status_at_birth',
     'note',
+    'link_article_id',
 ])]
 final class SmsTemplateVersion extends Model implements TenantScoped
 {

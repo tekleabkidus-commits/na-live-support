@@ -112,23 +112,9 @@ final class KbHelpController extends Controller
      */
     public function media(string $articleId, string $file): \Symfony\Component\HttpFoundation\Response
     {
-        $servable = DB::table('kb_articles as a')
-            ->join('kb_article_variants as v', 'v.article_id', '=', 'a.id')
-            ->where('a.id', $articleId)->where('a.audience', 'public')->whereNull('a.deleted_at')
-            ->where('v.status', 'published')->exists();
-        if (! $servable) {
-            return ProblemDetails::response(ErrorCode::ResourceNotFound, 404, 'not found');
-        }
-        try {
-            $key = app(\App\Domain\Kb\Media\ArticleMedia::class)->key($articleId, $file);
-            if (! app(\App\Domain\Kb\Media\ArticleMedia::class)->exists($key)) {
-                return ProblemDetails::response(ErrorCode::ResourceNotFound, 404, 'not found');
-            }
+        $url = $this->help->mediaUrl($articleId, $file);
 
-            return new \Illuminate\Http\RedirectResponse(app(\App\Domain\Conversations\Media\MediaStore::class)->signedUrl($key, 'clean'), 302);
-        } catch (Throwable) {
-            return ProblemDetails::response(ErrorCode::ResourceNotFound, 404, 'not found');
-        }
+        return $url === null ? ProblemDetails::response(ErrorCode::ResourceNotFound, 404, 'not found') : new \Illuminate\Http\RedirectResponse($url, 302);
     }
 
     /** @return list<string> C-08: requested language → tenant default → en. */

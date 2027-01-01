@@ -371,7 +371,7 @@ final class ChatbotTurn
         $lines = array_map(function (string $ref) use ($language): string {
             $link = $this->citationLinks->forArticle($ref, $language);
 
-            return '📄 '.($link === null ? $ref : $link['url']);
+            return '📄 '.($link['customer_url'] ?? $ref);
         }, $citations);
 
         return $text."\n\n".implode("\n", $lines);

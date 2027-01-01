@@ -14,7 +14,7 @@ require_once __DIR__.'/../Ai/ChatbotTurnTest.php';
  * only) beside the decision; a ref with NO article row keeps the bare ref (the golden
  * suite's control); a handoff with no citation emits NOTHING (the negative control).
  */
-it('P2: a real article cites as 📄 /kb/cite/{article}/{version} + kb.article.cited_by_ai; a fixture ref stays bare; no citation → no event', function (): void {
+it('P2: a real article cites as 📄 {platform address}/kb/cite/{article}/{version} + kb.article.cited_by_ai; a fixture ref stays bare; no citation → no event', function (): void {
     [$tenantId, $customerId, $conversation] = turnTenant();
     activateTenant(App\Models\Tenant::query()->findOrFail($tenantId));
     $admin = kbActor(['kb.categories.manage', 'kb.articles.create', 'kb.articles.edit', 'kb.articles.publish'], 'admin');
@@ -31,7 +31,7 @@ it('P2: a real article cites as 📄 /kb/cite/{article}/{version} + kb.article.c
     turnInbound($tenantId, $conversation, $customerId, '[FIXTURE] how long does a telebirr deposit take?');
 
     $out = outboundBodies($conversation);
-    $expectedUrl = '/kb/cite/'.$a['article_id'].'/'.$published->json('version_id');
+    $expectedUrl = rtrim((string) config('app.url'), '/').'/kb/cite/'.$a['article_id'].'/'.$published->json('version_id');
     expect($out[0])->toContain('📄 '.$expectedUrl)->not->toContain('📄 '.$a['article_id']."\n");
     $event = DB::table('outbox')->where('name', 'kb.article.cited_by_ai')->first();
     expect($event)->not->toBeNull();

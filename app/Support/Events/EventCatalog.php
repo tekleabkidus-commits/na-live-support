@@ -876,7 +876,7 @@ final class EventCatalog
             'payload' => ['tenant_id', 'article_id', 'variant_id', 'version_id', 'language', 'surface', 'conversation_id'],
             'producers' => ['Doc10/UsageEvents'],
             'consumers' => ['Doc10/Analytics', 'Doc15/Reporting'],
-            'description' => 'Doc 10 FR-12: a published article was rendered on a surface (widget | telegram | staff | copilot); conversation_id (nullable) is the deflection-attribution key Doc 15 joins on.',
+            'description' => 'Doc 10 FR-12: a published article was rendered on a surface (widget | telegram | staff | copilot | link); conversation_id (nullable) is the deflection-attribution key Doc 15 joins on.',
         ],
         'kb.feedback.received' => [
             'schema_version' => 1,

@@ -162,6 +162,10 @@ class AppServiceProvider extends ServiceProvider
                     return \Illuminate\Cache\RateLimiting\Limit::perMinute(30)
                         ->by(is_scalar($by) ? (string) $by : (string) $request->ip());
                 });
+                // ADR 0086: many phones share one address of a mobile network, so the limit is for robots, not for readers.
+                $limiter->for('customer-page', static fn (\Illuminate\Http\Request $request): \Illuminate\Cache\RateLimiting\Limit => \Illuminate\Cache\RateLimiting\Limit::perMinute(120)
+                    ->by('customer-page:'.(string) $request->ip())
+                    ->response(static fn (\Illuminate\Http\Request $request, array $headers): \Symfony\Component\HttpFoundation\Response => \App\Http\Controllers\CustomerPageController::busy($request, $headers)));
             },
         );
 

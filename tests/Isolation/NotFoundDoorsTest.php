@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Http\Middleware\BindTenantOfCustomerLink;
 use App\Http\Middleware\ResolveTenant;
 use App\Models\User;
 use App\Support\Problem\NotFoundCounter;
@@ -63,6 +64,8 @@ function notFoundOwnCode(): array
         'auth.sessions.revoke' => 'validation_failed',
         'inbox.views.destroy' => 'view_not_found', 'inbox.views.unshare' => 'view_not_found', 'inbox.views.duplicate' => 'view_not_found',
         'inbox.deeplink.ticket' => 'page', 'inbox.deeplink.conversation' => 'page',
+        // Opened by a customer from a link (ADR 0086): always a page, never the C-04 form.
+        'customer.short_link' => 'page', 'customer.citation' => 'page', 'customer.media' => 'page',
     ];
 }
 
@@ -183,7 +186,7 @@ it('does the same on the addresses of the website chat', function (): void {
 it('reaches every one of these addresses through the step that counts', function (): void {
     foreach ([...notFoundRoutes(widget: false), ...notFoundRoutes(widget: true)] as $route) {
         expect(collect(app('router')->gatherRouteMiddleware($route))->contains(
-            static fn (mixed $step): bool => is_string($step) && str_starts_with($step, ResolveTenant::class),
+            static fn (mixed $step): bool => is_string($step) && (str_starts_with($step, ResolveTenant::class) || $step === BindTenantOfCustomerLink::class),
         ))->toBeTrue((string) $route->getName());
     }
 });

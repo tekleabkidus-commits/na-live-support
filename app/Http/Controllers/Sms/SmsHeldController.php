@@ -4,11 +4,11 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Sms;
 
+use App\Domain\Sms\Pipeline\EnqueueSms;
 use App\Domain\Sms\State\SmsDeliveryState;
 use App\Domain\Sms\State\SmsDeliveryStateMachine;
 use App\Domain\Sms\Support\PhoneMask;
 use App\Http\Controllers\Controller;
-use App\Jobs\Sms\SendSmsJob;
 use App\Models\SmsMessage;
 use App\Models\User;
 use App\Support\Audit\AuditActor;
@@ -70,7 +70,7 @@ final class SmsHeldController extends Controller
             $this->audit->record('sms.message.released', 'sms_message', $row->identifier(), AuditActor::Staff, ['sms_message_id' => $row->identifier()], $user->identifier());
         });
         $this->timers->cancel('sms_hold_release', DueSet::member($row->tenant_id, $row->identifier()));
-        SendSmsJob::dispatch($row->identifier(), $row->lane);
+        app(EnqueueSms::class)->handToLane($row);
 
         return new JsonResponse(['released' => true]);
     }
