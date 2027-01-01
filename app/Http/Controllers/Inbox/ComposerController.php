@@ -81,6 +81,7 @@ final class ComposerController extends Controller
         // FR-15's original-in-metadata + FR-16's verdict ride the agent's send.
         private readonly \App\Domain\Ai\Copilot\CopilotSendMeta $copilot,
         private readonly \App\Domain\Tickets\Storage\TicketScope $ticketScope,
+        private readonly ReplyFiles $replyFiles,
     ) {}
 
     public function reply(Request $request, string $conversationId): JsonResponse
@@ -156,6 +157,9 @@ final class ComposerController extends Controller
             if (($input['confirm_reopen'] ?? false) !== true) {
                 return ProblemDetails::response(ErrorCode::ReopenConfirmationRequired, 409, 'the ticket is resolved — confirm to reopen and send');
             }
+            if (! $this->replyFiles->allThere($conversation, $user, $files)) {
+                return $this->fileGone(); // asked before the ticket is opened for a reply that could not go
+            }
             try {
                 $this->transitions->transition($ticket, TicketStatus::Open, TransitionContext::staff($user, 'reply on resolved (Doc 06 EC-08)'));
             } catch (OpenTicketExists) {
@@ -181,7 +185,7 @@ final class ComposerController extends Controller
         } catch (BodyTooLong) {
             return $this->tooLong();
         } catch (FileGone) {
-            return ProblemDetails::response(ErrorCode::FileGone, 422, (string) __(ErrorCode::FileGone->titleI18nKey()));
+            return $this->fileGone();
         } catch (DomainException $e) {
             return ProblemDetails::response(ErrorCode::ConversationBlocked, 422, $e->getMessage());
         }
@@ -404,6 +408,11 @@ final class ComposerController extends Controller
             is_array($supersedes) ? $supersedes : [$supersedes],
             static fn (mixed $key): bool => is_string($key) && $key !== '',
         ));
+    }
+
+    private function fileGone(): JsonResponse
+    {
+        return ProblemDetails::response(ErrorCode::FileGone, 422, (string) __(ErrorCode::FileGone->titleI18nKey()));
     }
 
     /** The text, or one part of it, is longer than one message may be (bytes): C-04, 422. */

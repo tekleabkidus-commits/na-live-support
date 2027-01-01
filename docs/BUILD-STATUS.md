@@ -1662,7 +1662,7 @@ in the domain, without a door and without a button.
 
 **Proven**
 
-- `tests/Feature/Inbox/ReplyFilesTest.php` (26; the real scanner and the real store), `SentMessageTest.php` (15),
+- `tests/Feature/Inbox/ReplyFilesTest.php` (27; the real scanner and the real store), `SentMessageTest.php` (15),
   `tests/Feature/Telegram/SendFileTest.php` (26; what goes over the wire), `tests/Feature/Widget/AgentFileToVisitorTest.php` (1),
   `tests/Isolation/MessageUploadGrantPhysicsTest.php` (3), and a file with a caption in the adapter conformance suite.
 - Red first: 20 rules were taken out one at a time, and each time a test turned red: the scan, the silent scanner, the size, both "clean only" gates and the

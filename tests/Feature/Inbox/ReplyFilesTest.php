@@ -303,6 +303,17 @@ it('Doc 07 FR-29: after a lost answer the agent changes the text, and the same f
     expect(outgoing($conversation))->toHaveCount(2);
 });
 
+it('a reply that names a file that is gone changes nothing: a resolved ticket is not opened again for it', function (): void {
+    [, $conversation, $agent] = replyFilesScene();
+    DB::table('tickets')->where('conversation_id', $conversation->identifier())->update(['status' => 'resolved']);
+
+    sendReply($agent, $conversation, ['body' => 'Here it is', 'files' => [(string) Str::uuid7()], 'confirm_reopen' => true])
+        ->assertStatus(422)->assertJsonPath('code', 'file_gone');
+
+    expect(DB::table('tickets')->where('conversation_id', $conversation->identifier())->value('status'))->toBe('resolved')
+        ->and(outgoing($conversation))->toBe([]);
+});
+
 it('N-04: the note door takes no file; the file stays with the reply', function (): void {
     [, $conversation, $agent] = replyFilesScene();
     $file = addFile($agent, $conversation, pdfFile())->json('id');

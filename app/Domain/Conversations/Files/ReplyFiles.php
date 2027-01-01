@@ -55,6 +55,12 @@ final class ReplyFiles
         return $this->of($conversation, $user->identifier())->whereKey($id)->whereNull('removed_at')->first();
     }
 
+    /** @param  list<string>  $ids */
+    public function allThere(Conversation $conversation, User $user, array $ids): bool
+    {
+        return $ids === [] || $this->of($conversation, $user->identifier())->whereKey($ids)->whereNull('removed_at')->count() === count($ids);
+    }
+
     /**
      * The files of one reply, in the order the agent has them, marked as used. Inside the transaction that
      * writes the message: a file is never removed under a reply, and never used by a reply that was not written.
