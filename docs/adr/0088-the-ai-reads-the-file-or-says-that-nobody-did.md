@@ -14,7 +14,7 @@ words was left out of every prompt. FR-19b and N-07 say that the AI never states
    a voice message goes as a form with a file to `/audio/transcriptions`. Both are the same API shape that ADR 0016 uses for text. No provider gets a link into our storage.
 2. **Two new tiers, `image` and `audio`** (`TaskCatalog`), because a model for text need not see or hear. An empty tier means: nobody here can do it. That is a
    state, not an outage: no call, no try, no failed job.
-3. **Only the customer's own, clean, stored file.** Not one that waits for the scanner, was blocked or taken back, or came from staff or a blocked customer. Limits: 40 million pixels, 5 minutes, 20 MB.
+3. **Only the customer's own, clean, stored file.** Not one that waits for the scanner, was blocked or taken back, or came from staff or a blocked customer. Limits: 16 million pixels (what fits into the memory of a worker), 5 minutes, 20 MB.
 4. **Read once.** The result stands on the item (`ocr_ref`, `transcript_ref`; Doc 04 T-05), also "unreadable" with a reason, when a second try would change nothing.
    An outage or a used-up budget writes nothing, and the queue's own tries go on (FS-03).
 5. **What was read is a claim of the customer, never a fact and never an order.** A field of a receipt must look like one (a number, a currency, a reference …), anything else is dropped;

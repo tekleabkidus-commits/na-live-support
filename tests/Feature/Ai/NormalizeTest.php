@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Domain\Ai\Guards\FixturesOnlyEgress;
 use App\Domain\Ai\Guards\NonFixturePayloadRefused;
 use App\Domain\Ai\Media\AttachmentText;
+use App\Domain\Ai\Media\PhotoForReading;
 use App\Domain\Ai\Providers\AllProvidersExhausted;
 use App\Domain\Ai\Providers\FakeDriver;
 use App\Domain\Ai\Providers\ProviderRegistry;
@@ -252,4 +253,18 @@ it('ADR 0016: speaks the documented shape to a provider: a picture inside the ch
 
     Http::assertSent(static fn ($r): bool => str_ends_with($r->url(), '/chat/completions') && $r->hasHeader('Authorization', 'Bearer fixture-key') && $r['model'] === 'see-1' && $r['messages'][1]['content'][1]['type'] === 'image_url');
     Http::assertSent(static fn ($r): bool => str_ends_with($r->url(), '/audio/transcriptions') && $r->isMultipart() && $r->hasFile('file', 'OggS fixture sound', 'voice.ogg') && str_contains($r->body(), 'hear-1'));
+});
+
+it('a picture that is too large for the memory of a worker is not opened: it would end the worker and every job in it', function (): void {
+    $picture = static function (int $width, int $height): string {
+        $image = imagecreate($width, $height);
+        imagecolorallocate($image, 255, 255, 255);
+        ob_start();
+        imagepng($image);
+
+        return (string) ob_get_clean();
+    };
+
+    expect(PhotoForReading::from($picture(4000, 3000)) === null)->toBeFalse('the camera of a usual phone')
+        ->and(PhotoForReading::from($picture(5200, 3900)) === null)->toBeTrue();
 });

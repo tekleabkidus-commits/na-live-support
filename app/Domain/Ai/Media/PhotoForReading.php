@@ -13,7 +13,8 @@ final class PhotoForReading
 {
     private const LONGEST_SIDE = 1600;
 
-    private const MOST_PIXELS = 40_000_000;
+    /** An open picture takes four bytes for each pixel, and a worker has 128 MB for everything. */
+    private const MOST_PIXELS = 16_000_000;
 
     /** @return string|null the JPEG, or null when this is not a picture that can be opened */
     public static function from(string $bytes): ?string
