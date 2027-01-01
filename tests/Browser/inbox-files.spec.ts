@@ -165,13 +165,14 @@ async function bring(
 test('E-1 (FR-18): with the keyboard alone, a PDF is picked, scanned and stored, and goes out under a text; the bubble has its name', async ({
     page,
 }) => {
+    // Listened for from the start: the browser needs a moment before it hands the chooser over.
+    const chooser = page.waitForEvent('filechooser', { timeout: 0 });
     await openThread(page);
     await page.getByTestId('attach-open').focus();
     await page.keyboard.press('Enter');
     await expect(page.getByTestId('attach-photo')).toBeFocused();
     await page.keyboard.press('ArrowDown');
     await expect(page.getByTestId('attach-document')).toBeFocused();
-    const chooser = page.waitForEvent('filechooser');
     await page.keyboard.press('Enter');
     await (await chooser).setFiles(pdf(`receipt-${RUN}.pdf`));
 
