@@ -32,16 +32,18 @@ effect(() => {
 effect(() => {
     const brand = config.value?.config.appearance.brand ?? null;
     const root = document.documentElement.style;
-    if (brand && /^#[0-9a-fA-F]{6}$/.test(brand.accent)) {
-        root.setProperty('--ds-accent', brand.accent);
-        root.setProperty('--ds-accent-contrast', accentContrast(brand.accent));
+    const color =
+        resolvedTheme() === 'dark' ? (brand?.accent_dark ?? brand?.accent) : brand?.accent;
+    if (color && /^#[0-9a-fA-F]{6}$/.test(color)) {
+        root.setProperty('--ds-accent', color);
+        root.setProperty('--ds-accent-contrast', accentContrast(color));
     } else {
         root.removeProperty('--ds-accent');
         root.removeProperty('--ds-accent-contrast');
     }
 });
 
-/** White or near-black on the accent, whichever reads better (the server gate already proved the accent on both panels). */
+/** White or near-black on the accent, whichever reads better (the server already made sure that both shades read on their panel). */
 function accentContrast(hex: string): string {
     const n = parseInt(hex.slice(1), 16);
     const lin = (c: number): number => {

@@ -13,21 +13,20 @@ use Throwable;
  */
 final class WidgetLook
 {
-    public function __construct(private readonly ThemeStore $themes, private readonly PageLook $pages) {}
+    public function __construct(private readonly ThemeStore $themes, private readonly PageLook $pages, private readonly ThemeTokens $tokens) {}
 
     /**
      * @param  array<string, mixed>  $config  a widget's settings
-     * @return array<string, mixed> the same, with a color
+     * @return array<string, mixed> the same, with a color and its shade for the dark chat
      */
     public function on(array $config): array
     {
         $appearance = is_array($config['appearance'] ?? null) ? $config['appearance'] : [];
-        if (is_array($appearance['brand'] ?? null) && is_string($appearance['brand']['accent'] ?? null)) {
-            return $config;
-        }
-        $color = $this->color();
-        if ($color !== null) {
-            $config['appearance'] = ['brand' => ['accent' => $color]] + $appearance;
+        $own = is_array($appearance['brand'] ?? null) ? ($appearance['brand']['accent'] ?? null) : null;
+        $color = is_string($own) ? $own : $this->color();
+        if ($color !== null && preg_match('/^#[0-9a-fA-F]{6}$/', $color) === 1) {
+            // A color chosen on white is often too dark for the dark chat: there it is the shade that reads.
+            $config['appearance'] = ['brand' => ['accent' => $color, 'accent_dark' => $this->tokens->night($color)[0]]] + $appearance;
         }
 
         return $config;

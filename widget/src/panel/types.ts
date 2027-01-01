@@ -65,7 +65,8 @@ export interface ConfigEnvelope {
             theme: 'light' | 'dark' | 'auto';
             font: string;
             launcher_icon: string;
-            brand: { accent: string } | null;
+            /** accent_dark: the shade of the same color that reads on the dark chat (an older server sends none). */
+            brand: { accent: string; accent_dark?: string } | null;
         };
         content: {
             welcome: Record<string, string>;

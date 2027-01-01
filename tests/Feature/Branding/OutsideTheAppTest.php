@@ -3,12 +3,14 @@
 declare(strict_types=1);
 
 use App\Domain\Branding\GuestBrand;
+use App\Domain\Branding\ThemeTokens;
 use App\Mail\WrittenMail;
 use App\Models\Conversation;
 use App\Models\User;
 use App\Support\Audit\AuditActor;
 use App\Support\Settings\SettingsRepository;
 use App\Support\Tenancy\TenantContext;
+use App\Support\Theme\ContrastValidator;
 use Illuminate\Cookie\CookieValuePrefix;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
@@ -55,11 +57,16 @@ it('gives the website chat the color of the company, its links and the names of 
 
     brandHere($tenant, ['colors.primary' => '#2f5ac8', 'links' => [['label' => ['en' => 'Privacy', 'am' => 'ግላዊነት'], 'url' => 'https://selam.example/privacy']]]);
     $after = $visitor()->getJson('/api/widget/v1/config?language=am')->assertOk()->json();
-    expect($after['config']['appearance']['brand'])->toBe(['accent' => '#2f5ac8'])->and($after['links'])->toBe([['label' => 'ግላዊነት', 'url' => 'https://selam.example/privacy']]);
+    expect($after['config']['appearance']['brand'])->toMatchArray(['accent' => '#2f5ac8'])->and($after['links'])->toBe([['label' => 'ግላዊነት', 'url' => 'https://selam.example/privacy']]);
 
     $look = app(App\Domain\Branding\WidgetLook::class);
     bindTenant($tenant);
     expect($look->on(['appearance' => ['brand' => ['accent' => '#a03030']]])['appearance']['brand']['accent'])->toBe('#a03030');
+
+    // In the dark chat every color is the shade that can be read there, also one that is nearly black.
+    foreach ([$after['config']['appearance']['brand'], ...array_map(static fn (string $c): array => $look->on(['appearance' => ['brand' => ['accent' => $c]]])['appearance']['brand'], ['#7a1fa2', '#a03030', '#101040'])] as $brand) {
+        expect(ContrastValidator::ratio($brand['accent_dark'], ThemeTokens::DARK['panel']))->toBeGreaterThanOrEqual(ContrastValidator::AA_TEXT);
+    }
 });
 
 it('sends a visitor their own chat by email, in the look of the company, without notes, and keeps no address', function (): void {
