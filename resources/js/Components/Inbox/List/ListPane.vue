@@ -589,7 +589,7 @@ watch(
         </div>
 
         <!-- FR-24: the in-view filter bar (composes WITHIN the view). -->
-        <FilterBar :t="t.filter_bar" @change="onFilters" />
+        <FilterBar :t="t.filter_bar" :filters="activeFilters" @change="onFilters" />
 
         <!-- §13 polite live region — announcements, never focus theft. -->
         <p class="sr-only" role="status" aria-live="polite" data-testid="list-announcement">

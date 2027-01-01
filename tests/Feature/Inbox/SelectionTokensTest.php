@@ -208,15 +208,81 @@ it('FR-24: "Has draft" is the viewer\'s own open draft — the list, its number 
         ->and($list($colleague, ['has_draft' => true]))->toBe($these($colleagues, $both));
 });
 
-it('a saved view that names "Has draft" shows and selects the same tickets: its stored set is one for many people', function (): void {
-    [$tenant, , $ids] = selectionScene(3);
+it('FR-06: a saved view with "Has draft" holds the drafts of the person who looks — list, sorted list, number and "select all", inside its other filters', function (): void {
+    [$tenant, $tenantId, [$plain, $mine, $urgent, $colleagues]] = selectionScene(4);
     activateTenant($tenant);
     $actor = inboxScopedActor('All', 'Fixture Saved Drafts');
-    $view = app(App\Domain\Inbox\Views\SavedViews::class)->create($actor, 'Fixture drafts', ['has_draft' => true, 'status' => ['open']]);
+    $colleague = grantPermissions(inboxScopedActor('All', 'Fixture Second Reader'), ['tickets.view', 'conversations.view', 'views.manage', 'tickets.priority.change'], 'Fixture Second Reader Role');
+    foreach ([[$mine, $actor], [$urgent, $actor], [$colleagues, $colleague]] as [$ticketId, $user]) {
+        DB::table('message_drafts')->insert(['id' => (string) Illuminate\Support\Str::uuid7(), 'tenant_id' => $tenantId, 'user_id' => $user->identifier(),
+            'conversation_id' => DB::table('tickets')->where('id', $ticketId)->value('conversation_id'), 'body' => 'fixture draft']);
+    }
+    DB::table('tickets')->where('id', $urgent)->update(['priority' => 'urgent']);
+    app(App\Domain\Inbox\ReadModels\ListProjector::class)->recomputeTicket($urgent);
+    $views = app(App\Domain\Inbox\Views\SavedViews::class);
+    $view = $views->create($actor, 'Fixture drafts', ['has_draft' => true]);
+    $calm = $views->create($actor, 'Fixture calm drafts', ['has_draft' => true, 'priority' => ['normal', 'low', 'high']]);
+    $none = $views->create($actor, 'Fixture without draft', ['has_draft' => false]);
 
-    $list = $this->actingAs($actor, 'staff')->getJson('https://localhost/inbox/list?saved='.$view)->assertOk();
-    $token = $this->actingAs($actor, 'staff')->postJson('https://localhost/inbox/selections', ['view_key' => 'saved:'.$view])->assertCreated();
-    expect($list->json('total'))->toBe(3)
-        ->and($list->json('rows'))->toHaveCount(3)
-        ->and($token->json('count'))->toBe(3);
+    $holds = function (User $user, string $saved, array $ids, array $filters = []): void {
+        $ids = collect($ids)->sort()->values()->all();
+        $extra = $filters === [] ? '' : '&filters='.urlencode((string) json_encode($filters));
+        foreach (['', '&sort=created', '&limit=1'] as $how) {
+            $rows = collect();
+            $cursor = null;
+            do {
+                $page = $this->actingAs($user, 'staff')->getJson('https://localhost/inbox/list?saved='.$saved.$extra.$how.($cursor === null ? '' : '&cursor='.urlencode($cursor)))->assertOk();
+                expect($page->json('total'))->toBe(count($ids));
+                $rows = $rows->concat($page->collect('rows')->pluck('ticket_id'));
+                $cursor = $page->json('next_cursor');
+            } while (is_string($cursor) && $rows->count() < 10);
+            expect($rows->sort()->values()->all())->toBe($ids);
+        }
+        $all = $this->actingAs($user, 'staff')->postJson('https://localhost/inbox/selections', ['view_key' => 'saved:'.$saved, 'filters' => $filters]);
+        $ids === [] ? $all->assertStatus(422) : expect($all->assertCreated()->json('count'))->toBe(count($ids));
+    };
+
+    $holds($actor, $view, [$mine, $urgent]);
+    $holds($actor, $calm, [$mine]);
+    $holds($actor, $none, [$plain, $colleagues]);
+    $holds($actor, $view, [$urgent], ['priority' => ['urgent']]);   // the filter bar narrows it further
+    $holds($actor, $view, [], ['has_draft' => false]);              // and never widens it
+    $holds($colleague, $view, [$colleagues]);                       // the same view, another reader: their own
+
+    // At the action the view is asked again: a draft that was sent meanwhile is out.
+    $token = $this->actingAs($colleague, 'staff')->postJson('https://localhost/inbox/selections', ['view_key' => 'saved:'.$view])->assertCreated();
+    bindTenant($tenant);
+    DB::table('message_drafts')->where('user_id', $colleague->identifier())->update(['body' => null, 'cleared_at' => DB::raw('clock_timestamp()')]);
+    $this->actingAs($colleague, 'staff')->postJson("https://localhost/inbox/selections/{$token->json('id')}/execute", ['action' => 'priority', 'params' => ['priority' => 'low']])
+        ->assertOk()->assertJson(['resolved' => 0, 'skipped' => 1]);
+});
+
+it('FR-06: "Has draft" added to an open saved view — the next page is asked for with the old page\'s cursor and answers, and the order stays oldest first', function (): void {
+    [$tenant, $tenantId, $ids] = selectionScene(4);
+    activateTenant($tenant);
+    $actor = inboxScopedActor('All', 'Fixture View Editor');
+    foreach (array_slice($ids, 0, 3) as $ticketId) {
+        DB::table('message_drafts')->insert(['id' => (string) Illuminate\Support\Str::uuid7(), 'tenant_id' => $tenantId, 'user_id' => $actor->identifier(),
+            'conversation_id' => DB::table('tickets')->where('id', $ticketId)->value('conversation_id'), 'body' => 'fixture draft']);
+    }
+    $views = app(App\Domain\Inbox\Views\SavedViews::class);
+    $view = $views->create($actor, 'Fixture edited', ['status' => ['new', 'open']]);
+    $page = fn (string $more = '') => $this->actingAs($actor, 'staff')->getJson('https://localhost/inbox/list?saved='.$view.$more)->assertOk();
+
+    $order = $page()->collect('rows')->pluck('ticket_id')->all();
+    $ofSet = urlencode((string) $page('&limit=2')->json('next_cursor'));
+    bindTenant($tenant);
+    $views->update($actor, $view, 'Fixture edited', ['status' => ['new', 'open'], 'has_draft' => true]);
+
+    $expected = array_values(array_intersect($order, array_slice($ids, 0, 3)));
+    expect($page()->collect('rows')->pluck('ticket_id')->all())->toBe($expected);
+    foreach (['', '&sort=priority', '&sort=created', '&sort=sla_due'] as $sort) {
+        expect($page('&cursor='.$ofSet.$sort)->json('rows'))->toHaveCount(3);
+    }
+
+    // And back: the filter is taken out while a page of drafts is open.
+    $ofDrafts = urlencode((string) $page('&limit=2')->json('next_cursor'));
+    bindTenant($tenant);
+    $views->update($actor, $view, 'Fixture edited', ['status' => ['new', 'open']]);
+    expect($page('&cursor='.$ofDrafts)->collect('rows')->pluck('ticket_id')->all())->toBe($order);
 });

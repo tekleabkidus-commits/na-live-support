@@ -3,15 +3,17 @@
 // WITHIN the current view's base membership (never replace it — the server
 // ANDs them), rendered as removable chips with one clear-all. The closed
 // grammar is SavedViewFilters' — the same keys the saved-view editor uses.
-import { computed, reactive } from 'vue';
+// The bar keeps nothing itself: it shows the filters the list was asked with.
+import { computed } from 'vue';
 
-defineProps<{
+const props = defineProps<{
     t: Record<string, string>;
+    filters: Record<string, unknown> | null;
 }>();
 
 const emit = defineEmits<{ (e: 'change', filters: Record<string, unknown> | null): void }>();
 
-const active = reactive<Record<string, unknown>>({});
+const active = computed(() => props.filters ?? {});
 
 const QUICK = [
     { key: 'priority', value: ['urgent', 'high'], label: 'quick_priority_high' },
@@ -20,20 +22,16 @@ const QUICK = [
 ] as const;
 
 function toggle(key: string, value: unknown): void {
-    if (key in active) {
-        delete active[key];
+    const next = { ...active.value };
+    if (key in next) {
+        delete next[key];
     } else {
-        active[key] = value;
+        next[key] = value;
     }
-    emit('change', Object.keys(active).length ? { ...active } : null);
+    emit('change', Object.keys(next).length ? next : null);
 }
 
-function clearAll(): void {
-    Object.keys(active).forEach((key) => delete active[key]);
-    emit('change', null);
-}
-
-const count = computed(() => Object.keys(active).length);
+const count = computed(() => Object.keys(active.value).length);
 </script>
 
 <template>
@@ -66,7 +64,7 @@ const count = computed(() => Object.keys(active).length);
             data-testid="filter-clear-all"
             class="ms-auto text-[11px] underline decoration-dotted"
             :style="{ color: 'var(--ds-text-muted)' }"
-            @click="clearAll"
+            @click="emit('change', null)"
         >
             {{ t.clear_all }}
         </button>

@@ -2130,8 +2130,20 @@ minutes; no mail depends on it. An entry of the time before this change has no t
 - **Proven:** `ListEndpointTest` (all seven views with every sort and a filter), `SelectionTokensTest`, `QueueViewsTest`. Joined with `main`
   bef42499: whole server suite 4,260 listed = 4,248 passed + 12 skipped; gates 17 of 17; the browser files `inbox-bulk` and `inbox-list`
   10 of 10.
-- **Known limits.** In a saved view "Has draft" changes nothing; list, number and "select all" agree with each other. In a queue view
-  sort and quick filters change nothing. The list of a queue can still show a ticket that a colleague has just taken.
+- **Known limits.** In a queue view sort and quick filters change nothing. The list of a queue can still show a ticket that a colleague has just taken.
+
+## LAUNCH PREP — THE FILTER BUTTONS SAY WHAT THE LIST SHOWS (2026-12-31; Doc 07 FR-06, FR-24, T-05; not a document close-out)
+
+- **Filter buttons.** The bar shows the filters the list was asked with and keeps none itself. A filter ends with its view: in the next
+  view no button is lit, the list is whole, and "select all" takes what the list shows.
+- **A saved view with "Has draft"** holds the open drafts of the person who looks. The stored set is one for many people and holds the
+  tickets of all other filters; list, number, sort, every page and "select all" ask "Has draft" for the reader on top of it.
+- **An edit of the view that is open** asks the list again at once. A page mark from before the edit starts from the top.
+- **Proven:** `inbox-filter-bar.spec.ts` (two new, red on the code before; 5 of 5) and `SelectionTokensTest` (two new, red before).
+  Joined with `main` bef42499 and "LIST, NUMBER AND "SELECT ALL" HOLD THE SAME TICKETS": whole server suite 4,261 listed =
+  4,249 passed + 12 skipped; gates 17 of 17.
+- **Known limits.** A saved view keeps its own order, oldest activity first; the sort chosen in its editor is not applied. An open list
+  does not follow a draft that is begun or emptied until its next refresh.
 
 ## LAUNCH PREP — A REPLY THAT NEWER ONES MAY PASS SAYS SO (2026-12-30; Doc 04 FR-13, FR-15, FS-01, SS-04; Doc 05 FR-18; not a document close-out)
 
