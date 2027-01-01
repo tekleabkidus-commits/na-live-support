@@ -1293,7 +1293,9 @@ test.describe('P-F1 packets — BUBBLE · BANNER · TOPBAR (countersigned, lande
         await page.route('**/inbox/thread/**', async (route) => {
             const response = await route.fetch();
             const body = (await response.json()) as { messages?: Record<string, unknown>[] };
-            const target = body.messages?.find((m) => m.author_type === 'customer');
+            const target = body.messages?.find(
+                (m) => m.author_type === 'customer' && !m.deleted_at,
+            );
             if (target) {
                 const field = (value: string, confidence = 0.95) => ({ value, confidence });
                 target.media = [
