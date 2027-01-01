@@ -123,8 +123,8 @@ const note = ref('');
 const departments = ref<Place[]>([]);
 const busy = ref(false);
 const refusal = ref('');
-// One dialog is one ticket: a second press, or one more try after no answer, is the same one.
-const key = mintIdempotencyKey();
+// One chat is one ticket here: a second press, or one more try after no answer, is the same one.
+const keys: Record<string, string> = {};
 
 onMounted(async () => {
     if (props.conversationId !== null) void byChat(props.conversationId);
@@ -160,7 +160,7 @@ async function create(): Promise<void> {
             },
             body: JSON.stringify({
                 conversation_id: chat.value.id,
-                key,
+                key: (keys[chat.value.id] ??= mintIdempotencyKey()),
                 subject: subject.value.trim() || null,
                 priority: priority.value,
                 department_id: department.value || null,

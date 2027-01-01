@@ -225,3 +225,14 @@ it('N-11: for a customer of the special team the ticket is made, the chosen queu
             ->toBe((string) DB::table('queues')->where('is_rg', true)->value('id'));
     });
 });
+
+it('FS-03: when the number counter stays busy the door says "later" (429), and nothing is left behind', function (): void {
+    [$tenant, $conversation] = closedScene();
+    $actor = newTicketActor('All', NEW_TICKET_ALL, 'New Ticket Busy');
+    App\Models\Ticket::creating(static fn () => throw new App\Domain\Tickets\Creation\SequenceContention(2000));
+
+    $this->actingAs($actor, 'staff')->postJson('https://localhost/inbox/new-ticket', ['conversation_id' => $conversation->identifier(), 'key' => (string) Str::uuid7(), 'note' => 'x'])
+        ->assertStatus(429)->assertJsonPath('code', 'rate_limited')->assertHeader('Retry-After', '1');
+    asTenant($tenant, fn () => expect(DB::table('tickets')->count())->toBe(1)
+        ->and(DB::table('conversations')->where('id', $conversation->identifier())->value('open_ticket_id'))->toBeNull());
+});

@@ -42,6 +42,7 @@ final class CreateByHand
      * @param  string  $key  one key is one ticket: a second press finds the first one's
      *
      * @throws \App\Domain\Conversations\Storage\OpenTicketExists FR-10
+     * @throws SequenceContention FS-03
      * @throws TransitionRefused a field or a place that is not this person's to choose
      * @throws \InvalidArgumentException a tag that is none (FR-19)
      */

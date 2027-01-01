@@ -10,6 +10,7 @@ use App\Domain\Customers\Profile\CustomerNames;
 use App\Domain\Inbox\ReadModels\ListProjector;
 use App\Domain\Org\Directory\DepartmentDirectory;
 use App\Domain\Tickets\Creation\CreateByHand;
+use App\Domain\Tickets\Creation\SequenceContention;
 use App\Domain\Tickets\Storage\TicketScope;
 use App\Domain\Tickets\Transfer\TransferTicket;
 use App\Domain\Tickets\Transitions\TransitionRefused;
@@ -120,6 +121,9 @@ final class NewTicketController extends Controller
                 ErrorCode::OpenTicketExists, 409, (string) __(ErrorCode::OpenTicketExists->titleI18nKey()),
                 extra: ['open_ticket' => $this->openTicket($conversation->refresh(), $user)],
             );
+        } catch (SequenceContention) {
+            // Doc 06 FS-03: nothing was made; the number counter is busy for a moment.
+            return ProblemDetails::response(ErrorCode::RateLimited, 429, (string) __(ErrorCode::RateLimited->titleI18nKey()))->header('Retry-After', '1');
         } catch (TransitionRefused $refused) {
             return ProblemDetails::response(ErrorCode::ValidationFailed, 422, (string) __(ErrorCode::ValidationFailed->titleI18nKey()), extra: ['refusal_code' => $refused->refusalCode]);
         } catch (InvalidArgumentException $e) {
