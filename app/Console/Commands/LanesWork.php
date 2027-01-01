@@ -6,6 +6,7 @@ namespace App\Console\Commands;
 
 use App\Console\Concerns\ResolvesTenantOption;
 use App\Console\Concerns\StopsWhenAsked;
+use App\Domain\Conversations\Outbound\FileSendProcesses;
 use App\Domain\Conversations\Outbound\LaneRepair;
 use App\Domain\Conversations\Outbound\LaneWorker;
 use App\Domain\Conversations\Outbound\SendingReconciler;
@@ -38,6 +39,9 @@ use Illuminate\Support\Facades\Log;
  * STOPPING FINISHES THE CYCLE. SIGTERM (a deploy, a paused tenant) lands between
  * sends, never inside one: a worker killed mid-send leaves its row in `sending`,
  * and that holds the conversation's lane.
+ *
+ * A REPLY WITH A FILE GOES OUT BESIDE THE LOOP (FileSendProcesses): an upload can take most of a minute, and the other
+ * customers must not wait for it. This worker ends only when its uploads have ended.
  *
  * AFTER A CRASH, IT CLEANS UP FIRST. At start and every few seconds it runs
  * SendingReconciler (SS-04, ADR 0025) between sends: a message a dead worker left in
@@ -90,6 +94,7 @@ final class LanesWork extends Command
 
             return ! $this->stopAsked();
         };
+        $files = new FileSendProcesses($tenantId, fn (string $words) => $this->output->write($words));
         $reconcileAt = 0;
         $repairAt = 0;
 
@@ -111,7 +116,7 @@ final class LanesWork extends Command
                     $repairAt = hrtime(true) + self::REPAIR_EVERY_SECONDS * 1_000_000_000;
                 }
 
-                $attempts = $worker->processOnce(CarbonImmutable::now('UTC'), $goOn, static fn (): CarbonImmutable => CarbonImmutable::now('UTC'));
+                $attempts = $worker->processOnce(CarbonImmutable::now('UTC'), $goOn, static fn (): CarbonImmutable => CarbonImmutable::now('UTC'), $files);
 
                 if (! $this->option('once') && $attempts === 0) {
                     usleep(self::CYCLE_SLEEP_MICROSECONDS);
@@ -123,6 +128,7 @@ final class LanesWork extends Command
 
             return self::FAILURE;
         } finally {
+            $files->finish();
             if ($lock->taken()) {
                 $lock->release();
             }

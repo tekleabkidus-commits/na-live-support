@@ -41,9 +41,12 @@ final class PlaceInQueue
             // N-11: the one queue_id writer asks the one guard, every time, whoever calls.
             $this->guard->permit($ticket, $move, $actor, $queueId);
 
+            /** @var object{department_id: string, is_rg: bool}|null $queue */
+            $queue = DB::table('queues')->where('id', $queueId)->first(['department_id', 'is_rg']);
+            $before = Ticket::query()->whereKey($ticket->identifier())->lock('FOR NO KEY UPDATE')->value('department_id');
             $place = ['queue_id' => $queueId, 'updated_at' => DB::raw('clock_timestamp()')];
-            if (! $move->keepsDepartment()) {
-                $place['department_id'] = DB::table('queues')->where('id', $queueId)->select('department_id');
+            if ($before === null || ! $move->keepsDepartment($queue->is_rg ?? false)) {
+                $place['department_id'] = $queue?->department_id;
             }
             Ticket::query()->whereKey($ticket->identifier())->update($place);
             $ticket->refresh();
@@ -56,6 +59,9 @@ final class PlaceInQueue
                 'conversation_id' => $ticket->conversation_id,
                 'queue' => $queueId,
                 'position' => null,
+                // Whoever counts by department needs the one it had: a placement can change it (Doc 15 EC-04).
+                'old_department_id' => $before,
+                'department_id' => $ticket->department_id,
             ]);
 
             // The reason and the actor travel on the routing record / the transfer audit,

@@ -36,7 +36,7 @@ use Throwable;
  * Doc 11 FR-07 / FR-08 / FR-17 / T-02 / FS-04 / BR-02 / BR-06 — THE ROUTING PIPELINE, the
  * normative decision order, every step logged into the record:
  *
- *   1. Department: explicit (transfer/API/rule) > AI suggestion accepted by config
+ *   1. Department: explicit (transfer/API/rule; a queue that is named alone brings its own, FR-03) > AI suggestion accepted by config
  *      (routing.ai.autoaccept on=apply, off=General+flag) > conversation default (the Doc 05
  *      connection tag SEAM) > tenant default department.
  *   2. Queue within department: rule-matched routing tag (a ticket tag ∩ the queue's
@@ -105,6 +105,11 @@ final class RoutingPipeline
         if (is_string($explicit) && $this->liveDepartment($explicit)) {
             $departmentId = $explicit;
             $record->step('department', ['source' => 'explicit', 'department_id' => $explicit], 'explicit department applied');
+        } elseif ($explicit === null && is_string($inputs['explicit_queue_id'] ?? null)) {
+            $departmentId = $this->departmentOfLiveQueue($inputs['explicit_queue_id']);
+            if ($departmentId !== null) {
+                $record->step('department', ['source' => 'explicit', 'department_id' => $departmentId], 'the department of the explicit queue');
+            }
         }
         if ($departmentId === null) {
             $suggested = $this->aiSuggestedDepartment($ticket->identifier());
@@ -427,6 +432,13 @@ final class RoutingPipeline
     private function liveQueue(string $id, string $departmentId): bool
     {
         return DB::table('queues')->where('id', $id)->where('department_id', $departmentId)->whereNull('deleted_at')->where('is_active', true)->exists();
+    }
+
+    private function departmentOfLiveQueue(string $queueId): ?string
+    {
+        $departmentId = DB::table('queues')->where('id', $queueId)->whereNull('deleted_at')->where('is_active', true)->value('department_id');
+
+        return is_string($departmentId) && $this->liveDepartment($departmentId) ? $departmentId : null;
     }
 
     private function aiSuggestedDepartment(string $ticketId): ?string

@@ -1128,10 +1128,10 @@ final class EventCatalog
         ],
         'ticket.waiting' => [
             'schema_version' => 1,
-            'payload' => ['tenant_id', 'ticket_id', 'conversation_id', 'queue', 'position'],
+            'payload' => ['tenant_id', 'ticket_id', 'conversation_id', 'queue', 'position', 'old_department_id', 'department_id'],
             'producers' => ['Doc11/Routing'],
             'consumers' => ['Doc07/Inbox', 'Doc09/Chatbot', 'Doc15/Reporting', 'Doc13/QueuePositionPush', 'Doc08/SearchIndexer'],
-            'description' => 'Doc 11 FR-19/FR-08 step 5: the ticket waits in `queue` at integer `position` (null = placed, not yet ranked); the estimator recomputes on it (T-06).',
+            'description' => 'Doc 11 FR-19/FR-08 step 5: the ticket waits in `queue` at integer `position` (null = placed, not yet ranked); the estimator recomputes on it (T-06). `department_id` is the department it carries since then, `old_department_id` the one before (null = none).',
         ],
         'routing.starvation_boosted' => [
             'schema_version' => 1,
