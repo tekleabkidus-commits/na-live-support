@@ -44,6 +44,8 @@ final class TelemetricTranslator extends Translator
 {
     private const FINAL_FALLBACK = 'en';
 
+    private bool $testLanguage = false;
+
     /** @var array<string, true> */
     private array $reportedMisses = [];
 
@@ -55,6 +57,26 @@ final class TelemetricTranslator extends Translator
      * @return string|array<mixed>
      */
     public function get($key, array $replace = [], $locale = null, $fallback = true): string|array
+    {
+        $line = $this->found($key, $replace, $locale, $fallback);
+
+        return $this->testLanguage && $line !== $key ? TestLanguage::say($line) : $line;
+    }
+
+    /** Doc 16 T-08: every text of this request in the made-up language of the sweep. */
+    public function speakTestLanguage(bool $yes): void
+    {
+        $this->testLanguage = $yes;
+    }
+
+    /**
+     * @param  string  $key
+     * @param  array<string, mixed>  $replace
+     * @param  string|null  $locale
+     * @param  bool  $fallback
+     * @return string|array<mixed>
+     */
+    private function found($key, array $replace, $locale, $fallback): string|array
     {
         // Non-string results (whole groups) and explicit no-fallback calls keep stock
         // behaviour — the chain exists for user-visible strings, not for introspection.

@@ -145,6 +145,8 @@ return [
             'legend_palette' => 'The shell has ONE Workflow entry: the command palette row (P-NAV).',
         ],
         'common' => [
+            'on' => 'on',
+            'off' => 'off',
             'save' => 'Save',
             'save_draft' => 'Save as draft',
             'cancel' => 'Cancel',
@@ -936,7 +938,7 @@ return [
             'window' => 'Response window (hours)',
             'comment_prompt' => 'Ask for a comment after the star rating',
             'labels_title' => 'Button labels per language',
-            'labels_help' => 'The customer-facing labels ship in English and Amharic; operator overrides per key are the White-label settings screen\'s (Doc 16).',
+            'labels_help' => 'The labels customers see. We ship them in English and Amharic, and you can put your own words in their place.',
             'event_note' => 'Every survey emits csat.sent / csat.received / csat.expired for reporting (Doc 15).',
             // SESSION-F1 [B12] — S12 CSAT (B9-S12 frame copy)
             'settings_title' => 'CSAT surveys · settings',
@@ -962,7 +964,7 @@ return [
             'shipped' => 'shipped strings',
             'col_key' => 'Key',
             'machine_am' => 'machine Amharic, R-14 queue',
-            'overrides_note' => 'Read here, edited on the White-label settings screen (Doc 16) — the override editor lives there.',
+            'overrides_note' => 'Change the words →',
             'save_n' => 'Save :n change(s)',
             'discard' => 'Discard',
             'audited_note' => 'audited · the three keys are the registered csat.* settings',

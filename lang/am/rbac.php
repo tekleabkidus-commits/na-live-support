@@ -62,6 +62,7 @@ return [
             'phone_notice' => 'ለማስተካከል ሰፊ ማያ ገጽ ያስፈልጋል',
         ],
         'editor' => [
+            'high_risk_badge' => 'ከፍተኛ አደጋ',
             'breadcrumb' => 'ሰዎች · ሚናዎች',
             'scope_title' => 'ምን ማየት ይችላሉ?',
             'scope_own' => 'የራስ',
@@ -116,6 +117,7 @@ return [
             'pending_note' => 'ከፍተኛ አደጋ ያለው ፈቃድ — ሁለተኛ አስተዳዳሪ ይጠብቃል።',
         ],
         'pending' => [
+            'high_risk_badge' => 'ከፍተኛ አደጋ',
             'title' => 'የሚጠብቁ ጥያቄዎች',
             'breadcrumb' => 'ሰዎች · ሚናዎች',
             'waiting_chip' => 'ይሁንታ ይጠብቃል',

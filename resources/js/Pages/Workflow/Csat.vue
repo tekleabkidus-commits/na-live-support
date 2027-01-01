@@ -307,13 +307,17 @@ const saveLabel = computed(() =>
                             </thead>
                             <tbody>
                                 <tr v-for="key in Object.keys(labels.en ?? {})" :key="key">
-                                    <th scope="row" class="bo-mono">{{ key }}</th>
+                                    <th scope="row">
+                                        <code class="bo-mono">{{ key }}</code>
+                                    </th>
                                     <td>{{ labels.en?.[key] }}</td>
                                     <td lang="am">{{ labels.am?.[key] }}</td>
                                 </tr>
                             </tbody>
                         </table>
-                        <p class="bo-hint">{{ c.csat.overrides_note }}</p>
+                        <a class="underline" href="/admin/settings/texts">{{
+                            c.csat.overrides_note
+                        }}</a>
                     </div>
                 </div>
 

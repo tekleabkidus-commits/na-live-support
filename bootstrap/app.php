@@ -117,6 +117,8 @@ return Application::configure(basePath: dirname(__DIR__))
             App\Http\Middleware\RequireSecureTransport::class,
         ]);
 
+        $middleware->append(App\Http\Middleware\SpeakTestLanguage::class); // Doc 16 T-08: the made-up language, on test systems only
+
         // Two headers only: the client address (rate limits, login allowlist, audit) and
         // the scheme. NOT the forwarded host/port/prefix — nothing needs them, and an
         // accepted-but-unneeded header is a spoofing surface (password-reset links are

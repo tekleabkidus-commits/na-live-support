@@ -87,7 +87,7 @@ function toggleDensity(value: 'comfortable' | 'compact'): void {
             v-if="canCreateTicket"
             type="button"
             data-testid="new-ticket"
-            class="shrink-0 rounded-md px-3 py-1.5 text-sm font-semibold"
+            class="min-w-0 truncate rounded-md px-3 py-1.5 text-sm font-semibold sm:shrink-0"
             :style="{ background: 'var(--ds-accent)', color: 'var(--ds-accent-contrast)' }"
         >
             + {{ t.topbar.new_ticket }}

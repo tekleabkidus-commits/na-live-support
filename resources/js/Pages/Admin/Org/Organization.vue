@@ -1359,7 +1359,7 @@ function strategyLabel(strategy: string): string {
                                             >
                                             <button
                                                 type="button"
-                                                :aria-label="'Move ' + boost + ' up'"
+                                                :aria-label="tr(t.queues.boost_up, { name: boost })"
                                                 :disabled="index === 0"
                                                 class="ml-auto h-[26px] w-[26px] flex-none rounded border text-[11px]"
                                                 :style="
@@ -1376,7 +1376,9 @@ function strategyLabel(strategy: string): string {
                                             </button>
                                             <button
                                                 type="button"
-                                                :aria-label="'Move ' + boost + ' down'"
+                                                :aria-label="
+                                                    tr(t.queues.boost_down, { name: boost })
+                                                "
                                                 :disabled="index === queue.boosts.length - 1"
                                                 class="h-[26px] w-[26px] flex-none rounded border text-[11px]"
                                                 :style="
