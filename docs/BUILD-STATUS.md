@@ -1646,6 +1646,8 @@ in the domain, without a door and without a button.
 - **Edit and delete.** The menu "⋯" on a sent reply: only its writer can change the words; "Delete for everyone" needs
   `telegram.message.delete`. The channel is asked first: when it says no, nothing changes here either. Telegram: 48 hours. Never a
   message of the AI. The bubble says "edited · 2 versions" (they open only with `conversations.history.full`) or "Message deleted by" with the name.
+  The list of conversations and search follow: they hold the words a message has now, and nothing of a deleted one. That is so for
+  a customer's own edit and delete as well.
 
 **Known limits**
 
@@ -1653,13 +1655,14 @@ in the domain, without a door and without a button.
 - The largest file is the smallest of `media.max_mb`, the scanner (hosted: 10 MB), the channel and PHP. The paper clip shows it. On Laravel
   Cloud PHP's own limit has to be looked at (docs/DEPLOY-LARAVEL-CLOUD.md).
 - Doc 16 FR-11's flag for file uploads is not registered yet (Doc 16 is not built): files are on for every company whose channel takes them.
+- HEIC photos are refused: their place and camera data cannot be cut out here.
 - A file that is not uploaded yet is only in the open page. The browser asks before the page is closed.
 - The list of conversations has no draft mark for a reply that holds only files. On a phone the menu opens with "⋯", not with a long press.
 - The line "Message edited" in the ticket's timeline (B12-S02) is not built. The button for voice recording has no function yet.
 
 **Proven**
 
-- `tests/Feature/Inbox/ReplyFilesTest.php` (25; the real scanner and the real store), `SentMessageTest.php` (14),
+- `tests/Feature/Inbox/ReplyFilesTest.php` (26; the real scanner and the real store), `SentMessageTest.php` (15),
   `tests/Feature/Telegram/SendFileTest.php` (26; what goes over the wire), `tests/Feature/Widget/AgentFileToVisitorTest.php` (1),
   `tests/Isolation/MessageUploadGrantPhysicsTest.php` (3), and a file with a caption in the adapter conformance suite.
 - Red first: 20 rules were taken out one at a time, and each time a test turned red: the scan, the silent scanner, the size, both "clean only" gates and the
