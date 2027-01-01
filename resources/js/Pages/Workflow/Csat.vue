@@ -400,7 +400,7 @@ const saveLabel = computed(() =>
                         ><span class="bo-tag">{{ c.forms.tg_direct }}</span>
                     </div>
                     <p class="bo-hint">
-                        <b data-testid="wf-csat-not-sent">{{ c.csat.telegram_not_sent }}</b>
+                        <b data-testid="wf-csat-telegram-switch">{{ c.csat.telegram_switch }}</b>
                     </p>
                     <p class="bot">✓ {{ c.csat.resolved_line }}</p>
                     <p class="bot">{{ L('prompt') }}</p>
@@ -427,7 +427,7 @@ const saveLabel = computed(() =>
                         ><span class="bo-tag">{{ c.forms.tg_business }}</span>
                     </div>
                     <p class="bo-hint">
-                        <b data-testid="wf-csat-not-sent">{{ c.csat.telegram_not_sent }}</b>
+                        <b data-testid="wf-csat-telegram-switch">{{ c.csat.telegram_switch }}</b>
                     </p>
                     <p class="bot">✓ {{ c.csat.resolved_line }}</p>
                     <p class="bot">{{ L('prompt') }}</p>
