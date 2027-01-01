@@ -2947,6 +2947,7 @@ entries:
     status: covered
     justification: >-
       S14 close (step 4): the mock aggregator onboarded by its config MAPPING alone — zero new code files (the suite asserts no vendor-named file exists under Drivers/); the sidecar suite incl. the restart-transparency leg (SidecarContractTest: mTLS required at the handshake, retryable gap, next attempt lands).
+      2027-01-01 (ADR 0092): the mapping is written on the screen — tests/Feature/Sms/GatewaySetupTest.php (added switched off, a mapping that could not send refused beside its field, the ready GeezSMS mapping accepted) and tests/Browser/sms-gateway-setup.spec.ts.
   - ac_ref: "Doc14 AC-09"
     suite_path: tests/Browser/inbox-sms-timeline.spec.ts
     type: automated
@@ -2969,3 +2970,4 @@ entries:
       S14 close (steps 3/4/5): the credential write-only round-trip (stored as a vault://sms/ ref only — never on the row, in the audit, the mapping or any response; replace = a new ref with the predecessor retired; the write-only line proven in-browser at step 13), phone masking across the pipeline's logs and events (SmsPhoneMaskingTest — the B4-S08 drawn form byte-exact; OutboxPayloadMinimizationTest) and the {{link}} restriction (TemplateValidationTest: an arbitrary URL never publishes, SEC-05 — the sabotage k control, RED capture on file).
       2027-01-01 (ADR 0086): the other half of SEC-05 — the link opens a page of ours: tests/Feature/Sms/LinkInSmsTest.php
       (from the template to the text the gateway got to the page) and tests/Feature/CustomerPages/CustomerPageTest.php.
+      2027-01-01 (ADR 0092): the report address and a signing vendor's key stand in the one answer that makes them and in no later one (tests/Feature/Sms/GatewaySetupTest.php).

@@ -140,6 +140,8 @@ Route::middleware([
     Route::prefix('sms/api/routes')->name('sms.routes.')->group(function (): void {
         $g = App\Http\Controllers\Sms\SmsGatewaysController::class;
         Route::post('/', [$g, 'storeRoute'])->middleware(['permission:sms.gateways.manage', 'audit:sms.route.created'])->name('store');
+        // FR-08's "no match" line is two registered settings, so it takes the settings key like every other one.
+        Route::put('no-match', [$g, 'noMatch'])->middleware(['permission:settings.edit', 'audit:tenant.setting_changed'])->name('no_match');
         Route::post('reorder', [$g, 'reorderRoutes'])->middleware(['permission:sms.gateways.manage', 'audit:sms.route.updated'])->name('reorder');
         Route::patch('{routeId}', [$g, 'updateRoute'])->middleware(['permission:sms.gateways.manage', 'audit:sms.route.updated'])->name('update');
         Route::post('{routeId}/deactivate', [$g, 'deactivateRoute'])->middleware(['permission:sms.gateways.manage', 'audit:sms.route.deactivated'])->name('deactivate');

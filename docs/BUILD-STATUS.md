@@ -870,6 +870,46 @@ fail on main without this change when the file runs alone on a fresh database.
 - `automation:schedule-sweep` writes the next run first and starts the rule then: a process that dies between the two leaves that one run out.
 - The machine Amharic of the new sentences waits for a native reader.
 
+## AN SMS GATEWAY CAN BE SET UP ON ITS SCREEN (2027-01-01; Doc 14 FR-07 / FR-08 / §8 / SEC-01 / SEC-06; ADR 0092; not a document close-out)
+
+**Before.** The doors for gateways and routes existed. The screen could replace a credential, reset a circuit, and move or switch off a route. It
+could not add a gateway or a route, change one, show or take a price, a sender rule or a limit, switch a gateway on or off, or remove it.
+
+**SMS stays switched off.** Nothing here turns it on: `EGRESS_OFF` is unchanged, and the screen adds a gateway switched off.
+
+**Now** (Backoffice > Channels > SMS gateways)
+- **Add a gateway:** GeezSMS with its technical fields filled in, another HTTP company, or the SMPP sidecar. Name, address, credential (enters once,
+  never shown again), messages per second, longest message, sender names per country, prices per country. A refusal stands beside its field.
+- **The card** shows the last minute against the limit, today's sent, delivered and failed with the hours of the day, and the cost of this month. Days
+  and months are the company's own. Test messages do not count. Cost and prices need `reports.view`.
+- **A gateway lists what it still misses:** the credential, a route, a price, the platform's own switch, its place on the list of allowed addresses,
+  its own switch. Switching on, switching off, a new report address and removing are asked twice; the last ones name the numbers they touch.
+- **The report address** is shown once, when it is made, with "I have stored it". For a vendor that gets it with every message the screen says that
+  there is nothing to give.
+- **Routes** can be added, changed, switched off and on again. One line says where a number without a route goes. "Test a number" shows the
+  order, the sender at each gateway and an open circuit, and says in words when such a number gets no SMS.
+
+**Put right on the way**
+- A new report address could not be read anywhere, and it turned a vendor that signs its reports into one that does not.
+- A save by a person who may not see the prices could remove them, and three answers showed prices to such a person.
+- A second route for the same prefix, and a price that cannot be read, were server errors. An incomplete price was left out without a word.
+- The warning about overlapping prefixes printed "undefined".
+- A message that a gateway refused did not carry the gateway's name, so its card said "0 failed" while it refused everything.
+
+**Known limits**
+- Before the first real SMS: `EGRESS_OFF` without `sms`, the vendor's host on the platform's list, and the vendor's account (`[OA]`).
+- SMS counts as on only with a gateway that has a credential. A sidecar needs none to send, but one has to be saved for this.
+- A route cannot be deleted, only switched off and changed: the table holds one per prefix, and the application has no DELETE there.
+- After a new report address, reports about messages already sent to the old one are lost; those messages end as "unconfirmed" after 48 hours.
+- Doc 14's screens have no frozen frame ([B14-batch]). Forms need a screen of 1024 pixels or more; the switches and the circuit do not.
+- The Amharic is machine-written and waits for a native reader; first the questions before switching on, a new address and removing.
+
+**Proven.** `GatewaySetupTest` (23, new). With the SMS, unit and role suites, `SmsCredentialWriteOnlyTest`, `SmsRateCardGateTest`, `EgressGuardTest`,
+`SmsGrantPhysicsTest`, `NotFoundDoorsTest` and `BodyIdDoorsTest`: 368 passed. Ten rules were taken out one by one, and a test turned red each time.
+PHPStan, Pint, ESLint and vue-tsc clean.
+`tests/Browser/sms-gateway-setup.spec.ts` (4 tests: a gateway from the first field to its removal, the form in both colours with
+accessibility, Amharic) is written and runs on GitHub.
+
 ## LAUNCH PREP — THREE DOORS KEEP TO A PERSON'S OWN SCOPE (2026-12-29; Doc 03 FR-03, Doc 08 BR-03, Doc 11 BR-02, Doc 12 FR-14; not a document close-out)
 
 **Built**

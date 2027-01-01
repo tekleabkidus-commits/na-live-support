@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Sms;
 
 use App\Domain\Sms\Gateways\GatewayAvailability;
+use App\Domain\Sms\Gateways\GatewayConfig;
+use App\Domain\Sms\Gateways\GatewayFigures;
+use App\Domain\Sms\Gateways\GatewayPresets;
 use App\Domain\Sms\Rendering\LinkDomain;
 use App\Domain\Sms\Routing\RoutingTable;
 use App\Domain\Sms\Support\PhoneMask;
@@ -62,9 +65,14 @@ final class SmsScreensController extends Controller
         /** @var array<string, mixed> $doors */
         $doors = app(SmsGatewaysController::class)->index($request)->getData(true);
 
-        return Inertia::render('Admin/Sms/Gateways', $this->base($request, 'Admin/Sms/Gateways') + [
+        $base = $this->base($request, 'Admin/Sms/Gateways');
+        $can = $base['can'];
+
+        return Inertia::render('Admin/Sms/Gateways', $base + [
             'doors' => $doors,
-            'today' => $this->todayByGateway(),
+            'figures' => app(GatewayFigures::class)->byGateway($can['reports.view'] ?? false),
+            'presets' => GatewayPresets::all(),
+            'dlr_words' => GatewayConfig::DLR_WORDS,
         ]);
     }
 
@@ -214,7 +222,7 @@ final class SmsScreensController extends Controller
         return $articles;
     }
 
-    /** @return array<string, mixed> */
+    /** @return array{copy: array<string, mixed>, can: array<string, bool>} */
     private function base(Request $request, string $page): array
     {
         /** @var User $user */
@@ -265,28 +273,12 @@ final class SmsScreensController extends Controller
             if ($gateway === null) {
                 continue;
             }
-            $card = \App\Domain\Sms\Gateways\GatewayConfig::fromStored($gateway->config)->rateCardFor('+251900000000');
+            $card = GatewayConfig::fromStored($gateway->config)->rateCardFor('+251900000000');
             if ($card !== null) {
                 $cards[] = ['gateway' => (string) $gateway->name, 'per_segment' => $card->pricePerSegment, 'currency' => $card->currency];
             }
         }
 
         return $cards;
-    }
-
-    /**
-     * Today's sent count per gateway (the card's sparkline figure), DB-day in UTC.
-     *
-     * @return array<string, int>
-     */
-    private function todayByGateway(): array
-    {
-        $out = [];
-        /** @var object{gateway_id: string, n: int} $row */
-        foreach (DB::table('sms_messages')->whereNotNull('gateway_id')->where('is_test', false)->whereRaw("sent_at >= date_trunc('day', clock_timestamp())")->groupBy('gateway_id')->selectRaw('gateway_id, count(*) AS n')->get() as $row) {
-            $out[$row->gateway_id] = (int) $row->n;
-        }
-
-        return $out;
     }
 }
