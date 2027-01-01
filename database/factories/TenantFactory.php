@@ -6,6 +6,7 @@ namespace Database\Factories;
 
 use App\Models\Tenant;
 use Illuminate\Database\Eloquent\Factories\Factory;
+use Illuminate\Support\Str;
 
 /**
  * @extends Factory<Tenant>
@@ -28,7 +29,9 @@ final class TenantFactory extends Factory
     /** @return array<string, mixed> */
     public function definition(): array
     {
-        $slug = 'fixture-'.$this->faker->unique()->lexify('??????');
+        // Not Faker: its generator is the one that tests pin with a seed, its unique() forgets after every test, and six
+        // letters are few beside the companies that some tests leave in the database for the rest of the run.
+        $slug = 'fixture-'.Str::lower(Str::random(16));
 
         return [
             'name' => 'Fixture Operator '.strtoupper(substr($slug, -4)),
