@@ -159,6 +159,27 @@ PROVEN:       Red first: on the old test data the shared-view test is red. When 
 NOT DONE:     nothing of this job.
 BLOCKERS:     none.
 RISKS:        none known.
+## REPAIR — PULL-TO-REFRESH WORKS WITH A FINGER (2026-12-31; Doc 07 §8; not a document close-out)
+
+```
+BUILT:        resources/js/Components/Inbox/List/ListPane.vue — on a phone the list is asked for again when a finger pulls it
+              down and lets go. The page keeps this one movement from the browser, which takes it for scrolling otherwise:
+              one finger, the list at its top, the first real step down. Scrolling, swipes, two fingers and everything outside
+              the list stay the browser's. A pull that is taken back, or that the phone breaks off, asks nothing. A swipe
+              that sinks is not a pull. When the line is lost during the refresh, the strip goes away.
+              "At its top" looks at all that scrolls around the list, not at the list alone.
+              resources/js/Components/Inbox/List/Row.vue — a finger on its way down is not a long press.
+              No new text, setting, permission, audit action, migration or dependency.
+PROVEN:       tests/Browser/inbox-pull-refresh.spec.ts (new, 9 tests, real touch events in a phone view of 375 pixels), red first:
+              on the page before, all but the scrolling test are red. Every part of the repair was broken once (12), and each
+              time a test turned red.
+              The other tests of the list and of the phone view are green: 44 passed (9 files, with this one).
+              Gates: 17 of 17. ESLint, vue-tsc and Prettier: clean.
+              Not run here: the full browser battery (GitHub runs it) and the PHP suite (no PHP file changed).
+NOT DONE:     Not tried on a real phone, only in the phone view of Chromium. Safari on an iPhone was not tried at all.
+              On the list a pull is now ours; the browser's own "pull to reload the page" stays on the rest of the page.
+BLOCKERS:     none.
+RISKS:        none known besides the line above.
 NEXT SESSION: decided by the lead session.
 ```
 

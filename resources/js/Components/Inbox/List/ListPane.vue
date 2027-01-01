@@ -487,23 +487,54 @@ function exitSelectionMode(): void {
 // refetch happens after RELEASE — nothing ever re-sorts under the thumb
 // (the drawn note; FR-11's law extends to the pull).
 const pullState = ref<'idle' | 'pulling' | 'refreshing'>('idle');
-let pullStartY = 0;
+const PULL_PX = 60;
+// `ours`: whose movement a finger's is, said by its first step (null: not said yet).
+let pull: { x: number; y: number; ours: boolean | null } | null = null;
+
+/** On a phone the list grows and the part around it scrolls: at the top, nothing is scrolled. */
+function atTop(): boolean {
+    for (let at: Element | null = scroller.value; at !== null; at = at.parentElement) {
+        if (at.scrollTop > 0) return false;
+    }
+    return true;
+}
+function endPull(): void {
+    pull = null;
+    if (pullState.value === 'pulling') pullState.value = 'idle';
+}
 function onListPointerDown(event: PointerEvent): void {
-    if (!props.mobile || scroller.value?.scrollTop !== 0) return;
-    pullStartY = event.clientY;
+    if (!props.mobile || !event.isPrimary) return;
+    pull = atTop() ? { x: event.clientX, y: event.clientY, ours: null } : null;
+}
+/**
+ * The browser takes a finger that goes up or down for scrolling, and then tells the page nothing
+ * more about it. A pull is kept from it — only that: one finger, the list at its top, the first
+ * step down. Scrolling, swiping and two fingers stay the browser's and the row's.
+ */
+function onListTouchMove(event: TouchEvent): void {
+    const [finger, second] = Array.from(event.touches);
+    if (second !== undefined) endPull();
+    if (pull === null || finger === undefined) return;
+    const [dx, dy] = [finger.clientX - pull.x, finger.clientY - pull.y];
+    // A finger that only trembles says nothing yet: its tap must stay a tap.
+    if (pull.ours === null && Math.max(Math.abs(dx), Math.abs(dy)) > 4)
+        pull.ours = dy > Math.abs(dx);
+    if (pull.ours && event.cancelable) event.preventDefault();
 }
 function onListPointerMove(event: PointerEvent): void {
-    if (!props.mobile || pullStartY === 0 || pullState.value === 'refreshing') return;
-    if (scroller.value?.scrollTop === 0 && event.clientY - pullStartY > 60) {
-        pullState.value = 'pulling';
-    }
+    if (pull === null || pull.ours === false || pullState.value === 'refreshing') return;
+    const [dx, dy] = [event.clientX - pull.x, event.clientY - pull.y];
+    pullState.value = dy > PULL_PX && dy > Math.abs(dx) ? 'pulling' : 'idle';
 }
 async function onListPointerUp(): Promise<void> {
-    pullStartY = 0;
+    pull = null;
     if (pullState.value !== 'pulling') return;
     pullState.value = 'refreshing';
-    await fetchPage(null);
-    pullState.value = 'idle';
+    try {
+        await fetchPage(null);
+    } finally {
+        pullState.value = 'idle'; // also when the line is gone: the next pull asks again
+    }
 }
 
 // ── FR-31/§13 (step 13): the roving-tabindex listbox ───────────────────────
@@ -706,6 +737,8 @@ watch(
             @pointerdown="onListPointerDown"
             @pointermove="onListPointerMove"
             @pointerup="onListPointerUp"
+            @pointercancel="endPull"
+            @touchmove="onListTouchMove"
         >
             <Row
                 v-for="row in list.orderedRows"
