@@ -137,6 +137,23 @@ NOT DONE:     The pull-to-refresh test still uses the mouse: pulling with a fing
 BLOCKERS:     none.
 RISKS:        The swipe test was red once on GitHub. The disturbances above give the same error; which one it was there is
               not known.
+## REPAIR — THREE TESTS THAT COULD NOT TURN RED: THE SHARED VIEW, THE ABSENT WIDGET (2026-12-31; Doc 07 FR-06 / AC-02, Doc 13 NFR-05 / NFR-06; tests only, not a document close-out)
+
+```
+BUILT:        database/seeders/InboxBrowserSeeder.php — the browser test data now hold a view that a colleague owns and shares.
+              tests/Browser/inbox-views.spec.ts — "a SHARED view is read-only" looks at that view: no pencil on the page, a change
+              and a deletion refused at the door, the copy opens in the editor and belongs to the agent. Without a shared view
+              the test is red; before, it left its proof out.
+              tests/Browser/widget-loader.spec.ts — the two "no widget" tests look only after a sign: the loader's own message
+              that it does not mount, or the platform's refused answer for an unknown key. Before, they looked after 0.8 seconds.
+              No product code, setting, permission, text, migration or dependency.
+PROVEN:       Red first: on the old test data the shared-view test is red. When the loader's file is empty, the two old widget tests
+              stay green and the two new ones are red.
+              58 tests of nine neighbouring browser files green. Gates: 17 of 17. ESLint, Prettier: clean.
+              Not run here: the full browser battery (GitHub runs it) and the PHP suite (only a browser seeder changed in PHP).
+NOT DONE:     nothing of this job.
+BLOCKERS:     none.
+RISKS:        none known.
 NEXT SESSION: decided by the lead session.
 ```
 
