@@ -157,7 +157,7 @@ final class HttpGenericDriver implements DriverContract
             $json = $response->json();
             $errorPath = $config->responseErrorPath();
             $refused = $errorPath === null || ! is_array($json) ? null : self::path($json, $errorPath);
-            if (! in_array($refused, [null, false, 0, '0', '', 'false'], true)) {
+            if (! in_array($refused, [null, false, 0, '0', '', 'false', []], true)) {
                 $this->logAttempt($message, $status, 'refused_in_body', $config);
 
                 return SendResult::failed('refused_by_vendor', false, false, $status, $raw); // never `sent` against the vendor's own word (NFR-04)

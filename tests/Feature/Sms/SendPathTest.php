@@ -81,6 +81,22 @@ it('EC-12: every row that becomes `queued` has an end: also one that a hold rele
     expect($row->refresh()->state)->toBe('queued')->and(app(DueSet::class)->due('sms_queued_ttl', $far))->toContain($member);
 });
 
+it('EC-12: a sweep that looks a moment too early asks again at the end of the waiting time, and does not forget the row', function (): void {
+    $s = smsPipeScene();
+    Queue::fake();
+    $row = sendPathEnqueue($s);
+    $member = DueSet::member($row->tenant_id, $row->identifier());
+    $end = (int) $row->refresh()->queued_at->format('Uu') + 24 * 3600 * 1_000_000;
+    app(DueSet::class)->schedule('sms_queued_ttl', $member, $end - 800_000); // the job's clock counts whole seconds
+
+    $this->artisan('sms:sweep-queued-ttl', ['--now' => $end - 400_000])->assertSuccessful();
+    bindTenant($s['tenant']);
+    expect($row->refresh()->state)->toBe('queued');
+    $this->artisan('sms:sweep-queued-ttl', ['--now' => $end + 1])->assertSuccessful();
+    bindTenant($s['tenant']);
+    expect($row->refresh()->state)->toBe('failed')->and($row->fail_reason)->toBe('no_route_available');
+});
+
 it('FR-17: a cancel also stops the messages that already wait in the lane', function (): void {
     $s = smsPipeScene();
     Queue::fake();
@@ -103,7 +119,7 @@ it('FR-11 / NFR-04: "error" inside a 200 is a refusal, never `sent`; the same an
     smsPipeRunJob($row->identifier());
 
     expect($row->refresh()->state)->toBe($state)->and($row->fail_reason)->toBe($state === 'failed' ? 'refused_by_vendor' : null);
-})->with(['true' => [true, 'failed'], 'a text' => ['insufficient balance', 'failed'], 'false' => [false, 'sent'], 'zero' => [0, 'sent']]);
+})->with(['true' => [true, 'failed'], 'a text' => ['insufficient balance', 'failed'], 'false' => [false, 'sent'], 'zero' => [0, 'sent'], 'an empty list' => [[], 'sent'], 'a list' => [['bad number'], 'failed']]);
 
 it('FR-13 / EC-03: a report with an id finds the message that was taken without one, and never one that has another id', function (): void {
     $s = smsPipeScene();
