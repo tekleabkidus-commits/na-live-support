@@ -1352,8 +1352,8 @@ Decisions: ADR 0080. New table `telegram_window_observations`, new column `teleg
 - The column "blocked sends" of a connection is always 0: no code counts them yet.
 - The mode of a live bot still cannot be changed on the screen (FR-06).
 
-**Proven** — `tests/Feature/Telegram/DesignerDoorsTest.php` (28) and `ReplyWindowSettingsTest.php` (11), and one new test in
-`tests/Feature/Inbox/ListProjectorTest.php`: 37 of these 40 are red on the old code. With any one of 22 rules taken out (limits,
+**Proven** — `tests/Feature/Telegram/DesignerDoorsTest.php` (29) and `ReplyWindowSettingsTest.php` (11), and one new test in
+`tests/Feature/Inbox/ListProjectorTest.php`: 38 of these 41 are red on the old code. With any one of 22 rules taken out (limits,
 targets, both "a colleague changed it" checks, dead-end redirect, permission, "not found", cache, learned limit, its guard and
 others) a test turns red. Two wide server runs on the new code: 774 and 1,517 tests green. 11 were red, none through this
 change: a widget test writes to a folder that is read-only on the build machine; two smoke tests saw the private Redis of

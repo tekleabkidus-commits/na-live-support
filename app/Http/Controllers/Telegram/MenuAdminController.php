@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Telegram;
 
 use App\Domain\Telegram\Direct\MenuEditor;
+use App\Domain\Telegram\Direct\TypedText;
 use App\Domain\Telegram\Direct\WordingRefused;
 use App\Http\Controllers\Telegram\Concerns\ActsOnOneBot;
 use App\Support\Audit\AuditLogger;
@@ -50,7 +51,7 @@ final class MenuAdminController
         $input = $this->rows($request);
         /** @var array{note?: string|null} $extra */
         $extra = $request->validate(['note' => ['sometimes', 'nullable', 'string', 'max:'.MenuEditor::MAX_NOTE]]);
-        $note = trim($extra['note'] ?? '');
+        $note = trim(TypedText::of($extra['note'] ?? null));
 
         try {
             $version = DB::transaction(function () use ($request, $bot, $input, $note): int {
@@ -70,7 +71,7 @@ final class MenuAdminController
     {
         $bot = $this->bot($botId);
         /** @var array{version: int, seen: string} $input */
-        $input = $request->validate(['version' => ['required', 'integer', 'min:1'], 'seen' => ['required', 'string', 'max:64']]);
+        $input = $request->validate(['version' => ['required', 'integer', 'min:1', 'max:2147483647'], 'seen' => ['required', 'string', 'max:64']]);
 
         try {
             DB::transaction(function () use ($request, $bot, $input): void {

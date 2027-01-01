@@ -362,6 +362,22 @@ it('EC-06: a message that a colleague changed meanwhile is not overwritten', fun
     expect(DB::table('telegram_templates')->pluck('body')->all())->toBe(['Theirs']);
 });
 
+// ── What a browser never sends, and somebody else may ────────────────────────
+
+it('a character the database cannot hold is left out, and a version number beyond its size is refused: neither is a 500', function (): void {
+    $s = telegramDesignerScene();
+    $nul = "A\u{0000}B";
+    publishMenu($s, menuRows([menuButton($nul, $nul, 'url', 'https://fixture.example/a')]), $nul)->assertCreated();
+    expect(liveMenu($s['bot'])[0]['buttons'][0])->toMatchArray(['label' => 'AB', 'label_am' => 'AB'])
+        ->and(DB::table('telegram_menu_versions')->value('note'))->toBe('AB');
+    designerDoor($s, 'PUT', 'menu/draft', ['rows' => menuRows([menuButton('Link', null, 'url', 'https://fixture.example/'.$nul)]), 'seen' => designerPage($s, 'menu')['menu']['seen']])->assertOk();
+
+    designerDoor($s, 'POST', 'menu/restore', ['version' => 9_999_999_999, 'seen' => designerPage($s, 'menu')['menu']['seen']])->assertStatus(422);
+
+    designerDoor($s, 'POST', 'templates', ['changes' => [wording(designerPage($s, 'templates'), 'en', 'greeting', 'Hello'.$nul)]])->assertOk();
+    expect(DB::table('telegram_templates')->value('body'))->toBe('HelloAB');
+});
+
 // ── Who may, and whose ───────────────────────────────────────────────────────
 
 const DESIGNER_DOORS = [

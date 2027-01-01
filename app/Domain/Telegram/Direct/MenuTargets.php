@@ -101,7 +101,7 @@ final class MenuTargets
         if (! is_string($type) || ! in_array($type, self::TYPES, true)) {
             return null;
         }
-        $ref = is_string($raw['ref'] ?? null) ? trim($raw['ref']) : '';
+        $ref = trim(TypedText::of($raw['ref'] ?? null));
 
         return ['type' => $type, 'ref' => $ref === '' || in_array($type, self::WITHOUT_REF, true) ? null : $ref];
     }

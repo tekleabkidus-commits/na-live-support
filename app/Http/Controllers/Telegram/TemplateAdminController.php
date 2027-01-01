@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Telegram;
 
 use App\Domain\Telegram\Direct\TemplateEditor;
 use App\Domain\Telegram\Direct\TemplateResolver;
+use App\Domain\Telegram\Direct\TypedText;
 use App\Domain\Telegram\Direct\WordingRefused;
 use App\Http\Controllers\Telegram\Concerns\ActsOnOneBot;
 use App\Support\Audit\AuditLogger;
@@ -40,7 +41,7 @@ final class TemplateAdminController
         ]);
         $changes = array_map(static fn (array $change): array => [
             'language' => $change['language'], 'key' => $change['key'],
-            'body' => ($change['reset'] ?? false) ? null : ($change['body'] ?? ''), 'seen' => $change['seen'] ?? null,
+            'body' => ($change['reset'] ?? false) ? null : TypedText::of($change['body'] ?? null), 'seen' => $change['seen'] ?? null,
         ], $input['changes']);
 
         try {

@@ -277,7 +277,7 @@ final class MenuEditor
     /** @throws WordingRefused */
     private static function label(mixed $raw): string
     {
-        $label = is_string($raw) ? trim((string) preg_replace('/\s+/u', ' ', $raw)) : '';
+        $label = trim((string) preg_replace('/\s+/u', ' ', TypedText::of($raw)));
         if (mb_strlen($label) > self::MAX_LABEL) {
             throw new WordingRefused('menu_label_long', 'rows', ['label' => mb_substr($label, 0, 20).'…', 'max' => self::MAX_LABEL]);
         }
