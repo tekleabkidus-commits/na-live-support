@@ -18,6 +18,7 @@ export function useMacros(options: {
     const connection = useInboxConnection();
     const open = ref(false);
     const bySlash = ref(false);
+    const early = ref(''); // typed after the slash, before the palette has the keyboard
 
     /** The palette's own words: the composer's group, without their prefix. */
     const t = computed<Record<string, string>>(() =>
@@ -40,6 +41,7 @@ export function useMacros(options: {
             text: body.value,
         };
         bySlash.value = slash;
+        early.value = '';
         open.value = true;
     }
     function toggle(): void {
@@ -55,12 +57,26 @@ export function useMacros(options: {
     // The LETTER is asked, not the key: an Amharic layout may have the slash on another one.
     function onBeforeInput(event: InputEvent): void {
         const el = box();
+        if (open.value && bySlash.value) return tooEarly(event);
         if (event.data !== '/' || event.isComposing || !event.cancelable || el === null) return;
         if (el.selectionStart !== el.selectionEnd || !onEmptyLine(el.selectionStart, el.value)) {
             return;
         }
         event.preventDefault();
         show(true);
+    }
+    /**
+     * The palette is fetched the first time, and a fast agent types on: those letters belong to its search,
+     * not to the reply, and an Enter must not reach the box either.
+     */
+    function tooEarly(event: InputEvent): void {
+        if (event.isComposing || !event.cancelable) return;
+        if (event.inputType === 'insertText' && event.data !== null) early.value += event.data;
+        else if (event.inputType === 'deleteContentBackward') {
+            if (early.value === '') close('');
+            else early.value = early.value.slice(0, -1);
+        } else if (!['insertLineBreak', 'insertParagraph'].includes(event.inputType)) return;
+        event.preventDefault();
     }
     /** A keyboard that composes even a slash (some phones): it is in the box, and leaves it again. */
     function onComposed(): void {
@@ -156,6 +172,7 @@ export function useMacros(options: {
         t,
         open,
         bySlash,
+        early,
         toggle,
         close,
         insert,
