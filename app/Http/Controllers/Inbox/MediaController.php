@@ -47,7 +47,7 @@ final class MediaController extends Controller
     private const EXTENSIONS = [
         'image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp', 'image/gif' => 'gif',
         'image/heic' => 'heic', 'image/heif' => 'heif',
-        'audio/ogg' => 'ogg', 'audio/mpeg' => 'mp3', 'audio/mp4' => 'm4a', 'audio/wav' => 'wav', 'audio/x-wav' => 'wav',
+        'audio/ogg' => 'ogg', 'audio/mpeg' => 'mp3', 'audio/mp4' => 'm4a', 'audio/webm' => 'webm', 'audio/wav' => 'wav', 'audio/x-wav' => 'wav',
         'video/mp4' => 'mp4', 'video/quicktime' => 'mov', 'video/webm' => 'webm',
         'application/pdf' => 'pdf', 'text/plain' => 'txt', 'text/csv' => 'csv',
         'application/msword' => 'doc',

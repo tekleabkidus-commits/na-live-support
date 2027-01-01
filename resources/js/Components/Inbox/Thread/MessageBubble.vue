@@ -15,6 +15,7 @@ import MessageActions from './MessageActions.vue';
 
 type Media = {
     url?: string;
+    duration_seconds?: number | null;
     kind?: string;
     alt_text?: string | null;
     scan_status?: string;
@@ -112,6 +113,9 @@ const visibleBody = computed(() =>
 const mediaItems = computed(() =>
     Array.isArray(props.message.media) ? (props.message.media as Media[]) : [],
 );
+// How long a voice note is, before it is opened (B1-DS: "0:12").
+const playTime = (seconds: number): string =>
+    Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
 // P-F1-BUBBLE clause 2 (countersigned) — Doc 04 EC-07 / Doc 09 FS-03: a voice message whose
 // transcript is absent (no transcript text, no transcript_ref on the voice media) carries a
 // labelled degrade line; the audio itself is Doc 04's media and plays as normal.
@@ -291,6 +295,9 @@ const tombstone = computed(() => {
                     >
                         📎
                         {{ fileLabel(item, t['kind_' + item.kind] ?? t.attachment ?? '') }}
+                        <template v-if="item.duration_seconds">{{
+                            '· ' + playTime(item.duration_seconds)
+                        }}</template>
                     </button>
                     <button
                         v-else-if="item.scan_status === 'infected'"

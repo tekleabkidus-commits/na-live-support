@@ -50,7 +50,7 @@ import {
     sync,
     wake,
 } from './transport/poll';
-import type { ConfigEnvelope, HostFacts, Message, Shortcut } from './types';
+import type { ConfigEnvelope, HostFacts, Message, SentMedia, Shortcut } from './types';
 import { ReverbClient } from './transport/reverb';
 import { TabLeader } from './transport/leader';
 import {
@@ -100,7 +100,7 @@ function announce(text: string): void {
 /** §13: what a screen reader hears — author + kind, at sentence level, never every recompute. */
 onNewMessage((m: Message) => {
     if (m.author === 'customer') return;
-    const text = m.body ?? t('a11y.attachment');
+    const text = m.body ?? spokenMedia(m.kind, m.media[0]);
     announce(
         m.author === 'ai'
             ? t('a11y.new_ai', { text })
@@ -414,7 +414,14 @@ async function downloadTranscript(): Promise<void> {
     (window as unknown as { __nlwTranscript?: string }).__nlwTranscript = r.text; // test hook: the text that was handed over
 }
 
-async function send(text: string, media?: { reference: string; mime: string }): Promise<void> {
+/** What a file without words is called aloud (Doc 04 §13). */
+function spokenMedia(kind: string, media?: { duration_seconds?: number | null }): string {
+    return kind === 'voice' && media?.duration_seconds
+        ? t('voice.length', { count: media.duration_seconds })
+        : t('a11y.attachment');
+}
+
+async function send(text: string, media?: SentMedia): Promise<void> {
     const clientId = `wc_${Date.now().toString(36)}_${(seq++).toString(36)}`;
     const now = new Date().toISOString();
     messages.value = [
@@ -475,12 +482,12 @@ async function send(text: string, media?: { reference: string; mime: string }): 
         body: text || null,
         page_url: host.value?.url,
         form,
-        media: media ? [{ reference: media.reference, mime: media.mime }] : undefined,
+        media: media ? [media] : undefined,
     });
     messages.value = messages.value.map((m) =>
         m.client_id === clientId ? { ...m, local: ok ? 'sent' : 'sending' } : m,
     );
-    announce(t('a11y.new_customer', { text }));
+    announce(t('a11y.new_customer', { text: text || spokenMedia(kind, media) }));
     post('event', { name: 'message' });
     if (ok) void confirmSend(clientId);
     if (!firstSendDone) {

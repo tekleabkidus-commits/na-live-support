@@ -169,10 +169,12 @@ function removeRule(i: number): void {
             <label v-else class="wd-switch" data-testid="wd-voice"
                 ><span>{{ t.voice }}</span
                 ><input
+                    v-model="draft.behavior.voice"
                     type="checkbox"
                     role="switch"
-                    :checked="draft.behavior.file_upload"
-                    disabled
+                    :disabled="!draft.behavior.file_upload"
+                    data-testid="wd-voice-switch"
+                    @change="emit('change')"
             /></label>
         </div>
     </div>
