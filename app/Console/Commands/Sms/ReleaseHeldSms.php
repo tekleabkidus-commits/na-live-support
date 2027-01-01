@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Console\Commands\Sms;
 
+use App\Domain\Foundation\Tenancy\OutboundGate;
 use App\Domain\Sms\Pipeline\EnqueueSms;
 use App\Domain\Sms\Pipeline\SmsLifecycle;
 use App\Domain\Sms\State\SmsDeliveryState;
@@ -53,6 +54,10 @@ final class ReleaseHeldSms extends Command
                     $row = SmsMessage::query()->lockForUpdate()->find($smsMessageId); // a person may release it at this moment
                     if ($row === null || $row->state !== 'held') {
                         return 'stale'; // the DB re-check is the authority; a stale member drops
+                    }
+                    $gate = app(OutboundGate::class);
+                    if (! $gate->isOpen()) {
+                        return $gate->isShutForGood() ? 'stale' : 'still_held'; // Doc 01 FR-05: suspended waits, archived is over
                     }
                     if ((bool) app(SettingsRepository::class)->get('sms.hold_all_sends')) {
                         return 'still_held';

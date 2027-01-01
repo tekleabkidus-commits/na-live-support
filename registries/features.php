@@ -29,7 +29,8 @@ return [
     [
         // FS-03's runbook switch: "enable emergency read-only mode flag while
         // diagnosing" an isolation failure. Platform-only by nature — an operator
-        // must not be able to lift the platform out of a safety mode.
+        // must not be able to lift the platform out of a safety mode. Its position is
+        // on the company's row (EmergencyReadOnly, ADR 0089); `tenant:read-only` moves it.
         'key' => 'platform.emergency_read_only',
         'label_i18n_key' => 'foundation.feature.emergency_read_only',
         'default' => false,

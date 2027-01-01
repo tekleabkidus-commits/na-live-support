@@ -18,6 +18,7 @@
 // policy is law).
 import { computed, ref } from 'vue';
 import PasswordField from '../../Components/Auth/PasswordField.vue';
+import { passwordStrength } from '../../lib/passwordStrength';
 
 const props = defineProps<{
     endpoint: string;
@@ -57,25 +58,16 @@ const busy = ref(false);
 const done = ref(false);
 const errors = ref<string[]>([]);
 
-// §13 text-only strength, from the tenant's own minimum: weak below it,
-// strong at minimum+4 with three character classes, fair between.
+// §13 text-only strength, from the tenant's own minimum.
 const strengthText = computed<string | null>(() => {
-    if (password.value === '') {
-        return null;
-    }
-
-    const classes = [/[a-z]/, /[A-Z]/, /\d/, /[^A-Za-z0-9]/].filter((pattern) =>
-        pattern.test(password.value),
-    ).length;
-
-    const level =
-        password.value.length < props.minLength
-            ? props.copy.strengthWeak
-            : password.value.length >= props.minLength + 4 && classes >= 3
-              ? props.copy.strengthStrong
-              : props.copy.strengthFair;
-
-    return props.copy.strengthLabel.replace(':level', level);
+    const level = passwordStrength(password.value, props.minLength);
+    if (level === null) return null;
+    const words = {
+        weak: props.copy.strengthWeak,
+        fair: props.copy.strengthFair,
+        strong: props.copy.strengthStrong,
+    };
+    return props.copy.strengthLabel.replace(':level', words[level]);
 });
 
 function xsrfToken(): string {

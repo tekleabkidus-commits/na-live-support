@@ -67,6 +67,17 @@ enum TenantState: string
         return $this === self::Active;
     }
 
+    /**
+     * Must work that is already under way stop before it goes out?
+     *
+     * Not the opposite of allowsOutboundSends(): a company that is being set up has no
+     * channel yet, so there is nothing to hold.
+     */
+    public function stopsOutboundSends(): bool
+    {
+        return $this === self::Suspended || $this === self::Archived;
+    }
+
     /** FR-05: a non-dismissable banner on any permitted surface. */
     public function requiresBanner(): bool
     {

@@ -28,9 +28,10 @@ final class PageCapabilities
         'Admin/Rbac/PendingGrants' => [
             'admin.roles.view', 'admin.roles.manage', 'admin.overrides.manage',
         ],
-        // ADR 0022: the Staff screen — disabling a person has its own key (Doc 03 §4.1).
+        // ADR 0022: the Staff screen — disabling a person (Doc 03 §4.1) and clearing their
+        // two-step sign-in (Doc 02 FR-08) each have their own key.
         'Admin/Staff/Staff' => [
-            'admin.users.manage', 'admin.users.disable',
+            'admin.users.manage', 'admin.users.disable', 'admin.2fa.reset',
         ],
         // Doc 05 FR-01…FR-10: the bot registry and the confirm gate, and the tabs between them.
         'Admin/Telegram/Bots' => ['telegram.bots.view', 'telegram.bots.manage', 'telegram.connections.manage'],
