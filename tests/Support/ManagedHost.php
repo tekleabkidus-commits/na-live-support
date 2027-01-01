@@ -35,7 +35,7 @@ final class ManagedHost
         'MAIL_HOST' => 'smtp.resend.com',
     ];
 
-    private const DOCKER_ONLY = ['REVERB_INTERNAL_HOST', 'REVERB_INTERNAL_PORT', 'SECURITY_CSP_REVERB_ORIGIN', 'AWS_ENDPOINT', 'AWS_TEMPORARY_URL', 'EGRESS_MODE', 'EGRESS_OFF'];
+    private const DOCKER_ONLY = ['REVERB_INTERNAL_HOST', 'REVERB_INTERNAL_PORT', 'SECURITY_CSP_REVERB_ORIGIN', 'AWS_ENDPOINT', 'AWS_TEMPORARY_URL', 'EGRESS_MODE', 'EGRESS_OFF', 'AI_EMBEDDINGS_BASE_URL'];
 
     /**
      * @param  callable(): void  $start  starts the application

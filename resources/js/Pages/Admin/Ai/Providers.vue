@@ -31,6 +31,7 @@ const props = defineProps<{
         rollback_id: string | null;
         own_screen: string | null;
     }[];
+    meaning_search: boolean;
     honesty_hash: string;
     quota: {
         used: number;
@@ -194,6 +195,17 @@ function fallbackText(tier: Tier): string {
                 data-testid="pv-ladder-healthy"
             >
                 ✓ {{ t.ladder_healthy }}
+            </div>
+            <div
+                v-if="!meaning_search"
+                class="ai-banner ai-banner-warn"
+                role="status"
+                data-testid="pv-meaning-search-off"
+            >
+                <span aria-hidden="true">⚠</span>
+                <span
+                    >{{ t.meaning_search_off }} <small>{{ t.meaning_search_off_sub }}</small></span
+                >
             </div>
         </section>
 

@@ -515,6 +515,8 @@ return [
         'tier_fast_desc' => 'classify_message፣ የቋንቋ ማወቂያ · በጀት ≤ 1.2 ሰ p95',
         'tier_strong' => 'ጠንካራ ደረጃ — ማርቀቅ',
         'tier_strong_desc' => 'chatbot_turn፣ draft_reply፣ summarize፣ translate · ዥረት',
+        'meaning_search_off' => 'በትርጉም መፈለግ ጠፍቷል፦ የኢምቤዲንግ አገልግሎት አልተዘጋጀም።',
+        'meaning_search_off_sub' => 'AI ጽሑፍ የሚያገኘው ጥያቄው ተመሳሳይ ቃላት ሲጠቀም ብቻ ነው፤ ስለዚህ ብዙ ጊዜ ወደ ሰው ያስተላልፋል። “ተመሳሳይ ቲኬቶች” ባዶ ይሆናል።',
         'tier_embeddings' => 'ኢምቤዲንግ — ማግኛ',
         'tier_embeddings_desc' => 'የእውቀት ማዕከል ቁርጥራጮች፣ የተመሳሳይ-ቲኬት ማውጫ (pgvector)',
         'node_serving' => 'በማገልገል ላይ',

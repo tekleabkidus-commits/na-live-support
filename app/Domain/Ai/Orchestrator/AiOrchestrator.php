@@ -15,6 +15,7 @@ use App\Domain\Ai\Providers\ProviderRegistry;
 use App\Domain\Ai\Providers\ProviderResponse;
 use App\Domain\Ai\Quota\AiQuotaExhausted;
 use App\Domain\Ai\Quota\AiQuotaGate;
+use RuntimeException;
 use Throwable;
 
 /**
@@ -36,6 +37,9 @@ use Throwable;
  */
 final class AiOrchestrator
 {
+    /** ADR 0018's model; the column is vector(1024) (ADR 0015). */
+    public const EMBEDDING_DIMENSIONS = 1024;
+
     public function __construct(
         private readonly ProviderRegistry $providers,
         private readonly CircuitBreaker $breaker,
@@ -200,8 +204,13 @@ final class AiOrchestrator
             throw new AiQuotaExhausted('daily AI token quota exhausted (reserve mode) — no embeddings (EC-12)');
         }
 
+        $chain = $this->embeddingsChain();
+        if ($chain === []) {
+            throw new EmbeddingsNotConfigured('no embeddings service is set (AI_EMBEDDINGS_BASE_URL) — search by words serves (ADR 0087)');
+        }
+
         $lastFailure = null;
-        foreach ($this->routingFor('embeddings') as $hop) {
+        foreach ($chain as $hop) {
             if ($this->breaker->isOpen($hop['provider'])) {
                 continue;
             }
@@ -210,6 +219,11 @@ final class AiOrchestrator
                     'model' => $hop['model'],
                     'input' => $inputs,
                 ]);
+                foreach ($response->vectors as $vector) {
+                    if (count($vector) !== self::EMBEDDING_DIMENSIONS) {
+                        throw new RuntimeException(sprintf('the embeddings service answered with %d numbers instead of %d: another model (ADR 0018)', count($vector), self::EMBEDDING_DIMENSIONS));
+                    }
+                }
                 $this->breaker->recordSuccess($hop['provider']);
                 $this->quota->record($response->tokensIn);
 
@@ -223,6 +237,18 @@ final class AiOrchestrator
         }
 
         throw new AllProvidersExhausted('every embeddings provider failed or sits tripped', previous: $lastFailure);
+    }
+
+    /** Can text be turned into vectors here at all? False is a state of this installation, not an outage (ADR 0087). */
+    public function embeddingsConfigured(): bool
+    {
+        return $this->embeddingsChain() !== [];
+    }
+
+    /** @return list<array{provider: string, model: string}> */
+    private function embeddingsChain(): array
+    {
+        return array_values(array_filter($this->routingFor('embeddings'), fn (array $hop): bool => $this->providers->configured($hop['provider'])));
     }
 
     /**

@@ -2375,6 +2375,30 @@ and knowledge base tests 306 passed, isolation 266, gates 17 of 17, browser 37 (
 - The switches know no scope for the web chat alone (D09-N2, below): only the all-channels switch reaches it.
 - The rule editor shows its "AI is unavailable" note for any switch that is off, also one that does not reach the rule.
 
+## AN ARTICLE IS FOUND WITHOUT AN EMBEDDINGS SERVICE (2027-01-01; Doc 10 FR-13 / FS-01, Doc 09 T-05 / FS-02, C-13; ADR 0087; not a document close-out)
+
+**Now**
+- **The managed host has no embeddings service, and the code knows it.** The default address there is empty. Before, it named a container of our
+  Docker stack: every publish ended as a failed job, no article came into the index, and the AI would have found nothing.
+- **An article goes into the index with its words only,** and is found by any word of a question, the best match first. Nobody is called,
+  nothing is tried again. A service that is set and away still means what FS-01 says: no swap, the old version serves.
+- **`kb:index-refresh`, once an hour,** indexes what an outage left waiting, and gives the articles their vectors when a service is set.
+  It also brings in the articles that were published before this repair.
+- **It is said in words:** `ops:doctor`, line `AI: search by meaning`, and a note on AI > Providers & status, in English and Amharic.
+- **A hosted service** needs `AI_EMBEDDINGS_BASE_URL`, `AI_EMBEDDINGS_KEY` and the model with 1024 numbers; other sizes are refused.
+  The allowlist opens for exactly this address under `.laravel.cloud`. `sidecars/embeddings` asks for the key when it has one.
+- **No vector, no paid summary:** the nightly summaries for "similar tickets" are not made without the service.
+
+**Known limits**
+- By words, a question in other words or in the other language does not find the article; the AI then hands over (BR-02).
+- The embeddings service was never run on Laravel Cloud. Another company's service needs an owner decision and a line in `config/egress.php`.
+- The Amharic of the two new sentences waits for the native review (R-14 queue).
+- The page that a citation in an AI answer opens for a customer is built in the branch about SMS links (ADR 0086), not here.
+
+**Proven:** `IndexWithoutEmbeddingsTest` (10), `EgressGuardTest`, `ManagedHostConfigTest`. AI, knowledge base and security 746 passed, 7 skipped, 3 more need helpers of other test files.
+Foundation, scheduler, contracts and isolation 830 passed; the tests that cut the shared test line to the database fail by chance here, also without this change.
+Eleven rules were taken out one at a time, and each time a test turned red. The key of the sidecar was tried by hand with a stand-in for the model: 401 without it, 200 with it, `/healthz` open.
+
 ## THE SUPERVISOR PAGE SAYS WHAT THE CODE DOES (2026-12-30; Doc 09 FR-17, FR-18, FS-01, CLAUDE.md C-03; not a document close-out)
 
 - **A skipped run is called skipped.** The hourly scan looks at the last hour, the pre-score and the digest at
@@ -4583,7 +4607,7 @@ The command names files later steps create (the record-note precedent): figures 
 | FR-07 | DONE | TurnDecision — ClassifyPipelineTest incl. the step-14 filed interpretation (any open ticket → no second handoff) |
 | FR-08 | DONE | ChatbotTurnTest + ActionSchemaTest (closed enum, context layers, FR-27 render) |
 | FR-09 | PARTIAL | **2026-12-29 (ADR 0035): on Telegram the survey half is NOT BUILT.** resolve + 24 h post_resolution (ChatbotTurnTest); the 1-tap CSAT survey LANDED S12 step 12 — armed on ai.resolved, conversation-anchored (RIDER 4), token-bound capture, csat_scored on the resolving decision (tests/Feature/Csat/TriggerMatrixTest.php + CaptureTest; closing row 2 FLIPPED) |
-| FR-10 | DONE ([D10] CLOSED at S10 step 6) | RetrievalTest + AC-02 over fixture-seeded chunks (published-only, AI-usable, language chain, internal = Copilot-only); LIVE Doc 10 articles feed retrieval through the publish-event consumer — PublishPipelineTest (publish → chunks → swap → the chatbot serves the new version with its version pin; unpublish retires) |
+| FR-10 | DONE ([D10] CLOSED at S10 step 6) | RetrievalTest + AC-02 over fixture-seeded chunks (published-only, AI-usable, language chain, internal = Copilot-only); on a host without the embeddings service nothing was ever swapped in until ADR 0087 (2027-01-01: by words there, IndexWithoutEmbeddingsTest); LIVE Doc 10 articles feed retrieval through the publish-event consumer — PublishPipelineTest (publish → chunks → swap → the chatbot serves the new version with its version pin; unpublish retires) |
 | FR-11 | DONE | SimulationParityTest (AC-03) + ThresholdPublisher (BR-07) + the Backoffice sliders/simulation (BackofficeConfigTest, ai-backoffice.spec) |
 | FR-12 | DONE — **[D11] FLIPPED at S11 step 8 (P-C4 countersigned):** the handoff template interpolates Doc 11's live band phrase (`QueueWaitVariable`, bands only — SEC-05; ONE line in `HandoffDecision`, the six ChatbotTurnTest pins moved with the interpolation named) | every trigger (ChatbotTurnTest) + the FR-11 packet via createFromHandoff + FR-28 template + decision_id |
 | FR-13 | DONE — **[D11] FLIPPED at the S11 close: live RG-queue delivery is REAL since S11 step 5 (988f628 — RgIntake from `customer.rg_flag.set`/`ai.handoff.created`, BR-02 finality, `routing.rg_routed` audited; RgFinalityTest + sabotage #3 red)** | RgOverrideAlwaysLandsTest + RgOverrideTest + RgDistressAuditTest (template byte-verified, flag source=ai, suppression via the event path); delivery: tests/Feature/Routing/RgFinalityTest.php |
