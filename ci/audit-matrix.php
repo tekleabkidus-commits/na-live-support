@@ -20,6 +20,8 @@ declare(strict_types=1);
 | php ci/audit-matrix.php                      check
 | php ci/audit-matrix.php --ledger=<folder>    rewrite tests/Support/audit-emissions.php from what a run
 |                                              of the whole suite with AUDIT_LEDGER=<folder> wrote
+| php ci/audit-matrix.php --proven=<folder>    stop when the run that just ended did not write every
+|                                              action; CI asks this after the whole suite
 |
 */
 
@@ -31,15 +33,24 @@ $matrix = require $root.'/registries/audit-matrix.php';
 $keys = array_column($coverage, 'action_key');
 $emissionsFile = $root.'/tests/Support/audit-emissions.php';
 
-if (preg_match('/^--ledger=(.+)$/', $argv[1] ?? '', $m) === 1) {
+if (preg_match('/^--(ledger|proven)=(.+)$/', $argv[1] ?? '', $m) === 1) {
     $written = [];
-    foreach (glob($m[1].'/*.tsv') ?: [] as $file) {
+    foreach (glob($m[2].'/*.tsv') ?: [] as $file) {
         foreach (file($file, FILE_IGNORE_NEW_LINES) ?: [] as $line) {
             [$key, $test] = explode("\t", $line) + [1 => ''];
             if (in_array($key, $keys, true) && (! isset($written[$key]) || strcmp($test, $written[$key]) < 0)) {
                 $written[$key] = $test;
             }
         }
+    }
+    if ($m[1] === 'proven') {
+        $missing = array_diff($keys, array_keys($written), array_keys($matrix['exempt']));
+        if ($missing !== []) {
+            fwrite(STDERR, 'audit-matrix: FAIL — no test of this run wrote: '.implode(', ', $missing)."\n");
+            exit(1);
+        }
+        echo sprintf("audit-matrix: PASS (this run wrote %d of %d actions, %d are exempt)\n", count($written), count($keys), count($matrix['exempt']));
+        exit(0);
     }
     ksort($written);
     $rows = '';

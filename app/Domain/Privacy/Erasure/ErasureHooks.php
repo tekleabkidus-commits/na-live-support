@@ -21,13 +21,14 @@ use App\Domain\Tickets\Privacy\EraseTicketText;
  * then the profile that they hang on, and the copies last.
  *
  * A module with a new table that holds something about a customer adds it to its hook, and names
- * it in registries/personal-data.php. The build stops on a table that is not named there.
+ * it in registries/personal-data.php; so with a new event whose payload repeats somebody's words.
+ * The build stops on a table or an event field that is not named there.
  */
 final class ErasureHooks
 {
     public const ORDER = [
         EraseChatAddresses::class, EraseFiles::class, EraseMessages::class, EraseTicketText::class, EraseAiRecords::class, EraseSmsLog::class,
-        EraseSurveyAnswers::class, EraseRuleTraces::class, EraseNotifications::class, EraseProfile::class, EraseCopies::class,
+        EraseSurveyAnswers::class, EraseRuleTraces::class, EraseNotifications::class, EraseEventWords::class, EraseProfile::class, EraseCopies::class,
     ];
 
     /** Counts everything once more. */

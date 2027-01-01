@@ -2971,9 +2971,11 @@ entries:
     cadence: every-push
     environment: ci
     owner: platform-engineering
-    status: covered
+    status: partial
+    gap: >-
+      the exact content of an entry (who, before, after, why) is compared for some actions, not for all 264.
     justification: >-
-      every registered action (264) has a class, a phrase in English and Amharic, a place that writes it and a test that wrote it (the list tests/Support/audit-emissions.php); the gate `audit-matrix` fails when one of them, or the line of a new permission or setting, is missing, and the test breaks each one to see it fail. Six keys are exempt with a written reason.
+      every registered action (264) has a class, a phrase in English and Amharic, a place that writes it and a test that writes it: after the whole suite CI stops when a test run did not write one of them. The gate `audit-matrix` fails when a class, a phrase or the line of a new permission or setting is missing, and the test breaks each one to see it fail. Six keys are exempt with a written reason.
   - ac_ref: "Doc17 AC-02"
     suite_path: tests/Feature/Audit/AuditPhysicsTest.php
     type: automated
@@ -3015,7 +3017,7 @@ entries:
     gap: >-
       the backup date is computed from a configured period (35 days) until Doc 18's list of backups exists.
     justification: >-
-      an erasure of a customer with something in every table, then a look through every table for a trace; the second person enforced by service, database and page; conflicts EC-04, EC-05 and EC-10 in ErasureWorkflowTest; PersonalDataMapTest fails for a table that nobody classified.
+      an erasure of a customer with something in every table, then a look through every table for a trace; the second person enforced by service, database and page; conflicts EC-04, EC-05 and EC-10 in ErasureWorkflowTest; PersonalDataMapTest fails for a table or an event field that nobody classified.
   - ac_ref: "Doc17 AC-06"
     suite_path: tests/Feature/Privacy/SubjectExportTest.php
     type: automated
@@ -3035,7 +3037,7 @@ entries:
     owner: platform-engineering
     status: covered
     justification: >-
-      watermark, parameters and checksums in each package; an export of the exports is an entry; holds with the EC-03 race in HoldsAndRetentionTest.
+      watermark, parameters and checksums in each package; an export of the exports is an entry; holds with the EC-03 race in HoldsAndRetentionTest, where retention also leaves a month that does not pass the tamper check.
   - ac_ref: "Doc17 AC-08"
     suite_path: tests/Performance/AuditBudgetsTest.php
     type: automated

@@ -7,6 +7,7 @@ use App\Domain\Privacy\Erasure\ErasureRunner;
 use App\Jobs\Privacy\RunErasure;
 use App\Models\Tenant;
 use App\Models\User;
+use App\Support\Events\EventCatalog;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
@@ -90,8 +91,23 @@ function subjectWithEverything(Tenant $tenant, User $staff, string $mark = 'Zeru
     $add('automation_rule_executions', ['rule_id' => $rule, 'revision_id' => $revision, 'event_id' => (string) Str::uuid7(), 'context_ref' => ['ticket_id' => $ticket], 'condition_results' => [['value' => $mark]], 'matched' => true]);
     $add('inbox_notifications', ['user_id' => $staff->identifier(), 'category' => 'notify.inbox.mention', 'ticket_id' => $ticket, 'conversation_id' => $conversation, 'payload' => ['excerpt' => "about {$mark}"]]);
 
-    // An address in the bus, the last-seen mark of a suspended company, and a job that failed for good.
-    $db->table('events')->insert(['id' => $id(), 'tenant_id' => $t, 'name' => 'telegram.bot_blocked', 'schema_version' => 1, 'payload' => json_encode(['tenant_id' => $t, 'bot_id' => 'x', 'external_chat_id' => $chat]), 'occurred_at' => now()]);
+    // A batch of staff whose reason names the person, by itself and for this ticket.
+    $batch = $add('ticket_bulk_jobs', ['requested_by' => $staff->identifier(), 'action' => 'spam', 'params' => ['reason' => "{$mark} writes the same again"], 'total' => 1, 'status' => 'completed']);
+    $add('ticket_bulk_job_items', ['bulk_job_id' => $batch, 'ticket_id' => $ticket, 'position' => 0, 'status' => 'ok']);
+
+    // Every event that can carry words or an address, as it waits in the outbox and as it stands in the history.
+    foreach ((require base_path('registries/personal-data.php'))['event_words'] as $name => $words) {
+        $ids = ['tenant_id' => $t, 'customer_id' => $customer, 'conversation_id' => $conversation, 'ticket_id' => $ticket, 'survey_id' => $survey, 'external_chat_id' => $chat];
+        $payload = [];
+        foreach (EventCatalog::definition($name)['payload'] as $field) {
+            $payload[$field] = $ids[$field] ?? ($field === $words ? "{$field} of {$mark}" : 'x');
+        }
+        $event = ['tenant_id' => $t, 'name' => $name, 'schema_version' => 1, 'payload' => json_encode($payload), 'occurred_at' => now()];
+        $db->table('events')->insert($event + ['id' => $id()]);
+        $db->table('outbox')->insert($event + ['id' => $id(), 'event_id' => $id()]);
+    }
+
+    // The last-seen mark of a suspended company, and a job that failed for good.
     $db->table('tenant_cold_summaries')->insert(['id' => $id(), 'tenant_id' => $t, 'channel' => 'fixture-'.Str::random(6), 'message_count' => 1, 'last_message_pointer' => "telegram:{$chat}:17", 'last_message_at' => $now]);
     $db->table('failed_jobs')->insert(['uuid' => $id(), 'connection' => 'redis', 'queue' => 'inbound', 'payload' => json_encode(['data' => ['command' => serialize(['tenantId' => $t, 'update' => ['chat' => ['id' => (int) $chat], 'text' => "{$mark} in the queue"]])]]), 'exception' => 'x', 'failed_at' => $now]);
     $db->table('tickets')->where('id', $ticket)->update(['tags' => '{refund,'.$mark.'-0911}']);

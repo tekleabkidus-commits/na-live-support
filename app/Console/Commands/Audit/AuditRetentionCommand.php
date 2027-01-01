@@ -28,9 +28,12 @@ final class AuditRetentionCommand extends Command
         $months = $retention->run(CarbonImmutable::now('UTC'), $dryRun);
         foreach ($months as $month) {
             $this->line(sprintf('  entries before %s: %d %s, %d held', $month['month_end'], $month['removed'], $dryRun ? 'would go' : 'removed', $month['kept']));
+            foreach ($month['refused'] as $tenantId) {
+                $this->error(sprintf('  company %s: this month does not check out, so nothing of it was removed. See docs/runbooks/audit-mismatch.md', $tenantId));
+            }
         }
         $this->info(sprintf('audit:retention: %d month(s)%s', count($months), $dryRun ? ', nothing deleted' : ''));
 
-        return self::SUCCESS;
+        return array_merge(...array_column($months, 'refused')) === [] ? self::SUCCESS : self::FAILURE;
     }
 }

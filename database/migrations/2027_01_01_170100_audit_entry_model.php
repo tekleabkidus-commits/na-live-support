@@ -152,7 +152,7 @@ return new class extends Migration
         DB::update("
             UPDATE audit_log a SET secondary_objects = named.objects
             FROM (SELECT e.id, jsonb_agg(DISTINCT jsonb_build_object('type', f.type, 'id', p.value)) AS objects
-                  FROM audit_log e CROSS JOIN LATERAL jsonb_each_text(e.payload) p JOIN (VALUES {$rows}) AS f (field, type) ON f.field = p.key
+                  FROM audit_log e CROSS JOIN LATERAL jsonb_each_text(CASE WHEN jsonb_typeof(e.payload) = 'object' THEN e.payload ELSE '{}' END) p JOIN (VALUES {$rows}) AS f (field, type) ON f.field = p.key
                   WHERE e.tenant_id = ? AND p.value ~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' AND NOT (f.type = e.entity AND p.value = coalesce(e.entity_id::text, ''))
                   GROUP BY e.id) named
             WHERE a.id = named.id", [...$pairs, $tenantId]);

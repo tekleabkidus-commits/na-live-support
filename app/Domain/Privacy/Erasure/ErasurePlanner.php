@@ -8,6 +8,9 @@ use App\Domain\Audit\Holds\HoldMatcher;
 use App\Support\Tenancy\TenantContext;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use PDOException;
+use Throwable;
 
 /**
  * What one request would erase, what stays, and what stands in its way (Doc 17 FR-15, FR-16).
@@ -159,19 +162,34 @@ final class ErasurePlanner
 
     /**
      * @param  Plan  $plan
-     * @return array<string, int> class => how much would go
+     * @return array<string, int|null> class => how much would go; null when the service that knows it does not answer
      */
     public function counts(array $plan): array
     {
         $scope = $this->scope($plan);
         $counts = [];
         foreach ($this->hooks->all() as $hook) {
-            foreach ($hook->count($scope) as $class => $count) {
-                $counts[$class] = ($counts[$class] ?? 0) + $count;
+            foreach ($this->count($hook, $scope) as $class => $count) {
+                $counts[$class] = $count === null ? null : ($counts[$class] ?? 0) + $count;
             }
         }
 
         return $counts;
+    }
+
+    /** @return array<string, int|null> */
+    private function count(ErasureHook $hook, ErasureScope $scope): array
+    {
+        try {
+            return $hook->count($scope);
+        } catch (Throwable $e) {
+            if (! $hook instanceof CountsOutside || $e instanceof PDOException) {
+                throw $e;
+            }
+            Log::warning('an erasure review could not count everything', ['metric' => 'privacy.erasure_count_unknown', 'stage' => $hook->stage(), 'exception' => $e::class]);
+
+            return array_fill_keys($hook->outside(), null) + $hook->countInside($scope);
+        }
     }
 
     /**

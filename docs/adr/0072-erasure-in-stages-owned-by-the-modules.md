@@ -24,12 +24,14 @@ stands in more than 40 tables, in files and in the search index. A single delete
 8. **The opt-out list keeps the number.** Without it, the next campaign could reach somebody who said no.
 9. **`registries/personal-data.php` classifies every table:** erased (by which hook), kept (why) or none. A test compares it with the database,
    and another erases a customer who has something in every table and then reads the whole database for a trace.
+   The fields of the events on the bus are classified in the same file, because an event repeats what was written and outlives it.
 
 10. **The approval names what was seen.** The page sends a digest of the scope, the profiles, the holds and the kept items; another digest is refused.
 11. **The plan is read again in every slice.** A chat that begins, or a profile that is merged in, between approval and end belongs to it.
+12. **A service that is away stops the run, not the page.** The review says which count is not known; the run ends only when the search index is clean.
 
 ## Consequences
-- A new table with a `tenant_id` fails a test until somebody says what an erasure does with it.
+- A new table with a `tenant_id`, and a new field of an event, fail a test until somebody says what an erasure does with it.
 - Backups keep the data until they expire; the report names the day. Doc 18's catalogue will replace the one class that computes it (`BackupExpiry`).
 - An erased customer who writes again is a new customer.
 - Nobody can erase anything in a company where only one person holds `customers.delete`.

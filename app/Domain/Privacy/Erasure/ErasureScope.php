@@ -19,6 +19,9 @@ use InvalidArgumentException;
  */
 final readonly class ErasureScope
 {
+    /** A chat's address is looked for in texts as well. A shorter one could stand in somebody else's. */
+    public const SHORTEST_ADDRESS = 5;
+
     /** @param Plan $plan */
     public function __construct(public string $tenantId, public array $plan, public Connection $db)
     {

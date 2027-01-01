@@ -7,6 +7,7 @@ use App\Domain\Privacy\Erasure\ErasureHooks;
 use App\Domain\Privacy\Erasure\ErasureScope;
 use App\Domain\Privacy\Erasure\TableErasure;
 use App\Domain\Privacy\Erasure\TableStep;
+use App\Support\Events\EventCatalog;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -49,6 +50,32 @@ it('T-05: a column that points at a customer, a chat or a ticket, or holds a pho
     $pointing = array_filter(array_column($columns, 'table_name'), static fn (string $t): bool => in_array($t, $map['none'], true));
 
     expect(array_values(array_diff($pointing, $looked)))->toBe([]);
+});
+
+it('T-05: every field of every event is named: it can hold somebody\'s words, or it cannot', function (): void {
+    ['event_words' => $words, 'event_codes' => $codes] = require base_path('registries/personal-data.php');
+    // These names mean free text in one event and a code in another, so each event is looked at by itself.
+    $ambiguous = ['reason', 'comment', 'note', 'text', 'body', 'name', 'label', 'value', 'message', 'phone', 'email', 'external_chat_id'];
+    $unnamed = $used = [];
+    foreach (EventCatalog::EVENTS as $event => $definition) {
+        foreach ($definition['payload'] as $field) {
+            if (($words[$event] ?? null) === $field || (str_ends_with($field, '_id') && ! in_array($field, $ambiguous, true))) {
+                continue;
+            }
+            $known = array_intersect([$field, "{$event}.{$field}"], $codes);
+            $known === [] ? $unnamed[] = "{$event}.{$field}" : array_push($used, ...$known);
+        }
+    }
+
+    expect($unnamed)->toBe([], 'say in registries/personal-data.php whether these fields can hold somebody\'s words (event_words) or not (event_codes)')
+        ->and(array_values(array_diff($codes, $used)))->toBe([], 'no event has these fields (any more)')
+        ->and(array_intersect($codes, $ambiguous))->toBe([])
+        ->and(array_diff_key($words, EventCatalog::EVENTS))->toBe([]);
+    foreach ($words as $event => $field) {
+        // Without an id of the person, a chat or a ticket beside it, the erasure could not tell whose words they are.
+        expect(EventCatalog::EVENTS[$event]['payload'])->toContain($field)
+            ->and(array_intersect(['customer_id', 'conversation_id', 'ticket_id', 'survey_id', 'external_chat_id'], EventCatalog::EVENTS[$event]['payload']))->not->toBe([]);
+    }
 });
 
 it('FR-15: every stage, kind of data, kept record and refusal has its words in both languages', function (): void {

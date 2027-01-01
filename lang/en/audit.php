@@ -148,7 +148,7 @@ return [
         'days' => 'Days', 'day' => 'Day (UTC)', 'state' => 'Seal', 'entries' => 'Entries', 'sealed_at' => 'Sealed', 'anchor' => 'Outside anchor', 'anchored' => 'Stored outside', 'not_anchored' => 'Waiting', 'no_anchor' => 'Not set up',
         'anchor_off' => 'No outside anchor is set up. The seals are kept only in this system.', 'anchor_ok' => 'Seals are stored outside this system. Last day: :day.', 'anchor_waiting' => ':count seals are waiting for the outside anchor.',
         'checks' => 'Last checks', 'check_when' => 'When', 'check_range' => 'Days', 'check_result' => 'Result', 'check_by' => 'Started by', 'no_checks' => 'No check yet. One runs every night.',
-        'trigger' => ['nightly' => 'Nightly check', 'command' => 'A person', 'export' => 'An export', 'erasure' => 'An erasure'],
+        'trigger' => ['nightly' => 'Nightly check', 'command' => 'A person', 'export' => 'An export', 'erasure' => 'An erasure', 'retention' => 'Automatic deletion'],
         'verify' => 'Check now', 'verify_from' => 'First day', 'verify_to' => 'Last day', 'verify_started' => 'The check has started. The result appears under "Last checks".', 'report' => 'Get the signed report',
         'result' => ['ok' => 'Matches', 'pending' => 'Matches, some days are not sealed yet', 'mismatch' => 'Does not match: :day, position :position'], 'table_days' => 'Seals by day', 'table_checks' => 'Last integrity checks',
     ],

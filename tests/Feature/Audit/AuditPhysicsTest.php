@@ -70,9 +70,10 @@ it('FR-07/FR-10: the entries from before this document get their class and their
         $ids = $owner->transaction(function () use ($owner, $tenant, $customer, $ticket): array {
             $owner->statement("SELECT set_config('app.tenant_id', ?, true)", [$tenant->identifier()]);
             $ids = [];
-            foreach (['role' => ['rbac.role.updated', []], 'moved' => ['ticket.priority_changed', ['customer_id' => $customer, 'ticket_id' => $ticket, 'text' => $customer]],
+            // An action without details was stored as the list `[]`, and a list has no keys.
+            foreach (['role' => ['rbac.role.updated', []], 'bare' => ['kb.review.resolved', []], 'moved' => ['ticket.priority_changed', ['customer_id' => $customer, 'ticket_id' => $ticket, 'text' => $customer]],
                 'secret' => ['tenant.setting_changed', ['key' => 'auth.2fa.required']], 'plain' => ['tenant.setting_changed', ['key' => 'inbox.density']]] as $name => [$key, $payload]) {
-                $owner->table('audit_log')->insert(['id' => $ids[$name] = (string) Str::uuid7(), 'tenant_id' => $tenant->identifier(), 'action_key' => $key, 'entity' => 'ticket', 'entity_id' => $ticket, 'actor_type' => 'system', 'payload' => json_encode($payload, JSON_FORCE_OBJECT)]);
+                $owner->table('audit_log')->insert(['id' => $ids[$name] = (string) Str::uuid7(), 'tenant_id' => $tenant->identifier(), 'action_key' => $key, 'entity' => 'ticket', 'entity_id' => $ticket, 'actor_type' => 'system', 'payload' => json_encode($payload)]);
             }
 
             return $ids;
@@ -80,7 +81,7 @@ it('FR-07/FR-10: the entries from before this document get their class and their
         $migration = require database_path('migrations/2027_01_01_170100_audit_entry_model.php');
         DB::usingConnection('pgsql_migrator', static fn () => DB::transaction(static fn () => (new ReflectionMethod($migration, 'classify'))->invoke($migration, $tenant->identifier())));
         $rows = auditTable($tenant, 'audit_log')->whereIn('id', $ids)->get(['id', 'visibility', 'secondary_objects'])->keyBy('id');
-        expect(array_map(static fn (string $id): string => $rows[$id]->visibility, $ids))->toBe(['role' => 'high', 'moved' => 'standard', 'secret' => 'high', 'plain' => 'standard'])
+        expect(array_map(static fn (string $id): string => $rows[$id]->visibility, $ids))->toBe(['role' => 'high', 'bare' => 'standard', 'moved' => 'standard', 'secret' => 'high', 'plain' => 'standard'])
             ->and(json_decode($rows[$ids['moved']]->secondary_objects, true))->toEqual([['id' => $customer, 'type' => 'customer']])
             ->and($rows[$ids['role']]->secondary_objects)->toBeNull();
     } finally {

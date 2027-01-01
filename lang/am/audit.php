@@ -147,7 +147,7 @@ return [
         'days' => 'ቀናት', 'day' => 'ቀን (UTC)', 'state' => 'ማኅተም', 'entries' => 'ምዝገባዎች', 'sealed_at' => 'የታተመበት', 'anchor' => 'የውጭ መልሕቅ', 'anchored' => 'በውጭ ተቀምጧል', 'not_anchored' => 'በመጠባበቅ ላይ', 'no_anchor' => 'አልተዋቀረም',
         'anchor_off' => 'የውጭ መልሕቅ አልተዋቀረም። ማኅተሞቹ የሚቀመጡት በዚህ ሥርዓት ብቻ ነው።', 'anchor_ok' => 'ማኅተሞቹ ከዚህ ሥርዓት ውጭም ይቀመጣሉ። የመጨረሻ ቀን፦ :day።', 'anchor_waiting' => ':count ማኅተሞች የውጭውን መልሕቅ እየጠበቁ ነው።',
         'checks' => 'የመጨረሻ ፍተሻዎች', 'check_when' => 'መቼ', 'check_range' => 'ቀናት', 'check_result' => 'ውጤት', 'check_by' => 'ያስጀመረው', 'no_checks' => 'እስካሁን ፍተሻ የለም። በየሌሊቱ አንድ ይካሄዳል።',
-        'trigger' => ['nightly' => 'የሌሊት ፍተሻ', 'command' => 'ሰው', 'export' => 'ወደ ውጭ መላክ', 'erasure' => 'መሰረዝ'],
+        'trigger' => ['nightly' => 'የሌሊት ፍተሻ', 'command' => 'ሰው', 'export' => 'ወደ ውጭ መላክ', 'erasure' => 'መሰረዝ', 'retention' => 'ራስ-ሰር ስረዛ'],
         'verify' => 'አሁን ፈትሽ', 'verify_from' => 'የመጀመሪያ ቀን', 'verify_to' => 'የመጨረሻ ቀን', 'verify_started' => 'ፍተሻው ተጀምሯል። ውጤቱ በ"የመጨረሻ ፍተሻዎች" ሥር ይታያል።', 'report' => 'የተፈረመውን ሪፖርት አግኝ',
         'result' => ['ok' => 'ይዛመዳል', 'pending' => 'ይዛመዳል፤ አንዳንድ ቀናት ገና አልታተሙም', 'mismatch' => 'አይዛመድም፦ :day፣ ቦታ :position'], 'table_days' => 'ማኅተሞች በቀን', 'table_checks' => 'የመጨረሻ የትክክለኛነት ፍተሻዎች',
     ],

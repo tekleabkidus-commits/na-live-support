@@ -11,9 +11,6 @@ use App\Domain\Privacy\Erasure\TableStep;
 /** Messages of both sides, internal notes, earlier versions, drafts, and messages that never got in. */
 final class EraseMessages extends TableErasure
 {
-    /** A shorter address could stand in somebody else's text. */
-    private const SHORTEST = 5;
-
     public function stage(): string
     {
         return 'messages';
@@ -34,12 +31,8 @@ final class EraseMessages extends TableErasure
         // One bot's copy can be evidence while another bot's is not: the address may be the same.
         $kept = array_column(array_filter($scope->addresses(), static fn (array $chat): bool => $chat['held']), 'ref');
         foreach (array_unique(array_column($scope->chats(), 'chat')) as $chat) {
-            if (strlen($chat) >= self::SHORTEST) {
+            if (strlen($chat) >= ErasureScope::SHORTEST_ADDRESS) {
                 $steps[] = new TableStep('messages', 'message_dead_letters', "x.payload::text ~ {$scope->text(self::word($chat))} AND x.channel_ref_id <> ALL({$scope->texts($kept)})");
-                // A chat's address in the bus: "this chat blocked the bot", "asked for a person".
-                foreach (['events', 'outbox'] as $table) {
-                    $steps[] = new TableStep('chat_addresses', $table, "x.name IN ('telegram.handoff_requested', 'telegram.bot_blocked', 'telegram.bot_unblocked') AND x.payload->>'external_chat_id' = {$scope->text($chat)}", "payload = payload - 'external_chat_id'");
-                }
                 $steps[] = new TableStep('chat_addresses', 'tenant_cold_summaries', "x.last_message_pointer LIKE {$scope->text('%:'.addcslashes($chat, '%_\\').':%')}", 'last_message_pointer = NULL');
             }
         }
@@ -49,7 +42,8 @@ final class EraseMessages extends TableErasure
 
     /**
      * A job that failed for good left its whole message in the queue's own list, which knows no
-     * company. It is found by the company and by the chat, the conversation or the customer in it.
+     * company. It is found by the company and by the chat, the conversation, the ticket or the
+     * customer in it.
      */
     public function count(ErasureScope $scope): array
     {
@@ -69,8 +63,8 @@ final class EraseMessages extends TableErasure
     private function jobs(ErasureScope $scope): string
     {
         $words = [
-            ...array_filter(array_column($scope->chats(), 'chat'), static fn (string $chat): bool => strlen($chat) >= self::SHORTEST),
-            ...$scope->plan['conversations'], ...($scope->full() ? $scope->plan['customers'] : []),
+            ...array_filter(array_column($scope->chats(), 'chat'), static fn (string $chat): bool => strlen($chat) >= ErasureScope::SHORTEST_ADDRESS),
+            ...$scope->plan['conversations'], ...$this->tickets($scope), ...($scope->full() ? $scope->plan['customers'] : []),
         ];
         if ($words === []) {
             return 'FALSE';
@@ -79,6 +73,15 @@ final class EraseMessages extends TableErasure
 
         return "payload LIKE {$scope->text('%'.$scope->tenantId.'%')} AND payload ~ {$scope->text(self::word(...$words))}"
             .($kept === [] ? '' : " AND payload !~ {$scope->text(self::word(...$kept))}")." AND {$scope->until('failed_at')}";
+    }
+
+    /** @return list<string> */
+    private function tickets(ErasureScope $scope): array
+    {
+        /** @var list<object{id: string}> $rows */
+        $rows = $scope->db->select("SELECT t.id FROM tickets t WHERE {$scope->tenant('t')} AND {$scope->tickets('t.id')}");
+
+        return array_column($rows, 'id');
     }
 
     private static function word(string ...$words): string

@@ -91,7 +91,7 @@ it('BR-03/FR-15: the report counts each kind before and after, says what stays a
     expect(json_encode($report))->not->toContain('rg_')->not->toContain('gaming');
 
     $steps = DB::table('audit_log')->where('entity', 'erasure_request')->where('entity_id', $request->id)->orderBy('id')->pluck('action_key')->all();
-    expect($steps)->toBe(['erasure.requested', 'erasure.approved', ...array_fill(0, 12, 'erasure.stage_completed'), 'erasure.executed', 'erasure.verified'])
+    expect($steps)->toBe(['erasure.requested', 'erasure.approved', ...array_fill(0, 13, 'erasure.stage_completed'), 'erasure.executed', 'erasure.verified'])
         ->and(DB::table('audit_log')->where('action_key', 'erasure.rg_history_erased')->where('entity_id', $subject['customer'])->count())->toBe(1);
 });
 
@@ -131,6 +131,34 @@ it('FR-16: a ticket that is opened after the approval stops the run until it is 
     DB::table('tickets')->where('id', $ticket)->update(['status' => 'closed']);
     $requests->retry($this->asks, $id);
     expect(runErasure($this->tenant, $id)->status)->toBe('completed');
+});
+
+it('FR-15/AC-05: what the system itself puts on the bus about a person goes with them: the words of a rating, of an escalation and of a rule', function (): void {
+    $customer = enforcedCustomer($this->tenant->identifier(), '2026-06-01 10:00:00+00');
+    $conversation = anchoredConversation($this->tenant->identifier(), $customer, '7788990011', 'fixture_bot');
+    $ticket = rollupTicket($this->tenant->identifier(), $conversation, $customer, 'open');
+    $agent = auditReader(['tickets.view', 'tickets.reply', 'tickets.escalate'], 'Agent Fixture', $this->tenant)[1];
+    commitFixtures();
+    bindTenant($this->tenant);
+    DB::connection('pgsql_platform')->table('surveys')->insert(['id' => (string) Str::uuid7(), 'tenant_id' => $this->tenant->identifier(), 'conversation_id' => $conversation, 'customer_id' => $customer, 'resolution_event_id' => (string) Str::uuid7(), 'resolver_type' => 'ai', 'token_hash' => hash('sha256', 'fixture-token'), 'channel' => 'telegram', 'sent_at' => now(), 'expires_at' => now()->addDay()]);
+    // Through the doors that a customer, a member of staff and a rule use.
+    app(App\Domain\Csat\ResponseIngest::class)->capture('fixture-token', 1, 'I am Zerubabel');
+    app(App\Domain\Automation\Suppression\MarketingSuppression::class)->suppress($customer, 'wish of Zerubabel', 'rule', null, null);
+    app(App\Domain\Tickets\Escalation\EscalateTicket::class)->escalate(App\Models\Ticket::query()->findOrFail($ticket), $agent, App\Domain\Tickets\Escalation\EscalationPath::supervisorReview(), 'Zerubabel is upset');
+    DB::table('tickets')->where('id', $ticket)->update(['status' => 'closed']);
+    commitFixtures();
+    $bus = fn () => DB::connection('pgsql_platform')->table('outbox')->where('tenant_id', $this->tenant->identifier());
+    expect($bus()->where('payload', 'like', '%Zerubabel%')->orderBy('name')->pluck('name')->all())->toBe(['csat.received', 'customer.suppression.set', 'ticket.escalated']);
+    $events = $bus()->count();
+
+    eraseNow($this->tenant, $this->asks, $this->decides, $customer);
+
+    expect(array_keys(tracesOf($this->tenant, ['Zerubabel'])))->toBe(['audit_log'])
+        // That entry cannot change, so the words are hidden wherever it is shown.
+        ->and(auditDoor($this->tenant, $this->asks, 'GET', 'audit/entries?action=ticket.escalated&from='.now()->toDateString())->assertOk()->getContent())->toContain('ticket.escalated')->not->toContain('Zerubabel')
+        // The event stays and keeps its shape: the number of a rating is a part of the reports.
+        ->and(json_decode((string) $bus()->where('name', 'csat.received')->value('payload'), true))->toMatchArray(['score' => 1, 'comment' => null])
+        ->and($bus()->where('name', 'not like', 'erasure.%')->count())->toBeGreaterThanOrEqual($events);
 });
 
 it('FR-15: some conversations only: what comes after the approval stays whole, also a new ticket and the draft for it', function (): void {

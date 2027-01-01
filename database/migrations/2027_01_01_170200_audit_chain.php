@@ -83,7 +83,7 @@ return new class extends Migration
             CREATE TABLE audit_verifications (
                 id uuid PRIMARY KEY,
                 tenant_id uuid NOT NULL REFERENCES tenants (id),
-                trigger varchar(16) NOT NULL CHECK (trigger IN ('nightly', 'command', 'export', 'erasure')),
+                trigger varchar(16) NOT NULL CHECK (trigger IN ('nightly', 'command', 'export', 'erasure', 'retention')),
                 status varchar(16) NOT NULL CHECK (status IN ('ok', 'mismatch', 'pending')),
                 day_from date NOT NULL,
                 day_to date NOT NULL,

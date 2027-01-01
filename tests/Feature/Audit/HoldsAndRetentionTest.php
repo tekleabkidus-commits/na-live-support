@@ -98,6 +98,7 @@ it('EC-03: a hold made between the count and the drop wins: the check stands ins
     try {
         oldAuditMonth(function () use ($tenant): void {
             auditDays($tenant, ['2020-06-10' => 3]);
+            advanceChain($tenant, '2020-06-13');
             // The count has seen no hold; the hold is committed; then the drop begins.
             $made = false;
             DB::connection('pgsql_migrator')->beforeExecuting(function (string $sql) use ($tenant, &$made): void {
@@ -108,6 +109,62 @@ it('EC-03: a hold made between the count and the drop wins: the check stands ins
             });
             expect(retention()[0]['companies'][$tenant->identifier()])->toBe(['removed' => 0, 'held' => 3])
                 ->and($made)->toBeTrue()->and(auditTable($tenant, 'audit_log')->where('occurred_at', '<', '2020-07-01')->count())->toBe(3);
+        });
+    } finally {
+        cleanupTenants([$tenant->identifier()]);
+    }
+});
+
+it('FR-10/AC-03: retention never covers up what somebody did to an entry: a month that does not check out stays whole, and a break stays a break', function (): void {
+    [$deleted, $changed, $unsealed, $clean] = $all = [auditCompany('2020-06-09'), auditCompany('2020-06-09'), auditCompany('2020-06-09'), auditCompany('2020-06-09')];
+    try {
+        oldAuditMonth(function () use ($deleted, $changed, $unsealed, $clean, $all): void {
+            foreach ($all as $tenant) {
+                auditDays($tenant, ['2020-06-10' => 3]);
+                if ($tenant !== $unsealed) {
+                    advanceChain($tenant, '2020-06-13');
+                }
+            }
+            $one = auditTable($deleted, 'audit_log')->orderBy('occurred_at')->first();
+            holdBy($deleted, ['scope' => 'object', 'object_type' => 'ticket', 'object_id' => $one->entity_id]);
+            tamper($deleted, 'DELETE FROM audit_log WHERE id = ?', [$one->id]);
+            tamper($changed, "UPDATE audit_log SET actor_label = 'somebody else' WHERE id = ?", [auditTable($changed, 'audit_log')->orderBy('occurred_at')->value('id')]);
+            $kind = fn (Tenant $t): ?string => verifyChain($t, '2020-06-10')['days'][0]['break']['kind'] ?? null;
+            expect($kind($deleted))->toBe('entry_missing')->and($kind($changed))->toBe('entry_changed');
+
+            $month = retention()[0];
+            expect($month['companies'])->toBe([$clean->identifier() => ['removed' => 3, 'held' => 0]])
+                ->and($month['refused'])->toEqualCanonicalizing([$deleted->identifier(), $changed->identifier(), $unsealed->identifier()])
+                ->and($kind($deleted))->toBe('entry_missing')->and($kind($changed))->toBe('entry_changed')->and($kind($clean))->toBeNull();
+            $left = fn (Tenant $t): int => auditTable($t, 'audit_log')->where('occurred_at', '<', '2020-07-01')->count();
+            expect(array_map($left, $all))->toBe([2, 3, 3, 0])
+                // It is said where the owner looks, and each run says it again.
+                ->and(auditTable($changed, 'audit_log')->where('action_key', 'audit.verify.mismatch')->count())->toBe(1)
+                ->and(retention()[0]['refused'])->toHaveCount(3);
+        });
+    } finally {
+        cleanupTenants(array_map(static fn (Tenant $t): string => $t->identifier(), $all));
+    }
+});
+
+it('FR-10/AC-03: a day counts only what the run itself took: an entry that vanishes while it works is still missed afterwards', function (): void {
+    $tenant = auditCompany('2020-06-09');
+    try {
+        oldAuditMonth(function () use ($tenant): void {
+            auditDays($tenant, ['2020-06-10' => 3]);
+            advanceChain($tenant, '2020-06-13');
+            $ids = auditTable($tenant, 'audit_log')->orderBy('occurred_at')->pluck('id');
+            // The check has passed; then somebody takes one; then the drop begins.
+            $taken = false;
+            DB::connection('pgsql_migrator')->beforeExecuting(function (string $sql) use ($tenant, $ids, &$taken): void {
+                if (! $taken && str_contains($sql, 'LOCK TABLE audit_holds')) {
+                    $taken = true;
+                    tamper($tenant, 'DELETE FROM audit_log WHERE id = ?', [$ids[0]]);
+                }
+            });
+            expect(retention()[0]['companies'][$tenant->identifier()])->toBe(['removed' => 2, 'held' => 0])->and($taken)->toBeTrue()
+                ->and(auditTable($tenant, 'audit_day_seals')->where('day', '2020-06-10')->value('expired_count'))->toBe(2)
+                ->and(verifyChain($tenant, '2020-06-10')['days'][0]['break']['kind'])->toBe('entry_missing');
         });
     } finally {
         cleanupTenants([$tenant->identifier()]);

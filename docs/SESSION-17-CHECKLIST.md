@@ -2,7 +2,7 @@
 
 Every numbered point of Doc 17, every duty that another document or ruling hands to it, and every screen with its states.
 Paths are short: `Audit/` is `app/Domain/Audit/`, `Privacy/` is `app/Domain/Privacy/`, `T/` is `tests/Feature/Audit/`, `P/` is `tests/Feature/Privacy/`, `B/` is `tests/Browser/`.
-Status now: 136 done, 15 partly, 1 not done.
+Status now: 135 done, 16 partly, 1 not done.
 
 
 ## Functional requirements
@@ -11,19 +11,19 @@ Status now: 136 done, 15 partly, 1 not done.
 |---|---|---|---|---|
 | FR-01 | Entry holds actor with label, on-behalf-of, module, action, object with label, secondary objects, old, new, reason, visibility, IP, user agent, trace, time, chain fields | migration `audit_entry_model`, `app/Support/Audit/AuditLogger.php` | T/AuditEntryModelTest | done |
 | FR-02 | Write path: one table, one schema, never fails the business action because of the sink, no gaps, no doubles | `AuditLogger` (insert in the action's transaction, ADR 0071), `Audit/Chain/AuditChain` | T/AuditEntryModelTest, T/ChainTest | done: the entry is written in the action's own transaction instead of through the outbox (D-1, ADR 0071): there is no moment without it |
-| FR-03 | Coverage matrix in code, enforced: every key has an emission test; a mutation without an entry fails | `registries/audit-coverage.php`, `registries/audit-matrix.php`, `ci/audit-matrix.php`, `DeclareAuditAction` | T/AuditMatrixTest, gate `audit-matrix`, emission ledger | done: six actions are exempt with a written reason: three have no screen yet, three are recorded under another key |
+| FR-03 | Coverage matrix in code, enforced: every key has an emission test; a mutation without an entry fails | `registries/audit-coverage.php`, `registries/audit-matrix.php`, `ci/audit-matrix.php`, `DeclareAuditAction` | T/AuditMatrixTest, gate `audit-matrix`, emission ledger | done: the full test run on GitHub stops when an action was not written by any test of that run. Six actions are exempt with a written reason: three have no screen yet, three are recorded under another key |
 | FR-04 | PII rules: changed fields only, no message text, phones and emails masked except identity values, RG state and reason only | `Audit/Masking/PayloadMasker` | T/PayloadMaskingTest | done |
 | FR-05 | Two visibility classes; high also goes to the security feed within about a minute and carries the shield | matrix, `AuditChain`, event `audit.high_visibility_recorded` | T/AuditEntryModelTest | done |
 | FR-06 | Viewer needs audit.view; export needs audit.export; RG entries need customers.rg_flag.view too; reads of high entries counted in one daily summary | `Audit/Reading/EntryQuery`, `AccessCounter` | T/ViewerTest | done |
 | FR-07 | Object timelines on tickets, customers, roles, users, articles, settings; high entries elided there | `Audit/Reading/ObjectTimeline`, `EmbeddedTimeline.vue` | T/ObjectTimelineTest, B/customers-profile.spec.ts | partly: customers, roles, staff and articles show it; a ticket shows Doc 06's own timeline from the same events, and its audit history has a door of its own. The line per setting is ready for Doc 16's page |
 | FR-08 | Viewer: filters, table, old to new, metadata, linked objects, jump to object, jump to trace | `Pages/Admin/Audit/Log.vue`, `AuditLogController` | T/ViewerTest, B/audit.spec.ts | done: the table loads page by page (50 at a time) instead of drawing only the visible rows |
 | FR-09 | Saved investigations, shareable, exportable as one package | `Audit/Investigations` | T/InvestigationsTest | done |
-| FR-10 | Retention of at least 24 months; holds by tenant, actor, object, date range; held entries survive | `Audit/Holds`, `Audit/Retention/AuditRetention` | T/HoldsAndRetentionTest | done: the deletion itself is switched off until the owner decides (D-11) |
+| FR-10 | Retention of at least 24 months; holds by tenant, actor, object, date range; held entries survive | `Audit/Holds`, `Audit/Retention/AuditRetention` | T/HoldsAndRetentionTest | done: the deletion itself is switched off until the owner decides (D-11); a month that does not pass the tamper check is left whole (D-30) |
 | FR-11 | No UPDATE or DELETE for any application path; drops only by the maintenance role after hold checks; change-control mark in CI | migration `audit_entry_model`, `ci/migration-safety.php` | T/AuditPhysicsTest, tests/Isolation/GrantPhysicsTest | done |
 | FR-12 | Hash chain per company and UTC day; day seal; nightly sample; optional outside anchor | `Audit/Chain/*`, `Audit/Anchors/*` | T/ChainTest, T/OperationsTest | done: the outside anchor is off until somebody names an endpoint (D-15) |
 | FR-13 | `audit:verify` with a signed report; seal state per day in the viewer | `AuditVerifyCommand`, `Audit/Chain/ChainVerifier` | T/ChainTest, T/OperationsTest | done |
 | FR-14 | Customer data export: all classes, notes excluded, staff as roles, links limited in time, JSON and PDF | `Privacy/SubjectExport/*` | P/SubjectExportTest | done |
-| FR-15 | Erasure: request, second person, review with counts and kept items, staged run, verification report | `Privacy/Erasure/*` | P/ErasureWorkflowTest, P/ErasureRunTest | done: the backup date is a configured period until Doc 18 (D-13) |
+| FR-15 | Erasure: request, second person, review with counts and kept items, staged run, verification report | `Privacy/Erasure/*` | P/ErasureWorkflowTest, P/ErasureRunTest | done: proven with a made-up customer who has something in every table and in every event field that can hold words: afterwards every table is read for a trace. What staff wrote about the person somewhere else, for example in another customer's ticket, is not found. The backup date is a configured period until Doc 18 (D-13) |
 | FR-16 | Open tickets block; holds conflict and a person decides; RG history goes; aggregates stay; merge snapshots go | `Privacy/Erasure/ErasurePlanner` | P/ErasureWorkflowTest | done |
 | FR-17 | Exports of filters, investigation, object timeline, verification report as CSV and PDF with watermark; each is an entry | `Audit/Exports/*` | T/AuditExportTest | done |
 | FR-18 | The eleven events about the audit system, all high | `EventCatalog`, coverage registry | T/AuditMatrixTest | done |
@@ -71,10 +71,10 @@ Status now: 136 done, 15 partly, 1 not done.
 | T-02 | Matrix as the fourth registry, throws in dev and CI | `Audit/Registry/AuditMatrix` | T/AuditMatrixTest | done |
 | T-03 | Ordered single writer per company; same insert code for sign-in events | `Audit/Chain/AuditChain`, job `AdvanceAuditChain` | T/ChainTest | done |
 | T-04 | Seal job, versioned canonical form with dual hash, two anchor drivers | `Audit/Chain/Canonicalizer`, `Audit/Chain/AuditChain`, `Audit/Anchors/*` | T/ChainTest, T/OperationsTest | done |
-| T-05 | Erasure stages with checkpoints, counted hooks owned by modules, backup date | the hooks in `app/Domain/*/Privacy`, `ErasureRunner` | P/ErasureRunTest | partly: all stages are built and proven; the backup date reads a setting, because Doc 18's list of backups does not exist yet |
+| T-05 | Erasure stages with checkpoints, counted hooks owned by modules, backup date | the hooks in `app/Domain/*/Privacy`, `ErasureRunner` | P/ErasureRunTest | partly: each stage erases its tables until a new count finds nothing; a table or an event field that nobody classified stops the build (D-29); nothing was tried with a real customer or the live file store. The backup date reads a setting, because Doc 18's list of backups does not exist yet |
 | T-06 | Collectors per class; media links made at download | `Collect*` in `app/Domain/*/Privacy`, `PackageBuilder` | P/SubjectExportTest | done |
 | T-07 | Elision per key, applied in the query | `EntryQuery` | T/ViewerTest | done |
-| T-08 | Contract tests: gate pair, chaos, tamper, erasure per class, elision per role, export marks | the test files of this list | see AC-01 to AC-07 | done |
+| T-08 | Contract tests: gate pair, chaos, tamper, erasure per class, elision per role, export marks | the test files of this list | see AC-01 to AC-07 | done: the exact content of every entry is the open part of AC-01 |
 
 ## Security requirements
 
@@ -110,7 +110,7 @@ Status now: 136 done, 15 partly, 1 not done.
 |---|---|---|---|---|
 | FS-01 | Chain writer down: business unaffected, lag alert, order kept on catch-up | queue table, `ops:doctor` | T/ChainTest | done |
 | FS-02 | Seal failure: day stays pending, never shown as sealed, alert by age | `AuditChain`, `ops:doctor` | T/ChainTest | done |
-| FS-03 | Erasure stage error: checkpoint, retry, partial report, never claims completion | `ErasureRunner` | P/ErasureRunTest | done |
+| FS-03 | Erasure stage error: checkpoint, retry, partial report, never claims completion | `ErasureRunner` | P/ErasureRunTest | done: also while the search server is away: the request can be read and decided, and the erasure stops before its last steps and goes on later |
 | FS-04 | Anchor down: seals wait, delay named in reports | `Audit/Anchors/AnchorSeals` | T/OperationsTest | done |
 | FS-05 | Partitions made 6 months ahead, monitored | `AuditPartitions`, `partitions:check` | T/AuditPhysicsTest | done |
 
@@ -127,11 +127,11 @@ Status now: 136 done, 15 partly, 1 not done.
 
 | Id | What it asks | Where built | Which test proves it | Status |
 |---|---|---|---|---|
-| AC-01 | Matrix cross-check green; harness for every module with exact entries | gate, ledger | T/AuditMatrixTest | done: each action's test wrote its entry under a listener that keeps a list; the list is refreshed by a command, and CI checks that no action is missing from it |
+| AC-01 | Matrix cross-check green; harness for every module with exact entries | gate, ledger | T/AuditMatrixTest | partly: the cross-check is green, and the full run on GitHub stops when a test run did not write an action. What an entry says (who, before, after, why) is compared exactly for some actions only, not for all 264 |
 | AC-02 | Grant test; correction entry is the only correction; no mutation endpoint | - | T/AuditPhysicsTest | done |
 | AC-03 | Chain round trip, tamper at the exact place, kill mid-burst, two versions | - | T/ChainTest | done |
 | AC-04 | Access and elision per role | - | T/ViewerTest, T/ObjectTimelineTest | done |
-| AC-05 | Erasure per class with counts, second person, conflicts, backup date | - | P/Erasure*Test | partly: everything but the date from Doc 18's data |
+| AC-05 | Erasure per class with counts, second person, conflicts, backup date | - | P/Erasure*Test | partly: every kind of data with its count, the second person and the conflicts are proven with made-up customers; the backup date waits for Doc 18's list |
 | AC-06 | Subject export complete, notes out, staff names out, checksums, limited links | - | P/SubjectExportTest | done |
 | AC-07 | Export marks, export of an export, hold cycle with the race | - | T/AuditExportTest, T/HoldsAndRetentionTest | done |
 | AC-08 | Speed over 100 million; timelines; burst | - | tests/Performance/AuditBudgetsTest | partly: see NFR-02: 5 million entries, not 100 million |

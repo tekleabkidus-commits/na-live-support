@@ -218,8 +218,12 @@ it('EC-05: with a hold decided, the held chat stays whole and everything else go
     $db->table('ai_decisions')->insert($row + ['id' => (string) Str::uuid7(), 'surface' => 'chatbot', 'task' => 'chatbot_turn', 'provider' => 'fake', 'model' => 'fake', 'layer_hashes' => '{}', 'tokens_in' => 1, 'tokens_out' => 1, 'latency_ms' => 1, 'request_payload' => json_encode(['text' => 'evidence ai'])]);
     $db->table('surveys')->insert($row + ['id' => $survey = (string) Str::uuid7(), 'resolution_event_id' => (string) Str::uuid7(), 'resolver_type' => 'human', 'token_hash' => Str::random(40), 'channel' => 'telegram', 'sent_at' => now(), 'expires_at' => now()]);
     $db->table('survey_responses')->insert(['id' => (string) Str::uuid7(), 'tenant_id' => $this->tenant->identifier(), 'survey_id' => $survey, 'score' => 1, 'comment' => 'evidence survey', 'responded_at' => now()]);
+    foreach (['outbox' => ['event_id' => (string) Str::uuid7()], 'events' => []] as $bus => $more) {
+        $db->table($bus)->insert($more + ['id' => (string) Str::uuid7(), 'tenant_id' => $this->tenant->identifier(), 'name' => 'csat.received', 'schema_version' => 1, 'payload' => json_encode(['survey_id' => $survey, 'ticket_id' => null, 'customer_id' => $subject['customer'], 'score' => 1, 'comment' => 'evidence event']), 'occurred_at' => now()]);
+    }
     $db->table('message_dead_letters')->insert(['id' => (string) Str::uuid7(), 'tenant_id' => $this->tenant->identifier(), 'channel' => 'telegram', 'channel_ref_id' => 'second_bot', 'payload' => json_encode(['chat' => ['id' => 7788990011], 'text' => 'evidence raw']), 'error_class' => 'X', 'error_message' => 'x', 'attempts' => 1, 'status' => 'parked']);
-    $evidence = fn (): array => [DB::table('sms_messages')->where('rendered_body', 'evidence sms')->count(), DB::table('ai_decisions')->whereNotNull('request_payload')->count(), DB::table('survey_responses')->whereNotNull('comment')->count(), DB::table('message_dead_letters')->count()];
+    $evidence = fn (): array => [DB::table('sms_messages')->where('rendered_body', 'evidence sms')->count(), DB::table('ai_decisions')->whereNotNull('request_payload')->count(), DB::table('survey_responses')->whereNotNull('comment')->count(), DB::table('message_dead_letters')->count(),
+        $db->table('outbox')->where('tenant_id', $this->tenant->identifier())->where('payload', 'like', '%evidence event%')->count(), $db->table('events')->where('tenant_id', $this->tenant->identifier())->where('payload', 'like', '%evidence event%')->count()];
     $id = ($this->ask)();
     auditDoor($this->tenant, $this->decides, 'POST', "privacy/erasures/{$id}/review", ['hold_decision' => 'keep_held', 'hold_note' => 'The court needs this chat; the rest goes.'])->assertOk();
     ($this->approve)($this->decides, $id)->assertStatus(202);
@@ -232,7 +236,7 @@ it('EC-05: with a hold decided, the held chat stays whole and everything else go
         ->and(json_encode(auditDoor($this->tenant, $this->asks, 'GET', "privacy/erasures/{$id}/state")->json()))->not->toContain('7788990011')
         ->and(json_decode($done->report, true)['hold'])->toMatchArray(['decided' => true, 'holds' => 1])
         ->and(array_column(json_decode($done->report, true)['kept'], 'count', 'key'))->toMatchArray(['held_records' => 1, 'held_addresses' => 1])
-        ->and($evidence())->toBe([1, 1, 1, 1]);
+        ->and($evidence())->toBe([1, 1, 1, 1, 1, 1]);
 
     $rest = fn (): ?array => auditDoor($this->tenant, $this->asks, 'GET', "privacy/erasures/{$id}/state")->json('rest');
     expect($rest())->toBe(['conversations' => 1, 'held' => 1]);
@@ -241,7 +245,7 @@ it('EC-05: with a hold decided, the held chat stays whole and everything else go
     $second = ($this->ask)();
     expect($rest())->toBeNull();
     ($this->approve)($this->decides, $second)->assertStatus(202);
-    expect(runErasure($this->tenant, $second)->status)->toBe('completed')->and(DB::table('messages')->count())->toBe(0)->and($evidence())->toBe([0, 0, 0, 0])->and($rest())->toBeNull()
+    expect(runErasure($this->tenant, $second)->status)->toBe('completed')->and(DB::table('messages')->count())->toBe(0)->and($evidence())->toBe([0, 0, 0, 0, 0, 0])->and($rest())->toBeNull()
         ->and(DB::table('erasure_requests')->pluck('hold_decision')->implode(''))->not->toContain('7788990011');
 });
 
@@ -322,6 +326,27 @@ it('FS-03: an erasure that stopped half way shows up where the owner looks, unti
     commitFixtures();
     DB::connection('pgsql_platform')->table('erasure_requests')->where('id', $id)->update(['status' => 'failed']);
     expect($check)->toThrow(App\Support\Operations\Finding::class, '1 approved erasure(s)');
+});
+
+it('FS-03: while the search server is away, a request can be read and decided, and the erasure does not finish before it answers', function (): void {
+    $subject = subjectWithEverything($this->tenant, $this->asks);
+    $this->customer = $subject['customer'];
+    $id = ($this->ask)();
+    $key = config('services.meilisearch.key');
+    config(['services.meilisearch.key' => 'a-key-that-it-refuses']);
+
+    $state = auditDoor($this->tenant, $this->decides, 'GET', "privacy/erasures/{$id}/state")->assertOk();
+    expect($state->json('review.counts'))->toMatchArray(['search_entries' => null, 'packages' => 0])->and($state->json('review.counts.messages'))->toBeGreaterThan(0);
+    ($this->approve)($this->decides, $id)->assertStatus(202);
+    $stopped = runErasure($this->tenant, $id);
+    expect($stopped->status)->toBe('failed')->and($stopped->report)->toBeNull()
+        ->and(DB::table('erasure_stages')->where('status', 'failed')->value('stage'))->toBe('copies');
+    // The page where the owner looks for the reason opens too.
+    auditDoor($this->tenant, $this->decides, 'GET', "privacy/erasures/{$id}/state")->assertOk()->assertJsonPath('status', 'failed')->assertJsonPath('review.counts.search_entries', null);
+
+    config(['services.meilisearch.key' => $key]);
+    auditDoor($this->tenant, $this->decides, 'POST', "privacy/erasures/{$id}/retry")->assertStatus(202);
+    expect(runErasure($this->tenant, $id)->status)->toBe('completed');
 });
 
 it('FR-15: the profile and the panel of an erased customer say so and offer nothing to write', function (): void {

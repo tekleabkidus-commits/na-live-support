@@ -6,6 +6,7 @@ namespace App\Domain\Inbox\Privacy;
 
 use App\Domain\Customers\Search\CustomerSearchIndex;
 use App\Domain\Inbox\Search\SearchIndex;
+use App\Domain\Privacy\Erasure\CountsOutside;
 use App\Domain\Privacy\Erasure\ErasureScope;
 use App\Domain\Privacy\Erasure\TenantSideHook;
 use App\Domain\Telegram\Health\RawUpdateLog;
@@ -19,7 +20,7 @@ use Meilisearch\Exceptions\ApiException;
  * The copies outside the tables: the search index, what is cached for a few minutes, and data
  * packages that were made earlier. Nothing here is a source of truth, so nothing here may stay.
  */
-final class EraseCopies implements TenantSideHook
+final class EraseCopies implements CountsOutside, TenantSideHook
 {
     /** Tickets in one question to the search server. */
     private const TICKETS = 200;
@@ -46,7 +47,17 @@ final class EraseCopies implements TenantSideHook
             $found += $this->messages($tickets);
         }
 
-        return ['search_entries' => $found, 'packages' => $scope->full() ? count($this->packages($scope)) : 0];
+        return ['search_entries' => $found] + $this->countInside($scope);
+    }
+
+    public function outside(): array
+    {
+        return ['search_entries'];
+    }
+
+    public function countInside(ErasureScope $scope): array
+    {
+        return ['packages' => $scope->full() ? count($this->packages($scope)) : 0];
     }
 
     public function erase(ErasureScope $scope, int $limit): int

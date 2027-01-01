@@ -20,12 +20,12 @@ return [
 
     'stage' => [
         'addresses' => 'Close the ways in', 'files' => 'Files', 'messages' => 'Messages', 'tickets' => 'Ticket texts', 'ai' => 'AI records', 'sms' => 'SMS', 'surveys' => 'Survey comments',
-        'automation' => 'Rule records', 'notifications' => 'Notifications', 'profile' => 'Profile', 'copies' => 'Search index and copies', 'verification' => 'Count everything again',
+        'automation' => 'Rule records', 'notifications' => 'Notifications', 'events' => 'Copies in the event history', 'profile' => 'Profile', 'copies' => 'Search index and copies', 'verification' => 'Count everything again',
     ],
     'class' => [
         'visitor_details' => 'Web visit details', 'identities' => 'Accounts and contact details', 'chat_addresses' => 'Chat addresses', 'files' => 'Files', 'message_versions' => 'Earlier versions of messages', 'messages' => 'Messages and notes',
         'drafts' => 'Unsent drafts', 'form_answers' => 'Form answers', 'ticket_summaries' => 'Ticket summaries', 'ticket_texts' => 'Texts in tickets', 'ticket_tags' => 'Tags that only this customer\'s tickets had', 'failed_jobs' => 'Messages in the list of failed work', 'ai_texts' => 'Texts given to the AI', 'sms' => 'SMS texts and numbers',
-        'survey_comments' => 'Survey comments', 'open_surveys' => 'Open surveys', 'rule_traces' => 'Values compared by rules', 'notifications' => 'Notifications to staff', 'notes' => 'Notes about the customer', 'profile' => 'Profile data',
+        'survey_comments' => 'Survey comments', 'open_surveys' => 'Open surveys', 'rule_traces' => 'Values compared by rules', 'notifications' => 'Notifications to staff', 'event_copies' => 'Words and addresses in the event history', 'notes' => 'Notes about the customer', 'profile' => 'Profile data',
         'merge_records' => 'Merge records', 'article_comments' => 'Comments on articles', 'search_entries' => 'Search entries', 'packages' => 'Data packages made earlier',
     ],
     'kept' => [
@@ -64,7 +64,7 @@ return [
         'merged_record_only' => 'Only what is left in this old profile', 'merged_record_only_hint' => 'The other profile keeps its data and the conversations that moved there.', 'merged_whole_family' => 'The whole person', 'merged_whole_family_hint' => 'The other profile goes too, with every conversation: :count profiles in all.',
         'family' => ':count profiles that were merged into one person go together.',
         'goes' => 'What will be erased', 'goes_table' => 'Counts by kind of data', 'class' => 'Kind of data', 'count' => 'How many', 'nothing' => 'Nothing is left to erase.', 'zero' => 'Nothing here: :list.',
-        'stays' => 'What stays, and why', 'legal' => 'Kept by law or duty', 'record' => 'Kept without identity', 'edit' => 'Change the reason', 'reason_for' => 'Reason for keeping: :what', 'save' => 'Save the reason', 'saved' => 'Saved.',
+        'unknown' => 'Not known now, because the search server does not answer: :list. It can be approved all the same. The erasure does not finish until the server answers and nothing is left there.', 'stays' => 'What stays, and why', 'legal' => 'Kept by law or duty', 'record' => 'Kept without identity', 'edit' => 'Change the reason', 'reason_for' => 'Reason for keeping: :what', 'save' => 'Save the reason', 'saved' => 'Saved.',
         'backups' => 'Backups are never edited. The last backup that still holds this data is deleted by :day at the latest, :days days from now.',
         'waiting_other' => 'Waiting for a second person. You asked for this, so you cannot approve it.', 'waiting_you' => 'You can decide: somebody else asked for this.',
         'approve' => 'Approve and erase', 'reject' => 'Refuse', 'cancel' => 'Take the request back',

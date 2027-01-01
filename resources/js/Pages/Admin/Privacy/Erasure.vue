@@ -22,7 +22,8 @@ type Hold = {
 type Review = {
     /** what the approver has before them; the server refuses an approval of anything else */
     digest?: string;
-    counts: Record<string, number>;
+    /** null = the service that knows it does not answer now */
+    counts: Record<string, number | null>;
     kept: Kept[];
     open_tickets?: { id: string; number: number }[];
     holds?: Hold[];
@@ -127,14 +128,17 @@ const blocked = computed(
         review.value?.needs_merged_scope === true,
 );
 const goes = computed(() =>
-    Object.entries(review.value?.counts ?? {}).filter(([, count]) => count > 0),
+    Object.entries(review.value?.counts ?? {}).flatMap(([key, count]) =>
+        count ? [[key, count] as const] : [],
+    ),
 );
-const zero = computed(() =>
+const kinds = (wanted: number | null): string =>
     Object.entries(review.value?.counts ?? {})
-        .filter(([, count]) => count === 0)
+        .filter(([, count]) => count === wanted)
         .map(([key]) => word('class.' + key))
-        .join(', '),
-);
+        .join(', ');
+const zero = computed(() => kinds(0));
+const unknown = computed(() => kinds(null));
 const step = computed(() =>
     request.value === null || waiting.value
         ? blocked.value
@@ -582,7 +586,7 @@ const report = (format: string): string => `${url}/report?format=${format}&annex
             <div v-if="review && !request.report" class="pv-two">
                 <section class="au-card au-pad au-form" data-testid="erasure-goes">
                     <h4 class="au-title">{{ p('goes') }}</h4>
-                    <p v-if="goes.length === 0" class="au-muted">{{ p('nothing') }}</p>
+                    <p v-if="goes.length === 0 && !unknown" class="au-muted">{{ p('nothing') }}</p>
                     <table v-else class="au-table pv-tight">
                         <caption class="sr-only">
                             {{
@@ -602,6 +606,9 @@ const report = (format: string): string => `${url}/report?format=${format}&annex
                             </tr>
                         </tbody>
                     </table>
+                    <p v-if="unknown" class="bo-warnbox au-flat" data-testid="erasure-unknown">
+                        {{ p('unknown', { list: unknown }) }}
+                    </p>
                     <p v-if="zero" class="au-muted">{{ p('zero', { list: zero }) }}</p>
                     <p>
                         {{

@@ -56,7 +56,8 @@ abstract class TestCase extends BaseTestCase
     /**
      * Doc 17 FR-03a, US-07: which test really writes which audit action. With AUDIT_LEDGER set to a
      * folder, every key that is written goes there with the test file; `php ci/audit-matrix.php
-     * --ledger=<folder>` turns it into tests/Support/audit-emissions.php, which the gate reads.
+     * --ledger=<folder>` turns it into tests/Support/audit-emissions.php, which the gate reads, and
+     * `--proven=<folder>` stops CI when an action was not written.
      */
     private function keepAuditLedger(): void
     {

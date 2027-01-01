@@ -5,7 +5,7 @@ backup, and only as long as that is kept (35 days).
 
 | Switch | What it deletes when it is on | What stays |
 |---|---|---|
-| `AUDIT_RETENTION_SCHEDULED=true` | Every month, on the 2nd: audit entries older than the company's own period (`audit.retention.months`, never under 24 months). | Entries under a legal hold. Every seal, so what is left can still be checked. |
+| `AUDIT_RETENTION_SCHEDULED=true` | Every month, on the 2nd: audit entries older than the company's own period (`audit.retention.months`, never under 24 months). | Entries under a legal hold. A month of a company that does not pass the tamper check (docs/runbooks/audit-mismatch.md). Every seal, so what is left can still be checked. |
 | `MESSAGES_RETENTION_SCHEDULED=true` | Every day it looks, and once a month finds something: whole months of customer messages older than `retention.messages.months` (13), with their texts and earlier versions. | Conversations under a legal hold (they are copied first). Tickets, customers and reports. |
 
 ## Before switching one on
