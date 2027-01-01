@@ -11,6 +11,7 @@ use App\Domain\Conversations\Adapters\DeliverableKind;
 use App\Domain\Conversations\Media\MediaScanner;
 use App\Domain\Conversations\Media\MediaStore;
 use App\Domain\Conversations\Media\ScanVerdict;
+use App\Domain\Modules\ModuleGate;
 use App\Models\Conversation;
 use App\Models\MessageUpload;
 use App\Models\User;
@@ -41,11 +42,15 @@ final class ReplyFileIntake
         private readonly MediaStore $store,
         private readonly ReplyFiles $files,
         private readonly AuditLogger $audit,
+        private readonly ModuleGate $modules,
     ) {}
 
-    /** The largest file that can go to this channel through this installation; 0: the channel takes no files. */
+    /** The largest file that can go to this channel through this installation; 0: no file can be added (the channel, or Doc 16 FR-12). */
     public function maxBytes(string $channel): int
     {
+        if (! $this->modules->on('uploads.enabled')) {
+            return 0;
+        }
         $adapter = in_array($channel, $this->registry->channels(), true) ? $this->registry->adapter($channel) : null;
         if ($adapter === null || $adapter->capabilities()->mediaTypes === []) {
             return 0;

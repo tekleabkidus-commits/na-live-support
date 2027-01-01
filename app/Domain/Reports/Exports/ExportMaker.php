@@ -80,9 +80,14 @@ final class ExportMaker
             $this->files->keep($path, $file);
             $name = ExportFiles::name($content->title, $ask->range->firstDay(), $ask->range->lastDay(), $export->format);
             if (! $this->end($id, fn (): bool => $this->store->done($id, $viewer, $name, (int) filesize($file), $rows, $content->skipped))) {
-                $this->files->drop($path); // somebody stopped it while it was being stored
+                $this->files->drop($path); // somebody stopped it while it was being stored, or an erasure came in between
+                if ($export->attempts >= ExportStore::TRIES) {
+                    $this->giveUp($export);
 
-                return 'ended';
+                    return 'ended';
+                }
+
+                return $this->store->again($id) ? 'again' : 'ended'; // once more, from what is there now
             }
 
             return 'done';

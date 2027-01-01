@@ -47,7 +47,7 @@ final class ReplyFilesController extends Controller
 
         return new JsonResponse([
             'files' => array_map(self::present(...), $this->files->waiting($conversation, $user)),
-            // 0: this channel takes no files.
+            // 0: nobody can add a file here.
             'max_bytes' => $this->intake->maxBytes($conversation->channel),
             'most' => ReplyFiles::MOST,
             'kept_days' => ReplyFiles::KEPT_DAYS,

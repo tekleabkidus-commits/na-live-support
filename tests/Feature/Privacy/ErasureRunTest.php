@@ -72,6 +72,26 @@ it('FR-15: a list of tickets that staff took out as a file goes too, for nobody 
         ->and(array_column(json_decode($request->report, true)['classes'], null, 'class')['report_files'])->toEqual(['class' => 'report_files', 'before' => 1, 'after' => 0]);
 });
 
+it('FR-15: a list that is being written during an erasure does not become a file with the erased person in it', function (): void {
+    $subject = subjectWithEverything($this->tenant, $this->asks);
+    $running = function (string $target): string {
+        $id = (string) Str::uuid7();
+        DB::connection('pgsql_platform')->table('report_exports')->insert(['id' => $id, 'tenant_id' => $this->tenant->identifier(), 'requested_by' => $this->asks->identifier(), 'target' => $target, 'format' => 'csv', 'scope' => '{}', 'state' => 'running', 'reference' => 'R-'.Str::random(6), 'started_at' => now()]);
+
+        return $id;
+    };
+    $list = $running('list:tickets.created:value');
+    $figures = $running('report:agents');
+    expect(eraseNow($this->tenant, $this->asks, $this->decides, $subject['customer'])->status)->toBe('completed');
+
+    bindTenant($this->tenant);
+    $store = app(App\Domain\Reports\Exports\ExportStore::class);
+    $done = static fn (string $id): bool => $store->done($id, $store->find($id)->viewer, 'list.csv', 31, 1, []);
+    expect($done($list))->toBeFalse()->and($done($figures))->toBeTrue()
+        ->and($store->again($list))->toBeTrue()->and($store->take($list)?->attempts)->toBe(1)
+        ->and($done($list))->toBeTrue();   // begun after the erasure: it has nothing of that person
+});
+
 it('FR-15: a file that was sent goes with its message, also when only what came before a day is erased; one that was never sent goes from the store too', function (): void {
     $subject = subjectWithEverything($this->tenant, $this->asks);
     $disk = Storage::disk(config()->string('media.disk'));

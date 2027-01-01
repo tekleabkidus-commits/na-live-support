@@ -24,7 +24,7 @@ export type ReplyFile = {
 };
 type Box = {
     files: ReplyFile[];
-    maxBytes: number | null; // null: not known yet; 0: the channel takes no files
+    maxBytes: number | null; // null: not known yet; 0: no file can be added here
     most: number;
     endings: string[];
 };

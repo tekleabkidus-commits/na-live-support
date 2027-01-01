@@ -89,18 +89,23 @@ final class ExportStore
     }
 
     /**
+     * A list that was begun before an erasure reached the copies can still have the erased person in it (Doc 17 FR-15). The
+     * erasure deletes the lists that are finished; one that is not finished yet does not become a file any more.
+     *
      * @param  ReportViewer  $viewer  whose eyes the file was really written with; at the door it is asked whether they still see that much
      * @param  list<array{title: string, reason: string, text: string}>  $skipped
      */
     public function done(string $id, ReportViewer $viewer, string $name, int $bytes, int $rows, array $skipped): bool
     {
         return DB::update("UPDATE report_exports SET state = 'done', progress = 100, written_scope = ?::jsonb, file_name = ?, bytes = ?, row_count = ?, skipped = ?::jsonb, failure = NULL, finished_at = clock_timestamp(), expires_at = clock_timestamp() + make_interval(days => ?)
-              WHERE tenant_id = ? AND id = ? AND state = 'running'", [json_encode($viewer->toArray(), JSON_THROW_ON_ERROR), $name, $bytes, $rows, json_encode($skipped, JSON_THROW_ON_ERROR), ExportFiles::DAYS, $this->context->tenantId(), $id]) === 1;
+              WHERE tenant_id = ? AND id = ? AND state = 'running' AND NOT (target LIKE 'list:%' AND EXISTS (
+                    SELECT 1 FROM erasure_stages s WHERE s.tenant_id = report_exports.tenant_id AND s.stage = 'copies' AND s.started_at >= report_exports.started_at))", [json_encode($viewer->toArray(), JSON_THROW_ON_ERROR), $name, $bytes, $rows, json_encode($skipped, JSON_THROW_ON_ERROR), ExportFiles::DAYS, $this->context->tenantId(), $id]) === 1;
     }
 
-    public function again(string $id): void
+    /** @return bool false when it has ended meanwhile */
+    public function again(string $id): bool
     {
-        DB::update("UPDATE report_exports SET state = 'queued', progress = 0 WHERE tenant_id = ? AND id = ? AND state = 'running'", [$this->context->tenantId(), $id]);
+        return DB::update("UPDATE report_exports SET state = 'queued', progress = 0 WHERE tenant_id = ? AND id = ? AND state = 'running'", [$this->context->tenantId(), $id]) === 1;
     }
 
     public function failed(ExportRow $export, string $why): bool

@@ -195,6 +195,27 @@ it('a channel without the ability, a time that is over, a text that is too long,
     expect($adapter->edits)->toBe([]);
 });
 
+it('Doc 16: what stops new replies stops new words in an old one too; taking it back stays possible', function (string $switch, string $why): void {
+    [$tenant, $conversation, $agent, $adapter, $reply] = sentReplyScene();
+    if ($switch === 'held') {
+        app(App\Domain\Modules\StopControls::class)->hold(true, $agent->identifier(), 'a wrong amount went out');
+    } else {
+        $channels = new AdapterRegistry;
+        $channels->register('telegram', $adapter, 'webchat-in', 'webchat-out');
+        app()->instance(AdapterRegistry::class, $channels);
+        $conversation->forceFill(['channel' => 'telegram'])->save();
+        app(App\Domain\Modules\ModuleSwitches::class)->flip('telegram.enabled', false, $agent->identifier(), null, app(App\Domain\Modules\ModuleCatalog::class)->dependents('telegram.enabled'), 'CLOSE ALL');
+    }
+    bindTenant($tenant);
+
+    changeReply($agent, $reply, 'You get 9,999 birr')->assertStatus(422)->assertJsonPath('refusal_code', $why);
+    expect($adapter->edits)->toBe([])->and($reply->refresh()->body)->toBe('You get 2,500 birr')
+        ->and(shownTo($agent, $reply)['revision'])->toMatchArray(['edit' => $why, 'delete' => null])
+        ->and(__('inbox.thread.revision_'.$why))->not->toContain('revision_');
+    changeReply($agent, $reply, null)->assertOk();
+    expect($adapter->deletes)->toHaveCount(1);
+})->with(['everything is held' => ['held', 'held'], 'the channel is switched off' => ['off', 'channel_off']]);
+
 it('T-02: the web chat can do neither, and says so', function (): void {
     [, , $agent, , $reply] = sentReplyScene(revisable: false);
 

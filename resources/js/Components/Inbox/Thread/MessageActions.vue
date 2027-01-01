@@ -16,6 +16,8 @@ const why = computed(() => {
     const reasons = [props.rule.edit, props.rule.delete];
     if (reasons.includes('channel_cannot')) return props.t.revision_channel_cannot;
     if (reasons.includes('too_late')) return props.t.revision_too_late;
+    if (reasons.includes('held')) return props.t.revision_held;
+    if (reasons.includes('channel_off')) return props.t.revision_channel_off;
     return reasons.includes(null) ? props.t.revision_audited : null;
 });
 
