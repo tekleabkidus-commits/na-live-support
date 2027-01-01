@@ -87,6 +87,7 @@ it('allows AI again only when it is switched on', function (): void {
 it('lets each client reach its own rented service and no other', function (string $service, string $url, bool $allowed): void {
     config([
         'services.meilisearch.host' => 'https://ms-fixture.fra.meilisearch.io',
+        'ai.providers.local-embeddings.base_url' => 'https://fixture-embeddings.laravel.cloud/v1',
         'services.reverb.internal_host' => 'ws-fixture-reverb.laravel.cloud',
         'filesystems.disks.media.endpoint' => 'https://acc.eu.r2.cloudflarestorage.com',
         'filesystems.disks.media.bucket' => 'fixture-bucket',
@@ -99,15 +100,20 @@ it('lets each client reach its own rented service and no other', function (strin
     ['search', 'https://api.telegram.org/', false],
     ['live', 'https://ws-fixture-reverb.laravel.cloud/apps/1/events', true],
     ['live', 'https://acc.eu.r2.cloudflarestorage.com/', false],
+    ['embeddings', 'https://fixture-embeddings.laravel.cloud/v1/embeddings', true],
+    ['embeddings', 'http://fixture-embeddings.laravel.cloud/v1/embeddings', false],
+    ['embeddings', 'https://somebody-else.laravel.cloud/v1/embeddings', false],
+    ['', 'https://fixture-embeddings.laravel.cloud/v1/embeddings', false],
     ['storage', 'https://fixture-bucket.acc.eu.r2.cloudflarestorage.com/t/1', true],
     ['storage', 'https://acc.eu.r2.cloudflarestorage.com/fixture-bucket', true],
     ['storage', 'https://other-bucket.acc.eu.r2.cloudflarestorage.com/', false],
 ]);
 
 it('refuses a rented service whose setting points outside its provider', function (): void {
-    config(['services.meilisearch.host' => 'https://evil.example']);
+    config(['services.meilisearch.host' => 'https://evil.example', 'ai.providers.local-embeddings.base_url' => 'https://evil.example/v1']);
 
-    expect(refusal('https://evil.example/', ['search']))->not->toBeNull();
+    expect(refusal('https://evil.example/', ['search']))->not->toBeNull()
+        ->and(refusal('https://evil.example/v1/embeddings', ['embeddings']))->not->toBeNull();
 });
 
 it('checks every redirect, and refuses a client that skips certificate checks', function (): void {

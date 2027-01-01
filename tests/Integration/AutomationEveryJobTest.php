@@ -41,7 +41,7 @@ function companyWithEveryAction(string $name): array
         'bot_token' => $number.':FAKECREDrrrrrrrrrrrrrrrrrrrrrrrrrrrr', 'mode' => 'direct',
     ]);
     app(SettingsRepository::class)->set('tenant.outbound_webhook_secret', 'fixture-secret-0001');
-    $destination = app(WebhookDestinations::class)->create($name.' CRM', 'https://hooks.example.test/live', $by);
+    $destination = app(WebhookDestinations::class)->create($name.' CRM', 'https://hooks.example.test/live', $by)['id'];
     $macro = app(MacroWriter::class)->create(['name' => 'Hello', 'scope' => 'tenant', 'body' => 'We are on it.'], $by);
     app(DefinitionWriter::class)->create(['entity' => 'ticket', 'key' => 'rule_note', 'label' => ['en' => 'Rule note', 'am' => 'ማስታወሻ'], 'type' => 'text'], $by);
 

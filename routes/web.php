@@ -140,6 +140,8 @@ Route::middleware([
     Route::prefix('sms/api/routes')->name('sms.routes.')->group(function (): void {
         $g = App\Http\Controllers\Sms\SmsGatewaysController::class;
         Route::post('/', [$g, 'storeRoute'])->middleware(['permission:sms.gateways.manage', 'audit:sms.route.created'])->name('store');
+        // FR-08's "no match" line is two registered settings, so it takes the settings key like every other one.
+        Route::put('no-match', [$g, 'noMatch'])->middleware(['permission:settings.edit', 'audit:tenant.setting_changed'])->name('no_match');
         Route::post('reorder', [$g, 'reorderRoutes'])->middleware(['permission:sms.gateways.manage', 'audit:sms.route.updated'])->name('reorder');
         Route::patch('{routeId}', [$g, 'updateRoute'])->middleware(['permission:sms.gateways.manage', 'audit:sms.route.updated'])->name('update');
         Route::post('{routeId}/deactivate', [$g, 'deactivateRoute'])->middleware(['permission:sms.gateways.manage', 'audit:sms.route.deactivated'])->name('deactivate');
@@ -802,8 +804,17 @@ Route::middleware([
     Route::post('rules/{ruleId}/reorder', [$w, 'reorderRule'])->middleware(['permission:automation.rules.edit', 'audit:automation.rule.updated'])->name('workflow.rules.reorder');
     Route::post('keyword-sets', [$w, 'createKeywordSet'])->middleware(['permission:automation.rules.edit', 'audit:automation.keyword_set.changed'])->name('workflow.keyword_sets.create');
     Route::post('keyword-sets/{setId}', [$w, 'updateKeywordSet'])->middleware(['permission:automation.rules.edit', 'audit:automation.keyword_set.changed'])->name('workflow.keyword_sets.update');
-    Route::post('webhook-destinations', [$w, 'createDestination'])->middleware(['permission:automation.rules.edit', 'audit:automation.webhook_destination.changed'])->name('workflow.destinations.create');
-    Route::post('webhook-destinations/{destinationId}', [$w, 'updateDestination'])->middleware(['permission:automation.rules.edit', 'audit:automation.webhook_destination.changed'])->name('workflow.destinations.update');
+
+    // Webhook destinations (SEC-02, EC-13; frozen B9-S13 M05): the admin-managed allowlist and its delivery log.
+    // "Admin-managed": a change takes settings.edit, not the key of the people who write rules (ADR 0091).
+    $d = App\Http\Controllers\Workflow\WebhookDestinationsController::class;
+    Route::get('webhook-destinations', [$d, 'index'])->middleware('permission:automation.rules.view')->name('workflow.destinations');
+    Route::get('webhook-destinations/{destinationId}/deliveries', [$d, 'deliveries'])->middleware('permission:automation.rules.view')->name('workflow.destinations.deliveries');
+    Route::post('webhook-destinations', [$d, 'create'])->middleware(['permission:settings.edit', 'audit:automation.webhook_destination.changed'])->name('workflow.destinations.create');
+    Route::post('webhook-destinations/{destinationId}', [$d, 'update'])->middleware(['permission:settings.edit', 'audit:automation.webhook_destination.changed'])->name('workflow.destinations.update');
+    Route::post('webhook-destinations/{destinationId}/secret/rotate', [$d, 'rotateSecret'])->middleware(['permission:settings.edit', 'audit:automation.webhook_destination.changed'])->name('workflow.destinations.secret');
+    Route::post('webhook-destinations/{destinationId}/test', [$d, 'test'])->middleware(['permission:settings.edit', 'audit:automation.webhook_destination.changed'])->name('workflow.destinations.test');
+    Route::post('webhook-destinations/{destinationId}/remove', [$d, 'remove'])->middleware(['permission:settings.edit', 'audit:automation.webhook_destination.changed'])->name('workflow.destinations.remove');
 
     // SLA policies (FR-08…FR-11, §8 live example)
     Route::get('sla', [$w, 'sla'])->middleware('permission:sla.policies.view')->name('workflow.sla');

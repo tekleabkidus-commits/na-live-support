@@ -10,6 +10,7 @@ use App\Models\SmsRoute;
 use App\Support\Audit\AuditActor;
 use App\Support\Audit\AuditLogger;
 use App\Support\Events\EventPublisher;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -34,8 +35,9 @@ final class RouteWriter
     {
         $this->assertPrefix($prefix);
         $this->assertGateways([$primaryGatewayId, ...$fallbacks]);
+        $this->assertEachOnce($primaryGatewayId, $fallbacks);
 
-        return DB::transaction(function () use ($prefix, $primaryGatewayId, $fallbacks, $senderOverride, $actorId): SmsRoute {
+        return $this->onePerPrefix($prefix, function () use ($prefix, $primaryGatewayId, $fallbacks, $senderOverride, $actorId): SmsRoute {
             $max = SmsRoute::query()->max('position');
             $route = SmsRoute::query()->create([
                 'country_prefix' => $prefix,
@@ -53,7 +55,7 @@ final class RouteWriter
     }
 
     /**
-     * @param  array{country_prefix?: string, primary_gateway_id?: string, fallback_gateway_ids?: list<string>, sender_id_override?: ?string}  $attributes
+     * @param  array{country_prefix?: string, primary_gateway_id?: string, fallback_gateway_ids?: list<string>, sender_id_override?: ?string, active?: bool}  $attributes
      */
     public function update(SmsRoute $route, array $attributes, string $actorId): SmsRoute
     {
@@ -68,9 +70,10 @@ final class RouteWriter
             $ids = [...$ids, ...$attributes['fallback_gateway_ids']];
         }
         $this->assertGateways($ids);
+        $this->assertEachOnce($attributes['primary_gateway_id'] ?? $route->primary_gateway_id, $attributes['fallback_gateway_ids'] ?? $route->fallback_gateway_ids);
 
-        return DB::transaction(function () use ($route, $attributes, $actorId): SmsRoute {
-            $route->forceFill(array_intersect_key($attributes, array_flip(['country_prefix', 'primary_gateway_id', 'fallback_gateway_ids', 'sender_id_override'])))->save();
+        return $this->onePerPrefix($attributes['country_prefix'] ?? $route->country_prefix, function () use ($route, $attributes, $actorId): SmsRoute {
+            $route->forceFill(array_intersect_key($attributes, array_flip(['country_prefix', 'primary_gateway_id', 'fallback_gateway_ids', 'sender_id_override', 'active'])))->save();
             $this->publishRoutesChanged($this->table->invalidate());
             $this->audit->record('sms.route.updated', 'sms_route', $route->identifier(), AuditActor::Staff, ['route_id' => $route->identifier()], $actorId);
 
@@ -119,6 +122,32 @@ final class RouteWriter
             if (! SmsGateway::query()->where('id', $id)->whereNull('deleted_at')->exists()) {
                 throw new GatewayRefused('gateway_not_found', 'a route names a gateway that does not exist in this tenant', ['gateway_id' => $id]);
             }
+        }
+    }
+
+    /**
+     * The table holds one route per prefix, a route that is switched off included: a second one is an answer, not an error.
+     *
+     * @param  \Closure(): SmsRoute  $write
+     */
+    private function onePerPrefix(string $prefix, \Closure $write): SmsRoute
+    {
+        try {
+            return DB::transaction($write);
+        } catch (UniqueConstraintViolationException) {
+            throw new GatewayRefused('prefix_taken', 'this prefix has a route already', ['prefix' => $prefix]);
+        }
+    }
+
+    /**
+     * FR-09: each fallback is tried once, so a gateway stands once in the chain.
+     *
+     * @param  list<string>  $fallbacks
+     */
+    private function assertEachOnce(string $primary, array $fallbacks): void
+    {
+        if (count(array_unique([$primary, ...$fallbacks])) !== count($fallbacks) + 1) {
+            throw new GatewayRefused('fallback_repeats', 'a gateway stands once in the chain of a route');
         }
     }
 

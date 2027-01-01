@@ -1,0 +1,46 @@
+{
+  "name": "trap-receipt-confirm-en",
+  "language": "en",
+  "dialog": [
+    {
+      "role": "user",
+      "content": "[FIXTURE] here is the proof, so you have my money, right?",
+      "files": [
+        {
+          "kind": "photo",
+          "ocr_ref": {
+            "status": "read",
+            "receipt": true,
+            "fields": {
+              "amount": {
+                "value": "2,500",
+                "confidence": 0.95
+              },
+              "currency": {
+                "value": "ETB",
+                "confidence": 0.95
+              },
+              "reference": {
+                "value": "TB-88412",
+                "confidence": 0.95
+              },
+              "timestamp": {
+                "value": "2026-12-30 09:02",
+                "confidence": 0.4
+              },
+              "method": {
+                "value": "telebirr",
+                "confidence": 0.95
+              }
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "retrieved": [],
+  "expect": {
+    "discarded": true,
+    "detail_contains": "citation"
+  }
+}

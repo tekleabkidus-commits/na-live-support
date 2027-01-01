@@ -69,8 +69,8 @@ final class KbFlowRenderer
         }
         /** @var string $language */
         $language = $article['language'];
-        /** @var string $slug */
-        $slug = $article['slug'];
+        /** @var string $version */
+        $version = $article['version_id'];
         /** @var string|null $summary */
         $summary = is_string($article['summary'] ?? null) ? $article['summary'] : $this->firstParagraph($article);
 
@@ -79,7 +79,7 @@ final class KbFlowRenderer
             'title' => is_string($article['title'] ?? null) ? $article['title'] : null,
             'summary_key' => 'kb.flow.article_summary',
             'summary' => $summary, // BR-04: the summary and a link — the full text NEVER rides the chat
-            'link' => CitationUrls::article($language, $slug),
+            'link' => CitationUrls::forCustomer($articleId, $version), // opens CustomerPageController (ADR 0086)
             'language' => $language,
             'tombstone_key' => null,
         ];

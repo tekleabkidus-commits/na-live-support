@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Support\Tenancy;
 
 /**
- * The six — and only six — ways a tenant may be resolved (Doc 01 FR-03).
+ * The ways a tenant may be resolved: the six of Doc 01 FR-03, the bindings of T-05, and the one that ADR 0086 added.
  *
  * This enum is the closed set. FR-04 is enforced by omission as much as by any
  * check: there is no `RequestBody`, `QueryString` or `Header` case, so no code
@@ -48,6 +48,12 @@ enum ResolutionSource: string
     case Socket = 'socket';
 
     /**
+     * A customer opens a link we sent (Doc 14 SEC-05, Doc 10 FR-16; ADR 0086): the article it names →
+     * its tenant, through resolve_kb_article_tenant(). No company stands in the address.
+     */
+    case CustomerLink = 'customer_link';
+
+    /**
      * The `kind` value in tenant_keys that this source presents, if any.
      *
      * Returning DATA rather than branching on a channel name is what keeps
@@ -62,7 +68,7 @@ enum ResolutionSource: string
             self::TelegramBotKey => 'telegram_bot',
             self::WidgetKey => 'widget',
             self::SmsGatewayKey => 'sms_gateway',
-            self::StaffSession, self::QueuedJob, self::Console, self::Socket => null,
+            self::StaffSession, self::QueuedJob, self::Console, self::Socket, self::CustomerLink => null,
         };
     }
 }

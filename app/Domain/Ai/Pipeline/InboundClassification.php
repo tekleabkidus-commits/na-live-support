@@ -6,6 +6,7 @@ namespace App\Domain\Ai\Pipeline;
 
 use App\Domain\Ai\DecisionLog\DecisionRecord;
 use App\Domain\Ai\DecisionLog\DecisionWriter;
+use App\Domain\Ai\Media\AttachmentText;
 use App\Domain\Ai\Orchestrator\AiOrchestrator;
 use App\Domain\Ai\Providers\AllProvidersExhausted;
 use App\Domain\Ai\Quota\AiQuotaExhausted;
@@ -105,10 +106,18 @@ final class InboundClassification
         // so nobody else answers. Only a gambling-harm override goes on (FR-13, "even mid-form").
         $answeredElsewhere = SelfService::markOf($messageId) !== null;
 
-        $burst = $this->bursts->text($messageId);
+        // FR-05: what was read from the files stands beside what was typed.
+        $said = $this->bursts->messages($messageId);
+        $burst = implode("\n", array_filter(array_map(AttachmentText::of(...), $said), static fn (string $text): bool => $text !== ''));
         $language = $message->language !== null && $message->language !== ''
             ? $message->language
             : ($this->language->detect($message->body) ?? 'en');
+
+        // Only files, and nobody knows what is in them: there is nothing to classify or to answer, so no model is
+        // asked (it could only invent). A person looks at the file (FR-19b, N-07).
+        if (array_filter($said, AttachmentText::hasUnread(...)) !== [] && array_filter($said, AttachmentText::saysSomething(...)) === []) {
+            return $executeRoute ? $this->toAPerson('handoff_path', null, $message, $conversation, $messageId, $language, $answeredElsewhere) : null;
+        }
 
         $started = microtime(true);
         try {
@@ -125,26 +134,8 @@ final class InboundClassification
                 return null; // P-CLS: a refresh has nothing to hand off — no fallback row, no route
             }
             $reason = $refused instanceof AiQuotaExhausted ? 'quota_exhausted' : 'degraded';
-            // The rule TurnDecision keeps for a working AI holds for a silent one: an open
-            // ticket means a human owns this conversation, so there is nobody to hand it to
-            // (BR-05). Without it every further message died on OpenTicketExists — each
-            // message, all day, while AI is off (ADR 0026).
-            $humanOwnsIt = $answeredElsewhere || $this->decide->decide($message->conversation_id, $conversation->channel, $conversation->channel_ref_id, 0.0) === 'copilot_context';
-            $fallbackId = (string) new UuidV7;
-            $this->decisions->record(new DecisionRecord(
-                id: $fallbackId, surface: 'chatbot', task: 'classify_message', provider: 'none', model: 'none',
-                layerHashes: ['immutable' => \App\Domain\Ai\Prompt\ImmutableLayer::hash()],
-                conversationId: $message->conversation_id, customerId: $message->author_id, messageId: $messageId,
-                endpointRef: $conversation->channel_ref_id, language: $language, action: $humanOwnsIt ? 'copilot_context' : 'bypass_handoff',
-                errorCategory: $reason === 'quota_exhausted' ? 'quota_exhausted' : 'provider_error',
-            ));
-            $this->decisions->flush();
-            if ($humanOwnsIt) {
-                return $fallbackId;
-            }
-            $this->executor->execute('bypass_handoff:'.$reason, $fallbackId, $message->conversation_id, $messageId, $language, ['intent' => 'other', 'confidence' => 0.0, 'sentiment' => 0, 'urgency' => 2, 'spam' => 0.0, 'rg_risk' => 0.0]);
 
-            return $fallbackId;
+            return $this->toAPerson('bypass_handoff:'.$reason, $reason === 'quota_exhausted' ? 'quota_exhausted' : 'provider_error', $message, $conversation, $messageId, $language, $answeredElsewhere);
         }
 
         $decoded = json_decode((string) $result['response']->content, true);
@@ -212,6 +203,34 @@ final class InboundClassification
         // copilot_context needs no act — the decision row IS the delivery).
         if ($executeRoute) {
             $this->executor->execute($route, $decisionId, $message->conversation_id, $messageId, $language, $classification);
+        }
+
+        return $decisionId;
+    }
+
+    /**
+     * Straight to a person, without a model. The rule TurnDecision keeps for a working AI holds here too: an open
+     * ticket means a human owns this conversation, so there is nobody to hand it to
+     * (BR-05). Without it every further message died on OpenTicketExists — each
+     * message, all day, while AI is off (ADR 0026).
+     *
+     * @param  object{conversation_id: string, author_id: ?string}  $message
+     * @param  object{channel: string, channel_ref_id: ?string}  $conversation
+     */
+    private function toAPerson(string $route, ?string $errorCategory, object $message, object $conversation, string $messageId, string $language, bool $answeredElsewhere): string
+    {
+        $humanOwnsIt = $answeredElsewhere || $this->decide->decide($message->conversation_id, $conversation->channel, $conversation->channel_ref_id, 0.0) === 'copilot_context';
+        $decisionId = (string) new UuidV7;
+        $this->decisions->record(new DecisionRecord(
+            id: $decisionId, surface: 'chatbot', task: 'classify_message', provider: 'none', model: 'none',
+            layerHashes: ['immutable' => \App\Domain\Ai\Prompt\ImmutableLayer::hash()],
+            conversationId: $message->conversation_id, customerId: $message->author_id, messageId: $messageId,
+            endpointRef: $conversation->channel_ref_id, language: $language, action: $humanOwnsIt ? 'copilot_context' : explode(':', $route)[0],
+            errorCategory: $errorCategory,
+        ));
+        $this->decisions->flush();
+        if (! $humanOwnsIt) {
+            $this->executor->execute($route, $decisionId, $message->conversation_id, $messageId, $language, ['intent' => 'other', 'confidence' => 0.0, 'sentiment' => 0, 'urgency' => 2, 'spam' => 0.0, 'rg_risk' => 0.0]);
         }
 
         return $decisionId;

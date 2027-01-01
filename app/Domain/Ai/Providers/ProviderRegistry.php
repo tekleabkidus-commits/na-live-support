@@ -53,6 +53,17 @@ final class ProviderRegistry
         };
     }
 
+    /** Is there anything behind this name? A provider without an address is not down: it does not exist here (ADR 0087). */
+    public function configured(string $provider): bool
+    {
+        if (isset($this->instances[$provider])) {
+            return true;
+        }
+        $config = config("ai.providers.{$provider}");
+
+        return is_array($config) && (($config['driver'] ?? null) !== 'openai-compatible' || (is_string($config['base_url'] ?? null) && $config['base_url'] !== ''));
+    }
+
     /** Is this provider's address refused because the platform has AI switched off (EGRESS_OFF)? */
     public function switchedOff(string $provider): bool
     {

@@ -16,7 +16,8 @@ require_once dirname(__DIR__).'/Feature/Sms/SmsSupport.php';
 | `vault://sms/` REF (never on the row, never in the audit, never in the
 | mapping); the DLR credentials are minted through DOC 02's OWN doors
 | (TenantKeyIssuer kind `sms_gateway` + a webhook_credentials row) — never a
-| second minter; NO response carries the value, the ref, or the callback URL;
+| second minter; NO response carries the value or the ref, and the
+| report address is in none but the answer that makes a new one (ADR 0092, GatewaySetupTest);
 | replace = a NEW ref with the predecessor retired; a token-shaped value or a
 | secret key inside the mapping is refused before any row exists.
 */

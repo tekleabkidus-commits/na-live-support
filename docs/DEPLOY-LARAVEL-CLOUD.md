@@ -233,10 +233,28 @@ Laravel Cloud uses another log channel (`stderr`) while it builds. That is norma
 `LOG_CHANNEL`, `LOG_STACK` and `LOG_LEVEL` from its `.env` file, so it uses `laravel-cloud-socket`, as
 written here. In `ops:doctor`, the line `log cleaner` shows which one is in use.
 
+**Search by meaning for the AI: not set up, and nothing to do for the start.** The AI finds a knowledge base article by
+the words of the question. Our Docker stack also has a small service that compares the meaning (`sidecars/embeddings`);
+this host has none. When AI is allowed without it, `ops:doctor` shows a `WARNING` at `AI: search by meaning`: the AI then hands
+over to a person more often, it does not invent. To add it later, the folder must run as an application of its own on Laravel Cloud
+(**not tried yet**, so how much memory it needs there is not measured), with the secret `EMBEDDINGS_KEY` there. Then set here `AI_EMBEDDINGS_BASE_URL`
+(`https://….laravel.cloud/v1`) and the secret `AI_EMBEDDINGS_KEY` with the same value, and deploy. Within an hour the published articles get
+their vectors, twenty for each company an hour. An address of another company is refused (ADR 0087).
+
 Leave out every line you do not need. The words on the right are explanations; do not type them.
+
+**Only when SMS is switched on later:** links in SMS use a name that leads to this platform. The platform's own address works without a
+setting. For a shorter name (for example `s.yourcompany.com`): connect it first at **Domains**, like the main one, then add
+`SMS_LINK_HOSTS=s.yourcompany.com` and deploy. After that it can be chosen in the SMS settings. A name that is not in this list is refused,
+so that no customer gets a link that opens nothing. Delivery reports of the SMS gateway come to `APP_URL` by themselves.
 
 **Do not set:** `DB_URL`, `EGRESS_MODE`, `TRUSTED_PROXIES`, `MEDIA_SSE`, `AWS_TEMPORARY_URL`. Laravel
 Cloud needs none of them, and some would break a protection.
+
+**Webhook destinations** (Backoffice > Workflow > Automation rules > Webhook destinations). An admin adds the address there, but
+the platform sends only to hosts on its own list. For a new host, add one line to `config/egress.php` (`'crm.example.com' =>
+'webhook'`) and the same host to `docker/egress-proxy/filter`, and deploy. Until then the screen says that the platform does not
+send to this address yet.
 
 **Never add `-pooler` to `DB_HOST`.** The platform refuses to start with it, because it keeps the
 companies apart with a setting that belongs to one direct connection.
@@ -429,6 +447,8 @@ member of that queue: `https://support.yourcompany.com/admin/organization`.
 |---|---|
 | Photos stay "scanning" | `ops:doctor`, line `virus scanner`. Usual cause: the monthly number of scans is used up. Such a photo is never let through; after 15 minutes staff see a mark, and the customer must send it again. |
 | A customer cannot send a file | Files over 10 MB are refused, because the scanner cannot take them. The customer is told. |
+| `ops:doctor`, line `AI: search by meaning` | A `WARNING`, never a `PROBLEM`: the AI finds articles by words only. See step 4. |
+| `ops:doctor`, line `AI: photos and voice messages` | A `WARNING`, never a `PROBLEM`: AI is allowed, but nobody is set who can read these files. The AI says that it cannot open them, or hands over. ADR 0088 says what is needed. |
 | Replies do not leave | `ops:doctor`, lines `message lanes` and `waiting replies` |
 | `ops:doctor`, line `gambling-help decisions` | AI decided that a customer needs gambling help, and the customer was not marked. The line names companies and numbers, never the customer. The repair of section 6, "Switch on the repair for messages without a ticket", does the rest for the last 24 hours in an active company. For older ones, for a paused company, and when the customer or the chat is blocked, ask the developer. "Marked now or earlier, but without a ticket" is only a `WARNING`: the chat may have another open ticket. |
 | `ops:doctor`, line `people for gambling help` | In these companies no active person has the permission `customers.rg_flag.view`, so the marks and alerts of these customers are on nobody's page. Give it to one person whose role reaches the customers. |
@@ -511,5 +531,7 @@ If the data itself was damaged, use step 9 instead.
 - The list of allowed addresses is checked **inside the app**, not by a separate machine. That is
   weaker: it stops mistakes and bad links, not a program an attacker has taken over (ADR 0030).
 - Files up to 10 MB instead of 25 MB.
+- Knowledge base articles are found by their words, not by their meaning, until an embeddings service is set (ADR 0087).
+- The AI cannot read receipt photos or hear voice messages until a provider for them is chosen (ADR 0088). A person sees and hears them as always.
 - When AI is off, the first automatic answer still says "I'm an AI assistant" and then hands over to
   a person. CLAUDE.md N-08 forbids removing that sentence.

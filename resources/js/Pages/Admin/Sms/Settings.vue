@@ -21,6 +21,8 @@ const props = defineProps<{
         templates: boolean;
         incomplete_events: string[];
     };
+    link_domain: string;
+    link_hosts: string[];
 }>();
 
 const t = section(props.copy, 'settings');
@@ -30,6 +32,7 @@ const canEdit = computed(() => props.can['settings.edit'] === true);
 
 const start = ref(props.quiet.start);
 const end = ref(props.quiet.end);
+const linkDomain = ref(props.link_domain);
 const toggles = reactive<Record<string, boolean>>({ ...props.events });
 const error = ref<string | null>(null);
 const notice = ref<string | null>(null);
@@ -39,6 +42,15 @@ async function saveQuiet(): Promise<void> {
     const r = await door('POST', '/admin/sms/settings', {
         quiet_hours: { start: start.value, end: end.value },
     });
+    if (!r.ok) {
+        error.value = String(r.json.detail ?? r.status);
+        return;
+    }
+    notice.value = shared(props.copy, 'saved');
+}
+async function saveLinkDomain(): Promise<void> {
+    error.value = notice.value = null;
+    const r = await door('POST', '/admin/sms/settings', { link_domain: linkDomain.value });
     if (!r.ok) {
         error.value = String(r.json.detail ?? r.status);
         return;
@@ -130,6 +142,42 @@ async function toggle(event: string): Promise<void> {
                         @click="saveQuiet"
                     >
                         {{ s('quiet_save') }}
+                    </button>
+                </div>
+            </div>
+
+            <!-- SEC-05: the name that {{link}} is built on; only names that lead here are offered -->
+            <div class="sms-card sms-page" data-testid="link-domain">
+                <h2>{{ s('link_title') }}</h2>
+                <p class="sms-muted">{{ s('link_note') }}</p>
+                <div class="sms-row">
+                    <label class="sms-field">
+                        <span>{{ s('link_domain') }}</span>
+                        <select
+                            v-model="linkDomain"
+                            :disabled="!canEdit"
+                            data-testid="link-domain-select"
+                        >
+                            <option value="">{{ s('link_none') }}</option>
+                            <option
+                                v-if="link_domain && !link_hosts.includes(link_domain)"
+                                :value="link_domain"
+                            >
+                                {{ tr(s('link_dead'), { domain: link_domain }) }}
+                            </option>
+                            <option v-for="host in link_hosts" :key="host" :value="host">
+                                {{ host }}
+                            </option>
+                        </select>
+                    </label>
+                    <button
+                        type="button"
+                        class="sms-btn sms-btn-primary"
+                        :disabled="!canEdit"
+                        data-testid="link-domain-save"
+                        @click="saveLinkDomain"
+                    >
+                        {{ s('link_save') }}
                     </button>
                 </div>
             </div>

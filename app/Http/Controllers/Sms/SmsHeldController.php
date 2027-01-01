@@ -4,15 +4,18 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Sms;
 
+use App\Domain\Sms\Pipeline\EnqueueSms;
 use App\Domain\Sms\State\SmsDeliveryState;
 use App\Domain\Sms\State\SmsDeliveryStateMachine;
 use App\Domain\Sms\Support\PhoneMask;
 use App\Http\Controllers\Controller;
-use App\Jobs\Sms\SendSmsJob;
 use App\Models\SmsMessage;
 use App\Models\User;
 use App\Support\Audit\AuditActor;
 use App\Support\Audit\AuditLogger;
+use App\Support\Problem\ErrorCode;
+use App\Support\Problem\ProblemDetails;
+use App\Support\Settings\SettingsRepository;
 use App\Support\Timers\DueSet;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -23,7 +26,9 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
  * FR-16's staff half (§8): the admin held view's DATA door (masked phones —
  * the B4-S08 form; the [D17] masked-path law) and the RELEASE-NOW door
  * (`sms.send`, audited `sms.message.released`): held→queued through the
- * machine, dispatched immediately — a staff decision outruns the window.
+ * machine, dispatched immediately — a staff decision outruns the window, and
+ * only the window: opt-out and the other guards are asked again at send, and
+ * while every SMS is held (`sms.hold_all_sends`) nothing is released.
  */
 final class SmsHeldController extends Controller
 {
@@ -31,6 +36,7 @@ final class SmsHeldController extends Controller
         private readonly SmsDeliveryStateMachine $machine,
         private readonly AuditLogger $audit,
         private readonly DueSet $timers,
+        private readonly SettingsRepository $settings,
     ) {}
 
     public function index(Request $request): JsonResponse
@@ -52,25 +58,35 @@ final class SmsHeldController extends Controller
 
     public function release(Request $request, string $smsMessageId): JsonResponse
     {
-        /** @var SmsMessage|null $row */
-        $row = SmsMessage::query()->find($smsMessageId);
-        if ($row === null) {
-            throw new NotFoundHttpException; // C-10
-        }
-        if ($row->state !== 'held') {
-            return new JsonResponse(['released' => false, 'state' => $row->state], 409);
+        if ((bool) $this->settings->get('sms.hold_all_sends')) {
+            return ProblemDetails::response(ErrorCode::OperationRefused, 409, (string) __('sms.refused.all_held'));
         }
 
         /** @var User $user */
         $user = $request->user();
-        DB::transaction(function () use ($row, $user): void {
+        // Locked: two presses, or a press and the release sweep, send it once.
+        [$row, $released] = DB::transaction(function () use ($smsMessageId, $user): array {
+            /** @var SmsMessage|null $row */
+            $row = SmsMessage::query()->lockForUpdate()->find($smsMessageId);
+            if ($row === null) {
+                throw new NotFoundHttpException; // C-10
+            }
+            if ($row->state !== 'held') {
+                return [$row, false];
+            }
+            $row->guard_log = [...$row->guard_log, ['check' => EnqueueSms::RELEASED_BY_STAFF, 'result' => 'pass']];
             $row->state = $this->machine->transition(SmsDeliveryState::Held, SmsDeliveryState::Queued)->value;
             $row->save();
             app(\App\Domain\Sms\Pipeline\SmsLifecycle::class)->publish('sms.queued', $row);
             $this->audit->record('sms.message.released', 'sms_message', $row->identifier(), AuditActor::Staff, ['sms_message_id' => $row->identifier()], $user->identifier());
+
+            return [$row, true];
         });
+        if (! $released) {
+            return new JsonResponse(['released' => false, 'state' => $row->state], 409);
+        }
         $this->timers->cancel('sms_hold_release', DueSet::member($row->tenant_id, $row->identifier()));
-        SendSmsJob::dispatch($row->identifier(), $row->lane);
+        app(EnqueueSms::class)->handToLane($row);
 
         return new JsonResponse(['released' => true]);
     }

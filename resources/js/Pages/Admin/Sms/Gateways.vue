@@ -1,181 +1,133 @@
 <script setup lang="ts">
-// Doc 14 §8 / FR-06…FR-11 (S14 step 13, [B14-batch]) — the gateways screen
-// (desktop-wide): cards with health pills, driver badge, throughput cap and
-// today's sent figure; the detail with WRITE-ONLY credentials ("saved — enter
-// a new value to replace"), the rate card (reports.view-gated by the door),
-// DLR callback + rotate, circuit state + reset; the routing table with move
-// buttons and overlap warnings; the test-a-number resolver announcing the
-// chain. Every mutation rides the step-3/4 JSON doors.
-import { computed, ref } from 'vue';
+// Doc 14 §8 / FR-06…FR-11 ([B14-batch]) — the gateways screen: a card per gateway (health, driver, the last minute
+// against its limit, today by the hour, the cost of the month), the gateway behind the card, the form that adds or
+// changes one, and the routing table with "test a number". Every change rides the JSON doors.
+import { computed, nextTick, ref } from 'vue';
+import GatewayDetail from '../../../Components/Sms/GatewayDetail.vue';
+import GatewayForm from '../../../Components/Sms/GatewayForm.vue';
+import RoutingPanel from '../../../Components/Sms/RoutingPanel.vue';
 import SmsScreen from '../../../Components/Sms/SmsScreen.vue';
+import type {
+    Figures,
+    Gateway,
+    NoMatch,
+    Overlap,
+    Preset,
+    RouteRow,
+} from '../../../Components/Sms/gateway';
 import { door, section, shared, tr, type ScreensCopy } from '../../../Components/Sms/screens';
 
-type Gateway = {
-    id: string;
-    name: string;
-    driver: string;
-    config: Record<string, unknown>;
-    has_credential: boolean;
-    has_dlr_credentials: boolean;
-    sender_id: string | null;
-    health: string;
-    circuit_state: string;
-    active: boolean;
-    is_fixture: boolean;
-    throughput_per_second: number | null;
-};
-type RouteRow = {
-    id: string;
-    country_prefix: string;
-    position: number;
-    primary_gateway_id: string;
-    fallback_gateway_ids: string[];
-    active: boolean;
-};
-
+type Doors = { gateways: Gateway[]; routes: RouteRow[]; overlaps: Overlap[]; no_match: NoMatch };
 const props = defineProps<{
     copy: ScreensCopy;
     can: Record<string, boolean>;
-    doors: { gateways: Gateway[]; routes: RouteRow[]; overlaps: { a: string; b: string }[] };
-    today: Record<string, number>;
+    doors: Doors;
+    figures: Record<string, Figures>;
+    presets: Record<string, Preset>;
+    dlr_words: string[];
 }>();
 
-const t = section(props.copy, 'gateways');
+const t: Record<string, string> = {
+    ...Object.fromEntries(
+        ['cancel', 'inactive', 'refused_line'].map((k) => [k, shared(props.copy, k)]),
+    ),
+    ...section(props.copy, 'gateways'),
+};
 const s = (k: string): string => t[k] ?? '';
 const canManage = computed(() => props.can['sms.gateways.manage'] === true);
+const prices = computed(() => props.can['reports.view'] === true);
+const canEdit = ref(window.innerWidth >= 1024); // the long forms need the width; switches and the circuit do not
 
-const gateways = ref<Gateway[]>(props.doors.gateways);
-const routes = ref<RouteRow[]>(props.doors.routes);
-const overlaps = ref(props.doors.overlaps);
-const open = ref<Gateway | null>(null);
-const error = ref<string | null>(null);
-const notice = ref<string | null>(null);
-const credential = ref('');
-const resolvePhone = ref('');
-const resolved = ref<string | null>(null);
+const doors = ref<Doors>(props.doors);
+const openId = ref<string | null>(null);
+const open = computed(() => doors.value.gateways.find((g) => g.id === openId.value) ?? null);
+const form = ref<'add' | 'edit' | null>(null);
+const said = ref('');
+const detail = ref<HTMLElement | null>(null);
+const behind = ref<{ waits: boolean } | null>(null);
+const smsOn = computed(() => doors.value.gateways.some((g) => g.active && g.has_credential));
 
-function gatewayName(id: string): string {
-    return gateways.value.find((g) => g.id === id)?.name ?? id;
-}
 function healthKind(h: string): 'ok' | 'warn' | 'bad' {
     return h === 'healthy' ? 'ok' : h === 'degraded' ? 'warn' : 'bad';
 }
+function money(amount: string): string {
+    return Number(amount).toLocaleString(document.documentElement.lang || undefined, {
+        maximumFractionDigits: 2,
+    });
+}
+function share(n: number, of: number): string {
+    return (of > 0 ? Math.min(100, Math.round((n / of) * 100)) : 0) + '%';
+}
 async function refresh(): Promise<void> {
     const r = await door('GET', '/admin/sms/api/gateways');
-    if (r.ok) {
-        const j = r.json as unknown as {
-            gateways: Gateway[];
-            routes: RouteRow[];
-            overlaps: { a: string; b: string }[];
-        };
-        gateways.value = j.gateways;
-        routes.value = j.routes;
-        overlaps.value = j.overlaps;
-        if (open.value) open.value = j.gateways.find((g) => g.id === open.value?.id) ?? null;
-    }
+    if (r.ok) doors.value = r.json as unknown as Doors;
 }
-async function replaceCredential(): Promise<void> {
-    if (!open.value) return;
-    error.value = notice.value = null;
-    const r = await door('POST', '/admin/sms/api/gateways/' + open.value.id + '/credential', {
-        credential: credential.value,
-    });
-    if (!r.ok) {
-        error.value = String(r.json.detail ?? r.status);
-        return;
-    }
-    credential.value = '';
-    notice.value = s('credential_saved');
+async function show(id: string): Promise<void> {
+    // An address that is shown once is not pushed away by a click on another card.
+    if (behind.value?.waits) return detail.value?.scrollIntoView();
+    form.value = null;
+    said.value = '';
+    openId.value = id;
+    await nextTick();
+    detail.value?.focus();
+}
+async function saved(id: string): Promise<void> {
+    const added = form.value === 'add';
     await refresh();
+    await show(id);
+    said.value = s(added ? 'added' : 'changed');
 }
-async function rotateDlr(): Promise<void> {
-    if (!open.value) return;
-    error.value = notice.value = null;
-    const r = await door('POST', '/admin/sms/api/gateways/' + open.value.id + '/dlr/rotate');
-    if (!r.ok) {
-        error.value = String(r.json.detail ?? r.status);
-        return;
-    }
-    notice.value = s('dlr_rotated');
-}
-const circuitReason = ref('');
-async function resetCircuit(): Promise<void> {
-    if (!open.value) return;
-    error.value = notice.value = null;
-    const r = await door('POST', '/admin/sms/api/gateways/' + open.value.id + '/circuit/reset', {
-        reason: circuitReason.value,
-    });
-    if (!r.ok) {
-        error.value = String(r.json.detail ?? r.status);
-        return;
-    }
-    circuitReason.value = '';
+async function removed(): Promise<void> {
+    const name = open.value?.name ?? '';
+    openId.value = null;
     await refresh();
+    said.value = tr(s('removed'), { name });
 }
-async function move(route: RouteRow, direction: -1 | 1): Promise<void> {
-    const ordered = [...routes.value].sort((a, b) => a.position - b.position).map((r) => r.id);
-    const i = ordered.indexOf(route.id);
-    const j = i + direction;
-    if (j < 0 || j >= ordered.length) return;
-    const other = ordered[j];
-    if (other === undefined) return;
-    ordered[j] = route.id;
-    ordered[i] = other;
-    error.value = null;
-    const r = await door('POST', '/admin/sms/api/routes/reorder', { ordered_ids: ordered });
-    if (!r.ok) error.value = String(r.json.detail ?? r.status);
-    await refresh();
-}
-async function deactivate(route: RouteRow): Promise<void> {
-    error.value = null;
-    const r = await door('POST', '/admin/sms/api/routes/' + route.id + '/deactivate');
-    if (!r.ok) error.value = String(r.json.detail ?? r.status);
-    await refresh();
-}
-async function resolveNumber(): Promise<void> {
-    error.value = null;
-    resolved.value = null;
-    const r = await door('POST', '/admin/sms/api/gateways/resolve', { phone: resolvePhone.value });
-    if (!r.ok) {
-        error.value = String(r.json.detail ?? r.status);
-        return;
-    }
-    const chain =
-        (r.json.chain as { gateway_id: string; gateway_name: string | null }[] | undefined) ?? [];
-    resolved.value =
-        r.json.no_route === true || chain.length === 0
-            ? s('resolver_none')
-            : tr(s('resolver_chain'), {
-                  phone: resolvePhone.value,
-                  chain: chain
-                      .map((hop) => hop.gateway_name ?? gatewayName(hop.gateway_id))
-                      .join(' → '),
-              });
-}
-const dlrCallback = computed<string>(() => {
-    const dlr = open.value?.config['dlr'];
-    if (typeof dlr === 'object' && dlr !== null && 'callback_url' in dlr)
-        return String((dlr as Record<string, unknown>).callback_url ?? '');
-    return '';
-});
 </script>
 
 <template>
     <SmsScreen :copy="copy" active="sms" :title="s('title')" :read-note="s('read_note')">
-        <div class="sms-page" data-testid="sms-gateways">
-            <p v-if="error" class="sms-error" role="alert" data-testid="sms-gateways-error">
-                {{ tr(shared(copy, 'refused_line'), { detail: error }) }}
+        <div class="sms-page sms-gw" data-testid="sms-gateways">
+            <p v-if="!smsOn" class="bo-warnbox" data-testid="sms-is-off">
+                <b>{{ s('off_title') }}</b> {{ s('off_note') }}
             </p>
-
-            <!-- the cards -->
-            <div class="sms-grid-cards" data-testid="gateway-cards">
+            <div v-if="canManage && canEdit && form !== 'add'">
                 <button
-                    v-for="g in gateways"
+                    type="button"
+                    class="sms-btn sms-btn-primary"
+                    data-testid="gateway-add"
+                    @click="form = 'add'"
+                >
+                    {{ s('add') }}
+                </button>
+            </div>
+            <p v-if="said" class="sms-ok" role="status" data-testid="gateway-said">{{ said }}</p>
+
+            <GatewayForm
+                v-if="form === 'add'"
+                key="add"
+                :t="t"
+                :gateway="null"
+                :presets="presets"
+                :dlr-words="dlr_words"
+                :prices="prices"
+                @saved="saved"
+                @cancel="form = null"
+            />
+
+            <div v-if="doors.gateways.length === 0" class="sms-card bo-empty">
+                <b data-testid="gateways-empty">{{ s('empty') }}</b>
+                <span>{{ s('empty_note') }}</span>
+            </div>
+            <div v-else class="sms-grid-cards" data-testid="gateway-cards">
+                <button
+                    v-for="g in doors.gateways"
                     :key="g.id"
                     type="button"
-                    class="sms-card sms-page"
+                    class="sms-card sms-page sms-gateway"
+                    :aria-expanded="openId === g.id"
                     :data-testid="`gateway-card-${g.name}`"
-                    @click="open = g"
+                    @click="show(g.id)"
                 >
                     <span class="sms-row">
                         <strong>{{ g.name }}</strong>
@@ -188,184 +140,204 @@ const dlrCallback = computed<string>(() => {
                         <span class="sms-pill">{{
                             g.driver === 'smpp_sidecar' ? s('driver_smpp') : s('driver_http')
                         }}</span>
+                        <span v-if="!g.active" class="sms-pill warn">{{ s('state_off') }}</span>
                     </span>
-                    <span v-if="g.throughput_per_second" class="sms-muted">{{
-                        tr(s('throughput'), { n: g.throughput_per_second * 60 })
-                    }}</span>
-                    <span class="sms-muted">{{
-                        tr(s('sent_today'), { n: today[g.id] ?? 0 })
+                    <span v-if="g.throughput_per_second" class="sms-muted">
+                        {{
+                            tr(s('last_minute'), {
+                                n: figures[g.id]?.last_minute ?? 0,
+                                limit: g.throughput_per_second * 60,
+                            })
+                        }}
+                        <span class="sms-gauge" aria-hidden="true"
+                            ><span
+                                :style="{
+                                    inlineSize: share(
+                                        figures[g.id]?.last_minute ?? 0,
+                                        g.throughput_per_second * 60,
+                                    ),
+                                }"
+                        /></span>
+                    </span>
+                    <span class="sms-muted">
+                        {{
+                            tr(s('today_line'), {
+                                sent: figures[g.id]?.sent ?? 0,
+                                delivered: figures[g.id]?.delivered ?? 0,
+                                failed: figures[g.id]?.failed ?? 0,
+                            })
+                        }}
+                        <span v-if="figures[g.id]?.sent" class="sms-spark" aria-hidden="true"
+                            ><span
+                                v-for="(n, hour) in figures[g.id]?.hours"
+                                :key="hour"
+                                :style="{ blockSize: share(n, Math.max(...figures[g.id]!.hours)) }"
+                        /></span>
+                    </span>
+                    <span v-for="c in figures[g.id]?.cost" :key="c.currency" class="sms-muted">{{
+                        tr(s('cost_to_date'), { amount: money(c.amount), currency: c.currency })
                     }}</span>
                 </button>
             </div>
 
-            <!-- the detail -->
-            <div v-if="open" class="sms-card sms-page" data-testid="gateway-detail">
-                <h2>{{ tr(s('detail_title'), { name: open.name }) }}</h2>
-                <dl class="sms-dl">
-                    <dt>
-                        {{
-                            s('circuit_' + open.circuit_state.replace('-', '_')) ||
-                            open.circuit_state
-                        }}
-                    </dt>
-                    <dd>
-                        <span v-if="canManage && open.circuit_state !== 'closed'" class="sms-row">
-                            <label class="sms-field">
-                                <span>{{ s('reset_reason') }}</span>
-                                <input
-                                    v-model="circuitReason"
-                                    type="text"
-                                    data-testid="circuit-reason"
-                                />
-                            </label>
-                            <button
-                                type="button"
-                                class="sms-btn"
-                                data-testid="circuit-reset"
-                                @click="resetCircuit"
-                            >
-                                {{ s('reset_circuit') }}
-                            </button>
-                        </span>
-                    </dd>
-                    <dt>{{ s('sender_rules') }}</dt>
-                    <dd>{{ open.sender_id ?? '—' }}</dd>
-                </dl>
-
-                <!-- write-only credential -->
-                <div class="sms-row" data-testid="credential-row">
-                    <label class="sms-field">
-                        <span>{{ s('credential') }}</span>
-                        <input
-                            v-model="credential"
-                            type="password"
-                            autocomplete="off"
-                            data-testid="credential-input"
-                        />
-                    </label>
-                    <button
-                        type="button"
-                        class="sms-btn"
-                        :disabled="!canManage || credential === ''"
-                        data-testid="credential-replace"
-                        @click="replaceCredential"
-                    >
-                        {{ s('credential_replace') }}
-                    </button>
-                </div>
-                <p v-if="open.has_credential" class="sms-muted" data-testid="credential-saved">
-                    {{ s('credential_saved') }}
-                </p>
-
-                <!-- DLR -->
-                <div class="sms-card">
-                    <h3>{{ s('dlr_title') }}</h3>
-                    <dl class="sms-dl">
-                        <dt>{{ s('dlr_callback') }}</dt>
-                        <dd data-testid="dlr-callback">{{ dlrCallback || '—' }}</dd>
-                    </dl>
-                    <button
-                        type="button"
-                        class="sms-btn"
-                        :disabled="!canManage"
-                        data-testid="dlr-rotate"
-                        @click="rotateDlr"
-                    >
-                        {{ s('dlr_rotate') }}
-                    </button>
-                </div>
-                <p v-if="notice" class="sms-ok" role="status" data-testid="gateway-notice">
-                    {{ notice }}
-                </p>
+            <div v-if="open" ref="detail" class="sms-focus" tabindex="-1">
+                <GatewayForm
+                    v-if="form === 'edit'"
+                    :key="open.id"
+                    :t="t"
+                    :gateway="open"
+                    :presets="presets"
+                    :dlr-words="dlr_words"
+                    :prices="prices"
+                    @saved="saved"
+                    @cancel="form = null"
+                />
+                <GatewayDetail
+                    v-else
+                    ref="behind"
+                    :t="t"
+                    :gateway="open"
+                    :routes="doors.routes"
+                    :is-default="doors.no_match.gateway_id === open.id"
+                    :can-manage="canManage"
+                    :can-edit="canEdit"
+                    :prices="prices"
+                    @changed="refresh"
+                    @edit="form = 'edit'"
+                    @removed="removed"
+                />
             </div>
 
-            <!-- routing -->
-            <div class="sms-card sms-page" data-testid="routing-table">
-                <h2>{{ s('routing_title') }}</h2>
-                <p class="sms-muted">{{ s('routing_note') }}</p>
-                <p
-                    v-for="o in overlaps"
-                    :key="o.a + o.b"
-                    class="sms-pill warn"
-                    data-testid="route-overlap"
-                >
-                    {{ tr(s('overlap_warning'), { a: o.a, b: o.b }) }}
-                </p>
-                <table class="sms-table">
-                    <thead>
-                        <tr>
-                            <th scope="col">{{ s('route_prefix') }}</th>
-                            <th scope="col">{{ s('route_gateway') }}</th>
-                            <th scope="col">{{ s('route_fallback') }}</th>
-                            <th scope="col"></th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        <tr
-                            v-for="r in [...routes].sort((a, b) => a.position - b.position)"
-                            :key="r.id"
-                            :data-route="r.country_prefix"
-                        >
-                            <th scope="row">{{ r.country_prefix }}</th>
-                            <td>{{ gatewayName(r.primary_gateway_id) }}</td>
-                            <td>{{ r.fallback_gateway_ids.map(gatewayName).join(', ') || '—' }}</td>
-                            <td>
-                                <span v-if="canManage && r.active" class="sms-row">
-                                    <button
-                                        type="button"
-                                        class="sms-btn"
-                                        :aria-label="`${s('route_move_up')} ${r.country_prefix}`"
-                                        @click="move(r, -1)"
-                                    >
-                                        ↑
-                                    </button>
-                                    <button
-                                        type="button"
-                                        class="sms-btn"
-                                        :aria-label="`${s('route_move_down')} ${r.country_prefix}`"
-                                        @click="move(r, 1)"
-                                    >
-                                        ↓
-                                    </button>
-                                    <button type="button" class="sms-btn" @click="deactivate(r)">
-                                        {{ s('route_deactivate') }}
-                                    </button>
-                                </span>
-                                <span v-else-if="!r.active" class="sms-muted">{{
-                                    shared(copy, 'inactive')
-                                }}</span>
-                            </td>
-                        </tr>
-                    </tbody>
-                </table>
-            </div>
-
-            <!-- the test-a-number resolver -->
-            <div class="sms-card" data-testid="resolver">
-                <h2>{{ s('resolver_title') }}</h2>
-                <div class="sms-row">
-                    <label class="sms-field">
-                        <span>{{ s('resolver_phone') }}</span>
-                        <input
-                            v-model="resolvePhone"
-                            type="text"
-                            inputmode="tel"
-                            data-testid="resolver-phone"
-                        />
-                    </label>
-                    <button
-                        type="button"
-                        class="sms-btn"
-                        data-testid="resolver-run"
-                        @click="resolveNumber"
-                    >
-                        {{ s('resolver_run') }}
-                    </button>
-                </div>
-                <p v-if="resolved" class="sms-ok" role="status" data-testid="resolver-result">
-                    {{ resolved }}
-                </p>
-            </div>
+            <RoutingPanel
+                :t="t"
+                :gateways="doors.gateways"
+                :routes="doors.routes"
+                :overlaps="doors.overlaps"
+                :no-match="doors.no_match"
+                :can-manage="canManage"
+                :can-edit="canEdit"
+                :can-settings="can['settings.edit'] === true"
+                @changed="refresh"
+            />
         </div>
     </SmsScreen>
 </template>
+
+<style>
+.sms-gateway {
+    text-align: start;
+    font-family: inherit;
+    cursor: pointer;
+    align-content: start;
+}
+.sms-gateway[aria-expanded='true'] {
+    border-color: var(--ds-accent);
+}
+.sms-gateway:focus-visible,
+.sms-focus:focus-visible,
+.sms-once:focus-visible,
+.sms-gw .bo-dlg:focus-visible,
+.sms-in:focus-visible {
+    outline: 3px solid var(--ds-focus-ring);
+    outline-offset: 1px;
+}
+.sms-gw h2,
+.sms-gw h3 {
+    margin: 0;
+    font-size: 14px;
+    font-weight: 600;
+}
+.sms-gw ul,
+.sms-gw ol {
+    margin: 4px 0 0;
+    padding-inline-start: 18px;
+}
+.sms-form-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+    gap: 12px;
+    align-items: start;
+}
+.sms-fieldset {
+    display: grid;
+    gap: 10px;
+    margin: 0;
+    padding: 12px 14px;
+    border: 1px solid var(--ds-border);
+    border-radius: 8px;
+}
+details.sms-fieldset > * + * {
+    margin-block-start: 10px;
+}
+.sms-fieldset legend,
+.sms-fieldset summary {
+    font-weight: 600;
+    color: var(--ds-text-label);
+}
+.sms-fieldset summary {
+    cursor: pointer;
+}
+.sms-in {
+    min-height: 36px;
+    padding: 6px 10px;
+    border: 1px solid var(--ds-border);
+    border-radius: 8px;
+    background: var(--ds-panel-bg);
+    color: var(--ds-text-primary);
+    font: inherit;
+}
+.sms-field [aria-invalid='true'] {
+    border-color: var(--ds-danger-border);
+}
+.sms-prefix {
+    inline-size: 12ch;
+}
+.sms-currency {
+    inline-size: 8ch;
+    text-transform: uppercase;
+}
+.sms-short {
+    max-inline-size: 260px;
+}
+.sms-btn-danger {
+    border-color: var(--ds-danger-border);
+    color: var(--ds-danger-text);
+}
+.sms-gauge {
+    display: block;
+    block-size: 4px;
+    margin-block-start: 4px;
+    border-radius: 999px;
+    background: var(--ds-inset-bg);
+    overflow: hidden;
+}
+.sms-gauge > span {
+    display: block;
+    block-size: 100%;
+    background: var(--ds-accent);
+}
+.sms-spark {
+    display: flex;
+    align-items: flex-end;
+    gap: 2px;
+    block-size: 24px;
+    margin-block-start: 4px;
+}
+.sms-spark > span {
+    flex: 1;
+    min-block-size: 1px;
+    background: var(--ds-accent);
+}
+.sms-code {
+    padding: 8px 10px;
+    border: 1px solid var(--ds-border);
+    border-radius: 6px;
+    background: var(--ds-inset-bg);
+    font-family: ui-monospace, monospace;
+    overflow-wrap: anywhere;
+    user-select: all;
+}
+.sms-gw .bo-dlg .db p {
+    margin: 0;
+}
+</style>

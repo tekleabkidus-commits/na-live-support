@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Storage;
 
 /*
 |--------------------------------------------------------------------------
@@ -38,7 +39,12 @@ function selfStartedAiJob(string $job): object
         return (object) ['ticket' => $ticket->identifier(), 'message' => $messageId, 'event' => inboxSeedEvent('ticket.created', ['tenant_id' => $tenantId, 'ticket_id' => $ticket->identifier(), 'conversation_id' => $conversation->identifier(), 'customer_id' => $ticket->customer_id, 'source' => 'ai_handoff', 'actor_type' => 'ai', 'actor_id' => null])];
     }
 
-    DB::table('messages')->where('id', $messageId)->update(['media' => json_encode([['kind' => $job === TranscribeVoiceConsumer::class ? 'voice' : 'image', 'storage_key' => 'fixture/key', 'scan' => 'clean']])]);
+    // The same provider also reads files, so that its trouble is met by these jobs too (ADR 0088).
+    config(['ai.default_routing.image' => $addis = [['provider' => 'addis', 'model' => 'm']], 'ai.default_routing.audio' => $addis]);
+    ob_start();
+    imagejpeg(imagecreatetruecolor(20, 20));
+    Storage::fake((string) config('media.disk'))->put($key = "t/{$tenantId}/fixture-0", (string) ob_get_clean());
+    DB::table('messages')->where('id', $messageId)->update(['media' => json_encode([$job === TranscribeVoiceConsumer::class ? ['kind' => 'voice', 'mime' => 'audio/ogg', 'storage_key' => $key, 'scan_status' => 'clean'] : ['kind' => 'photo', 'mime' => 'image/jpeg', 'storage_key' => $key, 'scan_status' => 'clean']])]);
 
     return (object) ['ticket' => $ticket->identifier(), 'message' => $messageId, 'event' => inboxSeedEvent(
         $job === TranscribeVoiceConsumer::class ? 'media.needs_transcript' : 'media.needs_ocr',
@@ -97,7 +103,7 @@ it('AI switched on, but the provider does not work: the job still fails where pe
         'the second one in the chain is broken' => (function (): void {
             app(ProviderRegistry::class)->swap('fake-second', new FakeDriver(new FixturesOnlyEgress));
             $chain = [['provider' => 'addis', 'model' => 'm'], ['provider' => 'fake-second', 'model' => 'm']];
-            config(['ai.default_routing.fast' => $chain, 'ai.default_routing.strong' => $chain]);
+            config(['ai.default_routing.fast' => $chain, 'ai.default_routing.strong' => $chain, 'ai.default_routing.image' => $chain, 'ai.default_routing.audio' => $chain]);
         })(),
     };
 

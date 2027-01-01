@@ -67,6 +67,7 @@ it('picks the hosted scanner, the in-app allowlist and the edge address by itsel
     expect(app(MediaScanner::class))->toBeInstanceOf(HostedScanner::class)
         ->and(config('egress.mode'))->toBe('app')
         ->and(config('egress.off'))->toBe(['ai', 'sms'])
+        ->and(config('ai.providers.local-embeddings.base_url'))->toBe('') // no such service there (ADR 0087)
         ->and(config('trustedproxy.proxies'))->toBe('*')
         ->and(config('trustedproxy.edge_client_address'))->toBeTrue();
 });

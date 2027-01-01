@@ -17,6 +17,9 @@ declare(strict_types=1);
 
 return [
     'health.platform' => 'Asked by an outside uptime checker (Doc 18 FR-04/FR-19), which has no account: answers the one word "ok" or "bad", never any data.',
+    'customer.short_link' => 'Opened by a customer from an SMS (Doc 14 SEC-05, ADR 0086): no account; the address is signed, and shows one published public article.',
+    'customer.citation' => 'Opened by a customer from a chat answer (Doc 10 FR-16, ADR 0086): no account; shows the public article that was cited, or that it was updated or removed.',
+    'customer.media' => 'A picture inside those pages (Doc 10 FR-05 / SEC-02): only while its article is public and published.',
     '/' => 'The front door: login-gated, shows nothing, only redirects to the first page the person\'s own permissions open (LandingPage)',
 
     /*

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Kb\Publish;
 
+use App\Domain\Ai\Orchestrator\AiOrchestrator;
 use App\Domain\Ai\Retrieval\KbIndexer;
 use App\Domain\Kb\Chunking\DeterministicChunker;
 use App\Support\Cache\TenantCache;
@@ -23,6 +24,9 @@ use RuntimeException;
  *   the §12 cost rule) → write generation N+1 NON-retrievable beside N → verify every
  *   changed chunk got a vector (FS-01: embeddings down ⇒ NO swap, index_status stays
  *   `pending`, the job's retry/re-drive drains later, the chatbot keeps serving N) →
+ *   (an installation WITHOUT an embeddings service swaps without vectors: the words serve,
+ *   ADR 0087 — `kb:index-refresh` brings the vectors when a service is set, and drains what
+ *   an outage left pending) →
  *   the ONE-statement swap (NFR-06: never a mix) → purge caches → kb.retrieval.updated.
  *
  * Every write to kb_chunks goes through KbIndexer (the one door; KbOneIndexerDoorTest).
@@ -40,6 +44,7 @@ final class PublishPipeline
         private readonly DeterministicChunker $chunker,
         private readonly EventPublisher $events,
         private readonly TenantCache $cache,
+        private readonly AiOrchestrator $orchestrator,
     ) {}
 
     /** @return array{status: string, generation: int, chunks: int, embedded: int, reused: int} */
@@ -63,8 +68,12 @@ final class PublishPipeline
         $aiUsable = (bool) DB::table('kb_categories')->where('id', $article->category_id)->value('ai_usable');
         $current = (int) $variant->retrieval_generation;
 
-        // Idempotency (C-09 in substance): this version already serves → no-op.
-        if ($variant->index_status === 'current' && $current > 0 && DB::table('kb_chunks')->where('variant_id', $variantId)->where('version_id', $versionId)->where('retrievable', true)->exists()) {
+        $withVectors = $this->orchestrator->embeddingsConfigured();
+
+        // Idempotency (C-09 in substance): this version already serves → no-op. One that serves by its words only is
+        // indexed once more as soon as there is a service for the vectors.
+        $serving = DB::table('kb_chunks')->where('variant_id', $variantId)->where('version_id', $versionId)->where('retrievable', true);
+        if ($variant->index_status === 'current' && $current > 0 && $serving->exists() && ! ($withVectors && $serving->clone()->whereNull('embedding')->exists())) {
             return ['status' => 'current', 'generation' => $current, 'chunks' => 0, 'embedded' => 0, 'reused' => 0];
         }
 
@@ -122,7 +131,7 @@ final class PublishPipeline
         // FS-01: a changed chunk without a vector means the embeddings provider is down —
         // NO swap; the previous generation keeps serving; the consumer retries.
         $missing = (int) DB::table('kb_chunks')->where('variant_id', $variantId)->where('retrieval_generation', $next)->whereNull('embedding')->count();
-        if ($missing > 0) {
+        if ($missing > 0 && $withVectors) {
             DB::table('kb_article_variants')->where('id', $variantId)->update(['index_status' => 'pending', 'updated_at' => DB::raw('clock_timestamp()')]);
             throw new RuntimeException(sprintf('embeddings pending for %d chunk(s) — generation %d not swapped (FS-01); retry drains on recovery', $missing, $next));
         }

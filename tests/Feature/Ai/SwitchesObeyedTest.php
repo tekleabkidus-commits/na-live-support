@@ -576,8 +576,7 @@ it('STRUCTURE: every call of a model names the switch it obeys, or stands on thi
         'Domain/Ai/Rg/RgClassifier.php',
         // What a human gets when the chatbot is OFF: the packet's three sentences, and voice and receipts as text (FR-05, FR-11).
         'Domain/Ai/Chatbot/HandoffDecision.php',
-        'Jobs/Ai/OcrReceiptConsumer.php',
-        'Jobs/Ai/TranscribeVoiceConsumer.php',
+        'Domain/Ai/Media/MediaReader.php',
         // An admin's preview over five invented dialogs: no customer, nothing sent (FR-18).
         'Jobs/Ai/PersonaPreviewJob.php',
         // Numbers, not words: the search index, and the two searches INSIDE work that asks at its start and at its model call.
@@ -594,7 +593,7 @@ it('STRUCTURE: every call of a model names the switch it obeys, or stands on thi
             continue;
         }
         // Whatever stands between the brackets: one line or many, a word or a variable.
-        preg_match_all('/->execute(?:Streaming|Embeddings)?\((?<args>[^;]*);/s', $code, $calls);
+        preg_match_all('/->execute(?:Streaming|Embeddings|Image|Audio)?\((?<args>[^;]*);/s', $code, $calls);
         foreach ($calls['args'] as $args) {
             if (preg_match('/\$scope\b|SwitchScope::/', $args) !== 1) {
                 $bare[$path] = true;

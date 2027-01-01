@@ -7,6 +7,7 @@ namespace App\Domain\Ai\Copilot;
 use App\Domain\Ai\Chatbot\ContextBuilder;
 use App\Domain\Ai\Chatbot\OutputGuard;
 use App\Domain\Ai\KillSwitch\SwitchScope;
+use App\Domain\Ai\Media\AttachmentText;
 use App\Domain\Ai\Orchestrator\AiOrchestrator;
 use App\Domain\Ai\Pipeline\Thresholds;
 use App\Domain\Ai\Prompt\LayeredAssembly;
@@ -433,13 +434,13 @@ final class ComposerActions
     /** @return array{id: ?string, body: ?string, language: ?string} */
     private function latestCustomerMessage(string $conversationId): array
     {
-        /** @var object{id: string, body: ?string, language: ?string}|null $row */
+        /** @var object{id: string, body: ?string, media: ?string, deleted_at: ?string, language: ?string}|null $row */
         $row = DB::table('messages')->where('conversation_id', $conversationId)->where('direction', 'in')->where('author_type', 'customer')
-            ->orderByDesc('created_at')->orderByDesc('id')->first(['id', 'body', 'language']);
+            ->orderByDesc('created_at')->orderByDesc('id')->first(['id', 'body', 'media', 'deleted_at', 'language']);
 
         return $row === null
             ? ['id' => null, 'body' => null, 'language' => null]
-            : ['id' => $row->id, 'body' => $row->body, 'language' => in_array($row->language, ['en', 'am'], true) ? $row->language : null];
+            : ['id' => $row->id, 'body' => AttachmentText::toSearch($row), 'language' => in_array($row->language, ['en', 'am'], true) ? $row->language : null];
     }
 
     /** @return array<string, mixed> */
@@ -499,10 +500,11 @@ final class ComposerActions
 
         $window = [];
         foreach ($rows as $row) {
-            if (! is_string($row->body) || $row->body === '') {
+            $content = AttachmentText::of($row);
+            if ($content === '') {
                 continue;
             }
-            $window[] = ['role' => $row->author_type === 'customer' ? 'user' : 'assistant', 'content' => $row->body, 'kind' => self::str($row->kind)];
+            $window[] = ['role' => $row->author_type === 'customer' ? 'user' : 'assistant', 'content' => $content, 'kind' => self::str($row->kind)];
         }
 
         return $window;
