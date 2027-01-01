@@ -60,7 +60,7 @@ final class RoleSeeder
                 }
 
                 try {
-                    $role = $this->create($name, $template);
+                    $role = DB::transaction(fn (): Role => $this->create($name, $template)); // a savepoint: the refusal takes back only this
                 } catch (\Illuminate\Database\UniqueConstraintViolationException) {
                     // The concurrent provisioner won the race — the set the
                     // winner wrote IS the consistent set. Nothing to do.

@@ -23,6 +23,7 @@ use App\Models\Role;
 use App\Models\User;
 use App\Support\Rbac\CapabilityMapProvider;
 use App\Support\Tenancy\TenantContext;
+use Illuminate\Database\Connection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -240,6 +241,33 @@ it('T-07 — PATH B ALONE (the sweep, resolver untouched): the due member ends B
     // Re-armed at its REAL expiry (what routing:rebuild would do), the member is off the DB-time short-list.
     app(ExpiryZset::class)->add($tenantId, $futureOverride, (int) app(HoursContract::class)->now()->modify('+1 hour')->format('U'));
     expect(app(ExpiryZset::class)->due())->not->toContain(app(ExpiryZset::class)->member($tenantId, $futureOverride));
+});
+
+it('T-07 / C-06 — a database error in the clean-up at the end of the sweep is not "ended": nothing was saved, so the timer member stays and the next run ends the rows', function () {
+    [$tenantId, $payments, $queue, $granter] = pullInScene();
+    $overrideId = expiredPullInRows($tenantId, $queue, $payments, s7Actor(['tickets.view'], 'Dept', 'S7 Sweep Error Agent'), $granter);
+    app(ExpiryZset::class)->add($tenantId, $overrideId, 1);
+    $breaks = true;
+    // The server itself refuses the question for the person's tokens: the row rule cannot read this company.
+    DB::connection()->beforeExecuting(function (string $query, array $bindings, Connection $connection) use (&$breaks): void {
+        if ($breaks && str_contains($query, 'personal_access_tokens')) {
+            $breaks = false;
+            $connection->getPdo()->exec("SELECT set_config('app.tenant_id', 'no company', true)");
+        }
+    });
+
+    try {
+        $told = app(ExpirySweep::class)->sweepOne($tenantId, $overrideId);
+    } catch (PDOException $e) {
+        $told = $e->getMessage();
+    }
+
+    expect($breaks)->toBeFalse('precondition: the clean-up asked for the tokens')
+        ->and($told)->toContain('current transaction is aborted')
+        ->and(app(ExpiryZset::class)->has($tenantId, $overrideId))->toBeTrue('the timer member is gone and nothing was ended')
+        ->and(app(ExpirySweep::class)->sweepOne($tenantId, $overrideId))->toBe('ended')
+        ->and(DB::table('queue_members')->where('override_id', $overrideId)->whereNotNull('ended_at')->count())->toBe(1)
+        ->and(DB::table('audit_log')->where('action_key', 'routing.pull_in.ended')->count())->toBe(1);
 });
 
 it('EC-07: expiry mid-conversation — the assignment already made PERSISTS through the sweep (the ticket stays with the agent) and no new assignment reaches them', function () {
