@@ -163,6 +163,19 @@ it('drains an article that an outage left pending, after a quarter of an hour', 
     expect(indexState($article['variant_id']))->index_status->toBe('current')->serving->toBeGreaterThan(0);
 });
 
+it('puts an article that fails for its own reason at the end of the line, so that the others get their turn', function (): void {
+    withoutEmbeddings();
+    $s = kbScene();
+    $articles = [publishedArticle($s, '[FIXTURE] One', '[FIXTURE] Telebirr one.'), publishedArticle($s, '[FIXTURE] Two', '[FIXTURE] Telebirr two.')];
+    foreach ($articles as $i => $article) {
+        DB::table('kb_article_variants')->where('id', $article['variant_id'])->update(['index_status' => 'pending', 'updated_at' => DB::raw('clock_timestamp() - interval \''.(40 - $i).' minutes\'')]);
+    }
+
+    PublishPipeline::$killAfterStage = 'chunk';
+    (new RefreshKbIndex)->handle(app(PublishPipeline::class), app(AiOrchestrator::class));
+    expect(array_column(RefreshKbIndex::waiting(false), 'id'))->toBe([$articles[1]['variant_id']]);
+});
+
 it('asks once an hour for each company that has an article waiting, and for no other', function (): void {
     embeddingsThatAnswer(0);
     $ids = [];

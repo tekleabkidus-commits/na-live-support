@@ -2274,7 +2274,7 @@ and knowledge base tests 306 passed, isolation 266, gates 17 of 17, browser 37 (
 - The Amharic of the two new sentences waits for the native review (R-14 queue).
 - The page that a citation in an AI answer opens for a customer is built in the branch about SMS links (ADR 0086), not here.
 
-**Proven:** `IndexWithoutEmbeddingsTest` (9), `EgressGuardTest`, `ManagedHostConfigTest`. AI, knowledge base and security 746 passed, 7 skipped, 3 more need helpers of other test files.
+**Proven:** `IndexWithoutEmbeddingsTest` (10), `EgressGuardTest`, `ManagedHostConfigTest`. AI, knowledge base and security 746 passed, 7 skipped, 3 more need helpers of other test files.
 Foundation, scheduler, contracts and isolation 830 passed; the tests that cut the shared test line to the database fail by chance here, also without this change.
 Eleven rules were taken out one at a time, and each time a test turned red. The key of the sidecar was tried by hand with a stand-in for the model: 401 without it, 200 with it, `/healthz` open.
 

@@ -57,6 +57,8 @@ final class RefreshKbIndex implements ShouldQueue
             try {
                 $pipeline->index($variant->id, $variant->current_version_id);
             } catch (Throwable $e) {
+                // To the end of the line: an article that always fails must not stand before the others every hour.
+                DB::table('kb_article_variants')->where('id', $variant->id)->update(['updated_at' => DB::raw('clock_timestamp()')]);
                 Log::warning('kb.index.refresh_stopped', ['variant_id' => $variant->id, 'error' => $e->getMessage()]);
 
                 return;
