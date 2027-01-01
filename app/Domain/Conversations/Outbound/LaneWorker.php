@@ -339,7 +339,7 @@ final class LaneWorker
                 'reason' => $reason,
                 'attempts' => $attempts,
                 'failed_at' => $now->toIso8601String(),
-            ] + $kept, $reason);
+            ] + ($error?->foreseen === true ? ['foreseen' => true] : []) + $kept, $reason);
             $this->takeOutIfHead($conversation->identifier(), $message);
 
             return;

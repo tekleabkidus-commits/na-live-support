@@ -1,8 +1,6 @@
 <script setup lang="ts">
-// Doc 05 §8 — the frame the two working Telegram screens share: the Backoffice shell, the
-// tabs between them, and the one place an answer is announced. Reply window, Menu,
-// Templates and Health get no tab yet: they still have buttons that do nothing
-// (owner ruling; listed in docs/BUILD-STATUS.md).
+// Doc 05 §8 — the frame the Telegram screens share: the Backoffice shell, the tabs between
+// them (the server sends the ones this person may open), and the one place an answer is announced.
 import BackofficeShell from '../Backoffice/BackofficeShell.vue';
 
 defineProps<{
@@ -18,6 +16,7 @@ defineProps<{
 <template>
     <BackofficeShell :t="nav" active="telegram" :title="title" width="full">
         <template #sub>{{ subtitle }}</template>
+        <template v-if="$slots.actions" #actions><slot name="actions" /></template>
         <div class="px-[18px] pb-8 pt-3">
             <div class="flex flex-wrap gap-2" data-testid="telegram-tabs">
                 <a

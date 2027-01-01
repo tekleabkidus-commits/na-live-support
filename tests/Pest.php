@@ -290,6 +290,7 @@ function cleanupTenants(array $tenantIds): void
         'form_flow_checkpoints', 'form_versions', 'forms',
         // Doc 12: stages reference instances, instances reference tickets and policies.
         'sla_instance_stages', 'sla_instances', 'sla_policies',
+        'survey_responses', 'surveys',
         // Doc 06: everything references tickets, tickets reference conversations —
         // so ticket children first, tickets before conversations. Self-FKs inside
         // tickets (merged_into, origin/previous/parent) are fine in one statement:

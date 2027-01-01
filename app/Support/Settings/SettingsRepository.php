@@ -301,6 +301,11 @@ final class SettingsRepository
         $definition = $this->registry->definition($key);
         $tenantId = $this->context->tenantId();
 
+        // Back to the default is a change of the value like any other: the same precondition holds.
+        if (isset(self::$writeGuards[$key])) {
+            (self::$writeGuards[$key])($definition['default']);
+        }
+
         DB::transaction(function () use ($key, $definition, $tenantId, $actor, $actorId): void {
             $existing = DB::table('tenant_settings')
                 ->where('tenant_id', $tenantId)

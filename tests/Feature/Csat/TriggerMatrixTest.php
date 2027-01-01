@@ -84,8 +84,8 @@ it('RIDER 4: an ai.resolved conversation with NO ticket arms a CONVERSATION-anch
 });
 
 /*
-| A survey goes out only where the customer's answer can come back (ADR 0035). Telegram shows the
-| question as plain text and nothing reads a number the customer types: "5" reopened the ticket.
+| A survey goes out only where the customer's answer can come back (ADR 0035), and on Telegram only
+| when the operator wrote the text for it (ADR 0082; BotSurveyTest has that half).
 */
 
 /** @return int prompts the customer would have seen */
@@ -94,13 +94,13 @@ function csatPromptCount(string $conversationId): int
     return DB::table('messages')->where('conversation_id', $conversationId)->where('author_type', 'system')->count();
 }
 
-it('ADR 0035: a resolved TELEGRAM ticket gets no survey — no row, no csat.sent, no message the customer cannot answer', function (): void {
+it('ADR 0082: a resolved TELEGRAM ticket of a bot without the operator\'s text gets no survey — no row, no csat.sent, no message', function (): void {
     [$tenant, $ticket, $conversationId, $customerId] = csatScene();
     DB::table('conversations')->where('id', $conversationId)->update(['channel' => 'telegram']);
 
     $verdict = app(SurveyArmer::class)->armFromEvent(publishTicketResolved($tenant, $ticket));
 
-    expect($verdict)->toBe(['armed' => false, 'reason' => 'channel_cannot_score'])
+    expect($verdict)->toBe(['armed' => false, 'reason' => 'channel_does_not_ask'])
         ->and(DB::table('surveys')->count())->toBe(0)
         ->and(DB::table('outbox')->where('name', 'csat.sent')->count())->toBe(0)
         ->and(csatPromptCount($conversationId))->toBe(0);
@@ -114,7 +114,7 @@ it('ADR 0035: a resolved TELEGRAM ticket gets no survey — no row, no csat.sent
     expect(app(SurveyArmer::class)->armFromEvent($aiEventId)['armed'])->toBeTrue();
 });
 
-it('ADR 0035: a TELEGRAM conversation the AI resolved gets no survey either', function (): void {
+it('ADR 0082: a TELEGRAM conversation the AI resolved gets no survey either', function (): void {
     $tenant = createTenant();
     [, $conversation] = conversationFixture();
     DB::table('conversations')->where('id', $conversation->identifier())->update(['channel' => 'telegram']);
@@ -123,14 +123,19 @@ it('ADR 0035: a TELEGRAM conversation the AI resolved gets no survey either', fu
         'decision_id' => (string) Illuminate\Support\Str::uuid7(),
     ]));
 
-    expect(app(SurveyArmer::class)->armFromEvent($aiEventId))->toBe(['armed' => false, 'reason' => 'channel_cannot_score'])
+    expect(app(SurveyArmer::class)->armFromEvent($aiEventId))->toBe(['armed' => false, 'reason' => 'channel_does_not_ask'])
         ->and(DB::table('surveys')->count())->toBe(0)
         ->and(csatPromptCount($conversation->identifier()))->toBe(0);
 });
 
-it('ADR 0035: the ADAPTER says whether a score can be taken — the website chat says yes, Telegram does not', function (): void {
+it('ADR 0035: the ADAPTER says whether a score can be taken — the website chat and Telegram say yes, a channel without the marker is never asked', function (): void {
     $registry = app(App\Domain\Conversations\Adapters\AdapterRegistry::class);
 
     expect($registry->adapter('webchat') instanceof App\Domain\Conversations\Adapters\TakesSurveyScore)->toBeTrue()
-        ->and($registry->adapter('telegram') instanceof App\Domain\Conversations\Adapters\TakesSurveyScore)->toBeFalse();
+        ->and($registry->adapter('telegram') instanceof App\Domain\Conversations\Adapters\TakesSurveyScore)->toBeTrue();
+
+    [$tenant, $ticket, $conversationId] = csatScene();
+    $registry->register('no-score', Mockery::mock(App\Domain\Conversations\Adapters\ChannelAdapter::class), 'webchat-in', 'webchat-out');
+    DB::table('conversations')->where('id', $conversationId)->update(['channel' => 'no-score']);
+    expect(app(SurveyArmer::class)->armFromEvent(publishTicketResolved($tenant, $ticket)))->toBe(['armed' => false, 'reason' => 'channel_cannot_score']);
 });

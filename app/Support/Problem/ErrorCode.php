@@ -211,6 +211,9 @@ enum ErrorCode: string
     /** Doc 05 FR-01/FR-03/FR-04: Telegram refused or did not answer an admin action. Safe to retry. */
     case TelegramUnavailable = 'telegram_unavailable';
 
+    /** Doc 05 FR-27/FR-28: somebody else changed the menu or the message while this page was open. */
+    case TelegramSaveConflict = 'telegram_save_conflict';
+
     /**
      * The i18n key for this code's human-readable title (C-08/N-03).
      *

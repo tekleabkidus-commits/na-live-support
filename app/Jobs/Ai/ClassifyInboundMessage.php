@@ -9,6 +9,7 @@ use App\Domain\Ai\Pipeline\TicketlessSweep;
 use App\Domain\Ai\Rg\RgLanding;
 use App\Domain\Conversations\Inbound\CustomerBurst;
 use App\Domain\Conversations\Inbound\MessageTurnLock;
+use App\Domain\Conversations\Inbound\SelfService;
 use App\Jobs\OutboxConsumer;
 use Illuminate\Support\Facades\DB;
 
@@ -62,9 +63,21 @@ final class ClassifyInboundMessage extends OutboxConsumer
             return;
         }
 
+        // The channel's self-service answers this message. Only the customer's own words are read
+        // on, for gambling harm (FR-13); InboundClassification carries out no other route for them.
+        $mark = SelfService::markOf($messageId);
+        if ($mark !== null) {
+            if ($this->onlyIfStillWaiting && ($mark['done'] ?? false) !== true) {
+                app(SelfService::class)->answer($messageId);
+            }
+            if (($mark['words'] ?? false) !== true) {
+                return;
+            }
+        }
+
         // One worker at a time per message: "is it decided?" and "decide it" are one step.
         $unfinished = null;
-        $ran = MessageTurnLock::run($messageId, function () use ($classification, $messageId, &$unfinished): void {
+        $ran = MessageTurnLock::run($messageId, function () use ($classification, $messageId, $mark, &$unfinished): void {
             // C-09: a redelivered event whose message already produced a
             // classification decision changes nothing. A rule's refresh row (P-CLS)
             // is not that decision: it executed no route, so it answered nobody.
@@ -86,7 +99,7 @@ final class ClassifyInboundMessage extends OutboxConsumer
                 return;
             }
 
-            if (! $this->onlyIfStillWaiting || TicketlessSweep::stillWaits($messageId)) {
+            if (! $this->onlyIfStillWaiting || $mark !== null || TicketlessSweep::stillWaits($messageId)) {
                 $classification->classify($messageId);
             }
         });

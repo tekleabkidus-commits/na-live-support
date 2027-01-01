@@ -433,9 +433,9 @@ Route::middleware([
         ->middleware('permission:telegram.bots.manage')->name('telegram.screens.window');
 
     // Step 11 — B6-S04/S05/S06 (menu designer, templates & commands, health).
-    Route::get('menu', [App\Http\Controllers\Telegram\TelegramScreensController::class, 'menu'])
+    Route::get('menu/{botId?}', [App\Http\Controllers\Telegram\TelegramScreensController::class, 'menu'])
         ->middleware('permission:telegram.bots.manage')->name('telegram.screens.menu');
-    Route::get('templates', [App\Http\Controllers\Telegram\TelegramScreensController::class, 'templates'])
+    Route::get('templates/{botId?}', [App\Http\Controllers\Telegram\TelegramScreensController::class, 'templates'])
         ->middleware('permission:telegram.bots.manage')->name('telegram.screens.templates');
     Route::get('health/{botId?}', [App\Http\Controllers\Telegram\TelegramScreensController::class, 'health'])
         ->middleware('permission:telegram.health.view')->name('telegram.screens.health');

@@ -105,8 +105,9 @@ return [
         'entity' => 'customer',
         // FR-01/EC-11: every profile-attribute edit, old/new pairs in the
         // entry (the event carries NAMES only, Q7). Both EC-11 writers land
-        // here — the LWW trail holds the full story.
-        'actor_types' => ['staff'],
+        // here — the LWW trail holds the full story. The customer: Doc 05 FR-25,
+        // the language chosen with /language.
+        'actor_types' => ['staff', 'customer'],
         'required_fields' => ['old', 'new'],
         'owning_doc' => 'Doc08',
     ],
@@ -996,6 +997,39 @@ return [
         'entity' => 'telegram_business_connection',
         'actor_types' => ['staff'],
         'required_fields' => ['route'],
+        'owning_doc' => 'Doc05',
+    ],
+
+    [
+        // FR-27: the draft of a bot's menu; nothing changed for customers.
+        'action_key' => 'telegram.menu_draft_saved',
+        'entity' => 'telegram_bot',
+        'actor_types' => ['staff'],
+        'required_fields' => ['route', 'buttons'],
+        'owning_doc' => 'Doc05',
+    ],
+    [
+        // FR-27: what customers see from their next message on.
+        'action_key' => 'telegram.menu_published',
+        'entity' => 'telegram_bot',
+        'actor_types' => ['staff'],
+        'required_fields' => ['route', 'version'],
+        'owning_doc' => 'Doc05',
+    ],
+    [
+        // FR-27: rollback to an earlier version.
+        'action_key' => 'telegram.menu_restored',
+        'entity' => 'telegram_bot',
+        'actor_types' => ['staff'],
+        'required_fields' => ['route', 'version'],
+        'owning_doc' => 'Doc05',
+    ],
+    [
+        // FR-28: each changed message with its old and its new words.
+        'action_key' => 'telegram.templates_published',
+        'entity' => 'telegram_bot',
+        'actor_types' => ['staff'],
+        'required_fields' => ['route', 'changes'],
         'owning_doc' => 'Doc05',
     ],
 

@@ -31,6 +31,7 @@ const props = defineProps<{
     loading?: boolean;
     t: Record<string, string>; // server-localized strings (en/am)
     nav: Record<string, string>;
+    tabs: { key: string; href: string; label: string; active: boolean }[];
     can: Record<string, boolean>;
     mode: 'direct' | 'business' | 'hybrid';
 }>();
@@ -44,20 +45,6 @@ const { busy, notice, problem, errors, send } = useTelegramAdmin(() => text('fai
 const isEmpty = computed(() => props.bots.length === 0);
 const canManage = computed(() => props.can['telegram.bots.manage'] ?? false);
 const canConnections = computed(() => props.can['telegram.connections.manage'] ?? false);
-const tabs = computed(() => [
-    { key: 'bots', href: '/admin/telegram/bots', label: text('tab'), active: true },
-    ...(canConnections.value
-        ? [
-              {
-                  key: 'connections',
-                  href: '/admin/telegram/connections',
-                  label: text('tab_connections'),
-                  active: false,
-              },
-          ]
-        : []),
-]);
-
 function text(key: string, username = ''): string {
     return (props.t[key] ?? '').replaceAll(':name', username);
 }

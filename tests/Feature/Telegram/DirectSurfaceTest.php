@@ -83,11 +83,9 @@ it('FR-25 /human: emits telegram.handoff_requested (the Doc 09/06 seam)', functi
 
 it('FR-25/§14 /language completeness gate: a COMPLETE language is listed, an INCOMPLETE one is ABSENT (both ways)', function (): void {
     $f = directFixture();
-    // en: all six required keys → complete.
-    foreach (TemplateResolver::REQUIRED_KEYS as $key) {
-        seedTemplate($f['bot'], 'en', $key, 'en '.$key);
-    }
-    // am: only one key → incomplete.
+    // Every message has a shipped wording but the redirect of a business bot: it needs an account to lead to (BR-06).
+    DB::table('telegram_bots')->where('id', $f['bot'])->update(['mode' => 'business']);
+    seedTemplate($f['bot'], 'en', 'redirect', 'Write to @BrandSupport');
     seedTemplate($f['bot'], 'am', 'greeting', 'am greeting');
 
     $languages = app(CommandHandler::class)->availableLanguages($f['bot']);

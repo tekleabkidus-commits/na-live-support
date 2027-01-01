@@ -34,7 +34,7 @@ use Illuminate\Support\Facades\DB;
 const DOC05_TABLES = [
     'telegram_bots', 'telegram_business_connections', 'telegram_menus',
     'telegram_menu_versions', 'telegram_templates', 'telegram_flow_targets',
-    'telegram_owner_phone_identities', 'telegram_acquisitions',
+    'telegram_owner_phone_identities', 'telegram_acquisitions', 'telegram_window_observations',
 ];
 
 /**
@@ -70,6 +70,8 @@ const DOC05_DB_TIME_COLUMNS = [
     // separately below), so it is skipped in the R-19b loop like
     // telegram_menu_versions.
     'telegram_acquisitions' => ['INSERT' => ['created_at'], 'UPDATE' => []],
+    // FR-21/BR-05: what Telegram has shown about a window. created_at orders the record; insert-only like the row above.
+    'telegram_window_observations' => ['INSERT' => ['created_at'], 'UPDATE' => []],
 ];
 
 function telegramAppHasPrivilege(string $table, string $privilege): bool
@@ -121,7 +123,7 @@ function telegramAppColumnSplit(string $table, string $privilege): array
 it('R-19b: the app role cannot NAME any DB-time column on a Doc 05 table, INSERT or UPDATE — derived from the schema', function (): void {
     foreach (DOC05_TABLES as $table) {
         foreach (['INSERT', 'UPDATE'] as $privilege) {
-            if ($privilege === 'UPDATE' && in_array($table, ['telegram_menu_versions', 'telegram_acquisitions'], true)) {
+            if ($privilege === 'UPDATE' && in_array($table, ['telegram_menu_versions', 'telegram_acquisitions', 'telegram_window_observations'], true)) {
                 continue; // no UPDATE privilege at all — asserted separately below
             }
 

@@ -42,6 +42,7 @@ return [
         'kb_category_has_articles' => 'ምድቡ አሁንም ጽሑፎችን ይዟል',
         'routing_refused' => 'የመስመር አሠራሩ ተከልክሏል',
         'telegram_unavailable' => 'ቴሌግራም ጥያቄውን አልተቀበለም',
+        'telegram_save_conflict' => 'ሌላ ሰው ይህን በዚህ መካከል ቀይሮታል',
         'mail_unavailable' => 'ኢሜይሉን መላክ አልተቻለም',
         'quota_exceeded' => 'የአጠቃቀም ገደብ ተደርሷል',
         'tenant_state_forbidden' => 'ለዚህ የሥራ ቦታ አይገኝም',

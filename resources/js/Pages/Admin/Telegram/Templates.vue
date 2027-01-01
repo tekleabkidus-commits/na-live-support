@@ -1,140 +1,291 @@
 <script setup lang="ts">
-// B6-S05 — Bot messages & commands (FR-25/FR-28; rows E07–E11). The shipped
-// wording is always visible beside the operator's version (edit = comparison);
-// the preview is a real message bubble; the five commands are FIXED in v1 and
-// the screen says so; /language offers only complete languages, shown as a
-// readiness checklist (E10). <1024px is read-only behind the explicit notice.
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+// B6-S05 — Bot messages & commands (FR-25/FR-28; rows E07–E11). The shipped wording always stands
+// beside the company's own, and "reset" goes back to it. Three messages are off until the company
+// publishes them (ADR 0080), and each one says whether it is sent, and when. Changes live on this page
+// until Publish, which sends all of them at once; the server checks every rule again. The /language gate
+// names what is missing (§14). Under 1024 px the page is read-only.
+import { computed, nextTick, ref } from 'vue';
+import { router } from '@inertiajs/vue3';
+import BotPicker from '../../../Components/Telegram/BotPicker.vue';
+import SendTestDialog from '../../../Components/Telegram/SendTestDialog.vue';
+import TelegramDialog from '../../../Components/Telegram/TelegramDialog.vue';
+import TelegramScreen from '../../../Components/Telegram/TelegramScreen.vue';
+import {
+    fill,
+    useLeaveGuard,
+    useWide,
+    when,
+    type BotChoice,
+} from '../../../Components/Telegram/designer';
+import { useTelegramAdmin } from '../../../Components/Telegram/telegramAdmin';
+
+type Language = 'en' | 'am';
+type Wording = {
+    body: string | null;
+    shipped: string | null;
+    on: boolean; // false: nobody gets this message, and the shipped words are a proposal
+    own: boolean; // the company's words are saved
+    edited: boolean;
+    by: string | null;
+    at: string | null;
+};
 
 const props = defineProps<{
-    bot: { username: string };
+    bot: BotChoice | null;
+    bots: BotChoice[];
     requiredKeys: string[];
-    templates: Record<string, Record<string, { body: string; edited: boolean }>>;
-    offeredLanguages: string[];
+    switchedKeys: string[];
+    templates: Record<string, Record<string, Wording>>;
+    missing: Record<string, string[]>;
+    menuInEnglish: number;
     commands: string[];
-    variables: string[];
+    variables: Record<string, number>;
+    samples: Record<string, Record<string, string>>;
+    maxLength: number;
     t: Record<string, string>;
+    nav: Record<string, string>;
+    shared: Record<string, string>;
+    tabs: { key: string; href: string; label: string; active: boolean }[];
 }>();
 
-const lang = ref<'en' | 'am'>('en');
-const selectedKey = ref(props.requiredKeys[0] ?? 'greeting');
-const publishOpen = ref(false);
-
-const wide = ref(true);
-let mq: MediaQueryList | null = null;
-const onMq = (e: MediaQueryListEvent | MediaQueryList): void => {
-    wide.value = e.matches;
-};
-onMounted(() => {
-    mq = window.matchMedia('(min-width: 1024px)');
-    onMq(mq);
-    mq.addEventListener('change', onMq);
-});
-onBeforeUnmount(() => mq?.removeEventListener('change', onMq));
-const readonly = computed(() => !wide.value);
-
-const fill = (template: string, values: Record<string, string | number>): string =>
-    Object.entries(values).reduce((s, [k, v]) => s.replaceAll(`:${k}`, String(v)), template);
-
-const current = computed(() => props.templates[lang.value]?.[selectedKey.value] ?? null);
-const shipped = computed(() => props.templates.en?.[selectedKey.value] ?? null);
-const missing = computed(() => current.value === null);
-
-const editorText = ref('');
-const syncEditor = (): void => {
-    editorText.value = current.value?.body ?? '';
-};
-onMounted(syncEditor);
-const select = (key: string): void => {
-    selectedKey.value = key;
-    syncEditor();
-};
-const switchLang = (l: 'en' | 'am'): void => {
-    lang.value = l;
-    syncEditor();
-};
-
-// E08 — unknown-variable detection: anything in braces beyond the real set.
-const unknownVars = computed(() => {
-    const found = [...editorText.value.matchAll(/\{\{\s*(\w+)\s*\}\}/g)]
-        .map((m) => m[1])
-        .filter((v): v is string => typeof v === 'string');
-    return [...new Set(found.filter((v) => !props.variables.includes(v)))];
-});
-
-// The bubble preview with sample values (drawn: variables filled).
-const preview = computed(() =>
-    editorText.value
-        .replaceAll(/\{\{\s*first_name\s*\}\}/g, props.t.sample_first_name ?? '')
-        .replaceAll(/\{\{\s*queue_wait\s*\}\}/g, props.t.sample_queue_wait ?? ''),
-);
-
-const insert = (v: string): void => {
-    if (!readonly.value) editorText.value += `{{${v}}}`;
-};
-
-const missingCount = (l: string): number =>
-    props.requiredKeys.filter((k) => !props.templates[l]?.[k]).length;
-
-const editedCount = computed(
-    () =>
-        Object.values(props.templates)
-            .flatMap((set) => Object.values(set))
-            .filter((x) => x.edited).length,
-);
-
+const LANGUAGES: Language[] = ['en', 'am'];
 const languageName = (l: string): string => (l === 'am' ? 'አማርኛ' : 'English');
+const wide = useWide();
+const readonly = computed(() => !wide.value);
+const lang = ref<Language>('en');
+const selectedKey = ref(props.requiredKeys[0] ?? 'greeting');
+const edits = ref<Record<string, string>>({}); // "en.greeting" → the words typed here
+const stopping = ref<string[]>([]); // switched messages that end with the next Publish
+const publishing = ref(false);
+const testing = ref(false);
+const editor = ref<HTMLTextAreaElement | null>(null);
+const { busy, notice, problem, send } = useTelegramAdmin(() => props.shared.failed ?? '');
+
+const wording = (l: string, key: string): Wording | null => props.templates[l]?.[key] ?? null;
+const current = computed(() => wording(lang.value, selectedKey.value));
+const off = computed(() => current.value?.on === false);
+const unwritten = computed(() => current.value?.body == null);
+const stops = computed(() => stopping.value.includes(selectedKey.value));
+/** The mode decides who sends two of them: the redirect belongs to Business mode, the greeting to the others (FR-05). */
+const notFromThisBot = computed(() => {
+    const business = props.bot?.mode === 'business';
+    if (selectedKey.value === 'redirect' && !business) return props.t.only_business;
+    return selectedKey.value === 'greeting' && business ? props.t.only_direct : undefined;
+});
+/** A message that somebody reads in the closed reply box is no chat message (FR-23). */
+const forAgents = computed(() => selectedKey.value === 'window_guidance');
+const shippedHere = computed(() => current.value?.shipped ?? null);
+const text = computed({
+    get: () => edits.value[`${lang.value}.${selectedKey.value}`] ?? current.value?.body ?? '',
+    set: (words: string) => {
+        edits.value[`${lang.value}.${selectedKey.value}`] = words;
+    },
+});
+
+type Change = {
+    language: Language;
+    key: string;
+    body: string | null; // null: the company's words go, and the message is off
+    seen: string | null;
+    problem: ReturnType<typeof problemOf>;
+};
+const changes = computed(() =>
+    LANGUAGES.flatMap((language) =>
+        props.requiredKeys.flatMap((key): Change[] => {
+            const seen = wording(language, key)?.body ?? null;
+            if (stopping.value.includes(key))
+                return wording(language, key)?.own
+                    ? [{ language, key, body: null, seen, problem: null }]
+                    : [];
+            const typed = edits.value[`${language}.${key}`]?.trim();
+            return typed === undefined || typed === (seen ?? '')
+                ? []
+                : [{ language, key, body: typed, seen, problem: problemOf(key, typed) }];
+        }),
+    ),
+);
+/** Messages that are off today and go out from this Publish on. */
+const turningOn = computed(() => [
+    ...new Set(
+        changes.value
+            .filter((c) => c.body !== null && wording(c.language, c.key)?.on === false)
+            .map((c) => c.key),
+    ),
+]);
+const isChanged = (l: string, key: string): boolean =>
+    changes.value.some((c) => c.language === l && c.key === key);
+useLeaveGuard(computed(() => changes.value.length > 0));
+
+/** The server's own rules, said while typing (TemplateEditor::check). */
+function problemOf(key: string, words: string): 'variable' | 'dead_end' | 'long' | 'empty' | null {
+    if (words.trim() === '') return 'empty';
+    let length = [...words].length;
+    for (const [whole, name] of words.matchAll(/\{\{([^]*?)(?:\}\}|$)/g)) {
+        const max = whole.endsWith('}}') ? props.variables[(name ?? '').trim()] : undefined;
+        if (max === undefined) return 'variable';
+        length += max - [...whole].length;
+    }
+    if (length > props.maxLength) return 'long';
+    if (key !== 'redirect') return null;
+    const others = words.replace(
+        new RegExp(
+            `(?:https?://)?t\\.me/${props.bot?.username}\\b|@${props.bot?.username}\\b`,
+            'gi',
+        ),
+        '',
+    );
+    return /\bt\.me\/\w{4,}|(?<![\w.])@[a-z]\w{3,31}\b|\bhttps?:\/\/\S+\.\S+/i.test(others)
+        ? null
+        : 'dead_end';
+}
+const trouble = computed(() =>
+    unwritten.value && text.value === '' ? null : problemOf(selectedKey.value, text.value),
+);
+const preview = computed(() =>
+    text.value.replace(
+        /\{\{\s*(\w+)\s*\}\}/g,
+        (whole, name: string) => props.samples[lang.value]?.[name] ?? whole,
+    ),
+);
+
+async function insert(name: string): Promise<void> {
+    const box = editor.value;
+    const [from, to] = [
+        box?.selectionStart ?? text.value.length,
+        box?.selectionEnd ?? text.value.length,
+    ];
+    const words = `{{${name}}}`;
+    text.value = text.value.slice(0, from) + words + text.value.slice(to);
+    await nextTick();
+    box?.focus();
+    box?.setSelectionRange(from + words.length, from + words.length);
+}
+/** E08: the first name the bot does not know becomes the one it does. */
+function useKnownName(): void {
+    text.value = text.value.replace(/\{\{([^]*?)(?:\}\}|$)/g, (whole, name: string) =>
+        whole.endsWith('}}') && name.trim() in props.variables ? whole : '{{first_name}}',
+    );
+}
+
+const missingNames = (l: string): string =>
+    (props.missing[l] ?? []).map((key) => props.t[`job_${key}`]).join(', ');
+/** The languages in which this message is still missing, for its badge. */
+const gapOf = (key: string): string | null =>
+    LANGUAGES.filter((l) => props.missing[l]?.includes(key))
+        .map(languageName)
+        .join(', ') || null;
+const complete = (l: string): boolean => (props.missing[l] ?? []).length === 0;
+const written = (l: string): number => props.requiredKeys.length - (props.missing[l] ?? []).length;
+const firstGap = computed(() => {
+    for (const language of LANGUAGES) {
+        const key = props.missing[language]?.[0];
+        if (key) return { language, key };
+    }
+    return null;
+});
+async function openGap(): Promise<void> {
+    if (!firstGap.value) return;
+    lang.value = firstGap.value.language;
+    selectedKey.value = firstGap.value.key;
+    await nextTick();
+    editor.value?.focus();
+}
+
+async function publish(): Promise<void> {
+    const count = changes.value.length;
+    const answer = await send('publish', 'POST', `bots/${props.bot?.id}/templates`, {
+        changes: changes.value.map(({ language, key, body, seen }) => ({
+            language,
+            key,
+            body,
+            reset: body === null,
+            seen,
+        })),
+    });
+    if (!answer) return;
+    publishing.value = false;
+    notice.value = fill(props.t.published_notice, { count });
+    router.reload({
+        onSuccess: () => {
+            edits.value = {};
+            stopping.value = [];
+        },
+    });
+}
+function stop(): void {
+    stopping.value.push(selectedKey.value);
+}
+function keepSending(): void {
+    stopping.value = stopping.value.filter((key) => key !== selectedKey.value);
+}
+function openPublish(): void {
+    problem.value = '';
+    publishing.value = true;
+}
+function tested(sent: boolean): void {
+    testing.value = false;
+    notice.value = sent ? (props.shared.test_sent ?? '') : '';
+}
+
+const quiet = { borderColor: 'var(--ds-border-strong)', color: 'var(--ds-text-secondary)' };
+const strong = { background: 'var(--ds-accent)', color: 'var(--ds-accent-contrast)' };
+const pane = { borderColor: 'var(--ds-border)', background: 'var(--ds-panel-bg)' };
+const inset = { borderColor: 'var(--ds-border)', background: 'var(--ds-inset-bg)' };
+const warnBadge = { background: 'var(--ds-warn-bg)', color: 'var(--ds-warn-text)' };
+const quietBadge = { background: 'var(--ds-inset-bg)', color: 'var(--ds-text-secondary)' };
 </script>
 
 <template>
-    <div
-        class="min-h-screen"
-        :style="{ background: 'var(--ds-page-bg)', color: 'var(--ds-text-primary)' }"
+    <TelegramScreen
+        :nav="nav"
+        :title="t.title ?? ''"
+        :subtitle="bot ? `@${bot.username}` : ''"
+        :tabs="tabs"
+        :notice="notice"
+        :problem="publishing ? '' : problem"
     >
-        <div class="mx-auto max-w-[1180px] px-4 py-6 sm:px-6">
-            <div class="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                    <p class="text-xs" :style="{ color: 'var(--ds-text-muted)' }">
-                        @{{ bot.username }}
-                    </p>
-                    <h1 class="text-lg font-semibold">{{ t.title }}</h1>
-                </div>
-                <div v-if="!readonly" class="flex items-center gap-2">
-                    <button
-                        type="button"
-                        class="min-h-[44px] rounded-lg border px-4 text-sm font-medium"
-                        :style="{
-                            borderColor: 'var(--ds-border-strong)',
-                            color: 'var(--ds-text-secondary)',
-                        }"
-                    >
-                        {{ t.send_test }}
-                    </button>
-                    <button
-                        type="button"
-                        data-action="publish-templates"
-                        class="min-h-[44px] rounded-lg px-4 text-sm font-semibold"
-                        :style="{
-                            background: 'var(--ds-accent)',
-                            color: 'var(--ds-accent-contrast)',
-                        }"
-                        @click="publishOpen = true"
-                    >
-                        {{ t.publish_changes }}
-                    </button>
-                </div>
-            </div>
+        <template v-if="bot && !readonly" #actions>
+            <span
+                data-testid="templates-state"
+                class="text-xs"
+                :style="{ color: 'var(--ds-text-secondary)' }"
+                >{{
+                    changes.length
+                        ? fill(t.changed_summary, { count: changes.length })
+                        : t.no_changes
+                }}</span
+            >
+            <button
+                type="button"
+                data-action="send-test"
+                :disabled="unwritten || forAgents"
+                class="min-h-[44px] rounded-lg border px-4 text-sm font-medium disabled:opacity-60"
+                :style="quiet"
+                @click="testing = true"
+            >
+                {{ t.send_test }}
+            </button>
+            <button
+                type="button"
+                data-action="publish-templates"
+                :disabled="!changes.length"
+                class="min-h-[44px] rounded-lg px-4 text-sm font-semibold"
+                :style="changes.length ? strong : quietBadge"
+                @click="openPublish"
+            >
+                {{ t.publish_changes }}
+            </button>
+        </template>
 
-            <!-- read-only notice below 1024 (the E13/J19 pattern, owner ruling) -->
+        <BotPicker page="templates" :bots="bots" :current="bot?.id ?? null" :words="shared" />
+
+        <template v-if="bot">
+            <!-- read-only below 1024 (the E13/J19 pattern, owner ruling) -->
             <p
                 v-if="readonly"
                 data-frame="E07-readonly"
                 class="mt-3 rounded-lg border px-3 py-2 text-xs"
-                :style="{
-                    borderColor: 'var(--ds-border-strong)',
-                    background: 'var(--ds-inset-bg)',
-                    color: 'var(--ds-text-muted)',
-                }"
+                :style="{ ...inset, color: 'var(--ds-text-secondary)' }"
             >
                 <span class="font-medium" :style="{ color: 'var(--ds-text-primary)' }">{{
                     t.readonly_notice
@@ -142,66 +293,39 @@ const languageName = (l: string): string => (l === 'am' ? 'አማርኛ' : 'Engl
                 {{ t.readonly_body }}
             </p>
 
-            <!-- language tabs (approved on B6-S04) -->
-            <div class="mt-4 flex items-center gap-2" role="tablist">
+            <div class="mt-4 flex flex-wrap items-center gap-2" role="group" :aria-label="t.title">
                 <button
-                    v-for="l in ['en', 'am'] as const"
+                    v-for="l in LANGUAGES"
                     :key="l"
-                    role="tab"
                     type="button"
-                    :aria-selected="lang === l"
+                    :aria-pressed="lang === l"
+                    :data-language="l"
                     class="min-h-[44px] rounded-lg border px-4 text-sm font-medium"
-                    :style="
-                        lang === l
-                            ? {
-                                  background: 'var(--ds-accent)',
-                                  color: 'var(--ds-accent-contrast)',
-                                  borderColor: 'var(--ds-accent)',
-                              }
-                            : {
-                                  borderColor: 'var(--ds-border-strong)',
-                                  color: 'var(--ds-text-secondary)',
-                              }
-                    "
-                    @click="switchLang(l)"
+                    :style="lang === l ? { ...strong, borderColor: 'var(--ds-accent)' } : quiet"
+                    @click="lang = l"
                 >
                     {{ languageName(l) }}
                     <span
                         class="ms-1 rounded-full px-2 py-0.5 text-[10px] font-semibold"
-                        :style="
-                            missingCount(l) > 0
-                                ? { background: 'var(--ds-warn-bg)', color: 'var(--ds-warn-text)' }
-                                : {
-                                      background: 'var(--ds-inset-bg)',
-                                      color: 'var(--ds-text-muted)',
-                                  }
-                        "
-                        >{{ requiredKeys.length - missingCount(l) }}/{{ requiredKeys.length }}</span
+                        :style="complete(l) ? quietBadge : warnBadge"
+                        >{{ written(l) }}/{{ requiredKeys.length }}</span
                     >
                 </button>
             </div>
 
             <div
                 class="mt-4 grid gap-5"
-                :class="wide ? 'grid-cols-[250px_1fr_292px]' : 'grid-cols-1'"
+                :class="wide ? 'grid-cols-[230px_1fr_260px]' : 'grid-cols-1'"
             >
                 <!-- E07 — the six messages, by job -->
-                <section
-                    data-frame="E07"
-                    class="rounded-xl border p-3"
-                    :style="{ borderColor: 'var(--ds-border)', background: 'var(--ds-panel-bg)' }"
-                >
-                    <h2
-                        class="text-xs font-semibold"
-                        :style="{ color: 'var(--ds-text-secondary)' }"
-                    >
-                        {{ t.list_title }}
-                    </h2>
+                <section data-frame="E07" class="rounded-xl border p-3" :style="pane">
+                    <h2 class="text-xs font-semibold">{{ t.list_title }}</h2>
                     <ul class="mt-2 space-y-1">
                         <li v-for="key in requiredKeys" :key="key">
                             <button
                                 type="button"
                                 :data-template="key"
+                                :aria-pressed="selectedKey === key"
                                 class="w-full rounded-lg border px-3 py-2 text-start"
                                 :style="
                                     selectedKey === key
@@ -210,39 +334,42 @@ const languageName = (l: string): string => (l === 'am' ? 'አማርኛ' : 'Engl
                                               borderWidth: '2px',
                                               background: 'var(--ds-panel-soft)',
                                           }
-                                        : {
-                                              borderColor: 'var(--ds-border)',
-                                              background: 'var(--ds-panel-bg)',
-                                          }
+                                        : pane
                                 "
-                                @click="select(key)"
+                                @click="selectedKey = key"
                             >
-                                <span class="flex items-center justify-between gap-2">
+                                <span class="flex flex-wrap items-center justify-between gap-1">
                                     <span class="text-xs font-medium">{{ t[`job_${key}`] }}</span>
                                     <span
-                                        v-if="templates[lang]?.[key]?.edited"
-                                        class="rounded-full px-2 py-0.5 text-[10px]"
-                                        :style="{
-                                            background: 'var(--ds-inset-bg)',
-                                            color: 'var(--ds-text-secondary)',
-                                        }"
-                                        >{{ t.edited_badge }}</span
+                                        v-if="isChanged(lang, key)"
+                                        class="rounded-full px-2 py-0.5 text-[10px] font-semibold"
+                                        :style="warnBadge"
+                                        >{{ t.changed_badge }}</span
                                     >
                                     <span
-                                        v-else-if="!templates.am?.[key]"
+                                        v-else-if="wording(lang, key)?.on === false"
+                                        class="rounded-full border px-2 py-0.5 text-[10px]"
+                                        :style="{ ...quietBadge, borderColor: 'var(--ds-border)' }"
+                                        >{{ t.off_badge }}</span
+                                    >
+                                    <span
+                                        v-else-if="gapOf(key)"
                                         class="rounded-full px-2 py-0.5 text-[10px] font-semibold"
-                                        :style="{
-                                            background: 'var(--ds-warn-bg)',
-                                            color: 'var(--ds-warn-text)',
-                                        }"
+                                        :style="warnBadge"
                                         >{{
-                                            fill(t.missing_badge ?? '', { language: 'አማርኛ' })
+                                            fill(t.missing_badge, { language: gapOf(key) ?? '' })
                                         }}</span
+                                    >
+                                    <span
+                                        v-else-if="wording(lang, key)?.edited"
+                                        class="rounded-full px-2 py-0.5 text-[10px]"
+                                        :style="quietBadge"
+                                        >{{ t.edited_badge }}</span
                                     >
                                 </span>
                                 <span
                                     class="mt-0.5 block font-mono text-[10px]"
-                                    :style="{ color: 'var(--ds-text-faint)' }"
+                                    :style="{ color: 'var(--ds-text-secondary)' }"
                                     >{{ key }}</span
                                 >
                             </button>
@@ -251,206 +378,249 @@ const languageName = (l: string): string => (l === 'am' ? 'አማርኛ' : 'Engl
                 </section>
 
                 <!-- the editor (E07/E08/E11) -->
-                <section
-                    class="rounded-xl border p-4"
-                    :style="{ borderColor: 'var(--ds-border)', background: 'var(--ds-panel-bg)' }"
-                >
+                <section class="min-w-0 rounded-xl border p-4" :style="pane">
                     <h2 class="text-sm font-semibold">{{ t[`job_${selectedKey}`] }}</h2>
-                    <p class="font-mono text-[10px]" :style="{ color: 'var(--ds-text-faint)' }">
+                    <p class="font-mono text-[10px]" :style="{ color: 'var(--ds-text-secondary)' }">
                         {{ selectedKey }} · {{ lang }}
                     </p>
+                    <p
+                        v-if="notFromThisBot"
+                        data-testid="only-business"
+                        class="mt-2 text-xs"
+                        :style="{ color: 'var(--ds-text-secondary)' }"
+                    >
+                        {{ fill(notFromThisBot, { bot: bot.username }) }}
+                    </p>
 
-                    <!-- E11 — the missing-translation state -->
+                    <p
+                        data-testid="when-sent"
+                        class="mt-2 text-xs"
+                        :style="{ color: 'var(--ds-text-secondary)' }"
+                    >
+                        {{ t[`when_${selectedKey}`] }}
+                    </p>
+                    <p
+                        v-if="off || !unwritten"
+                        data-testid="use-state"
+                        role="status"
+                        class="mt-2 rounded-lg border px-3 py-2 text-xs font-medium"
+                        :style="off ? { ...warnBadge, borderColor: 'var(--ds-warn-text)' } : inset"
+                    >
+                        {{
+                            stops
+                                ? t.stopping
+                                : off
+                                  ? t.state_off
+                                  : current?.own
+                                    ? t.state_own
+                                    : t.state_shipped
+                        }}
+                    </p>
+                    <button
+                        v-if="!readonly && !off && switchedKeys.includes(selectedKey)"
+                        type="button"
+                        :data-action="stops ? 'keep-sending' : 'stop-sending'"
+                        class="mt-2 min-h-[44px] rounded-lg border px-3 text-xs font-medium"
+                        :style="quiet"
+                        @click="stops ? keepSending() : stop()"
+                    >
+                        {{ stops ? t.keep_sending : t.stop }}
+                    </button>
+
+                    <!-- E11 — no words in this language yet -->
                     <div
-                        v-if="missing"
+                        v-if="unwritten && !off"
                         data-frame="E11"
                         role="status"
                         class="mt-3 rounded-lg border px-3 py-2 text-xs"
-                        :style="{
-                            borderColor: 'var(--ds-warn-text)',
-                            background: 'var(--ds-warn-bg)',
-                            color: 'var(--ds-warn-text)',
-                        }"
+                        :style="{ ...warnBadge, borderColor: 'var(--ds-warn-text)' }"
                     >
                         <strong>{{
-                            fill(t.missing_title ?? '', { language: languageName(lang) })
+                            fill(t.missing_title, { language: languageName(lang) })
                         }}</strong>
                         {{ t.missing_body }}
                     </div>
 
-                    <label
-                        class="mt-3 block text-xs font-medium"
-                        for="template-editor"
-                        :style="{ color: 'var(--ds-text-secondary)' }"
-                        >{{ t.your_wording }}</label
-                    >
+                    <label class="mt-3 block text-xs font-medium" for="template-editor">{{
+                        t.your_wording
+                    }}</label>
                     <textarea
                         id="template-editor"
-                        v-model="editorText"
-                        rows="4"
-                        :disabled="readonly"
-                        :placeholder="missing ? t.write_here : undefined"
+                        ref="editor"
+                        v-model="text"
+                        rows="5"
+                        :lang="lang"
+                        :readonly="readonly || stops"
+                        :placeholder="unwritten ? t.write_here : undefined"
+                        :aria-invalid="trouble ? true : undefined"
+                        :aria-describedby="trouble ? 'template-trouble' : undefined"
                         class="mt-1 w-full rounded-lg border px-3 py-2 text-sm"
                         :style="{
-                            borderColor: 'var(--ds-border-strong)',
-                            borderStyle: missing && !editorText ? 'dashed' : 'solid',
-                            background: readonly ? 'var(--ds-inset-bg)' : 'var(--ds-panel-soft)',
+                            borderColor: trouble
+                                ? 'var(--ds-danger-text)'
+                                : 'var(--ds-border-strong)',
+                            borderStyle: unwritten && !text ? 'dashed' : 'solid',
+                            background: readonly ? 'var(--ds-inset-bg)' : 'var(--ds-panel-bg)',
                             color: 'var(--ds-text-primary)',
                         }"
                     ></textarea>
 
-                    <!-- E08 — variable insertion + count -->
+                    <!-- E08 — variables, count, and what is wrong with the text -->
                     <div class="mt-2 flex flex-wrap items-center gap-2 text-xs">
-                        <span :style="{ color: 'var(--ds-text-muted)' }">{{ t.insert_label }}</span>
-                        <button
-                            v-for="v in variables"
-                            :key="v"
-                            type="button"
-                            :disabled="readonly"
-                            class="rounded-full border px-2.5 py-1 font-mono text-[11px]"
-                            :style="{
-                                borderColor: 'var(--ds-border-strong)',
-                                color: 'var(--ds-text-secondary)',
-                            }"
-                            @click="insert(v)"
-                            v-text="'{{' + v + '}}'"
-                        ></button>
-                        <span class="ms-auto" :style="{ color: 'var(--ds-text-faint)' }">{{
-                            fill(t.characters ?? '', { count: editorText.length })
+                        <template v-if="!readonly">
+                            <span :style="{ color: 'var(--ds-text-secondary)' }">{{
+                                t.insert_label
+                            }}</span>
+                            <button
+                                v-for="(max, v) in variables"
+                                :key="v"
+                                type="button"
+                                :data-insert="v"
+                                class="min-h-[44px] rounded-full border px-3 font-mono text-[11px]"
+                                :style="quiet"
+                                @click="insert(String(v))"
+                                v-text="'{{' + v + '}}'"
+                            ></button>
+                        </template>
+                        <span class="ms-auto" :style="{ color: 'var(--ds-text-secondary)' }">{{
+                            fill(t.characters, { count: [...text].length })
                         }}</span>
                     </div>
-
-                    <!-- E08 — unknown-variable error -->
                     <div
-                        v-if="unknownVars.length"
-                        data-frame="E08-error"
+                        v-if="trouble"
+                        id="template-trouble"
+                        data-frame="E08"
                         role="alert"
-                        class="mt-3 rounded-lg border px-3 py-2 text-xs"
+                        class="mt-2 rounded-lg border px-3 py-2 text-xs"
                         :style="{
                             borderColor: 'var(--ds-danger-border)',
                             background: 'var(--ds-danger-bg)',
                             color: 'var(--ds-danger-text)',
                         }"
                     >
-                        <strong>{{ t.unknown_var_title }}</strong> {{ t.unknown_var_body }}
-                        <button
-                            v-if="!readonly"
-                            type="button"
-                            class="mt-1 block rounded-lg border px-2.5 py-1 font-medium"
-                            :style="{
-                                borderColor: 'var(--ds-danger-border)',
-                                color: 'var(--ds-danger-text)',
-                            }"
-                        >
-                            {{ t.use_instead }}
-                        </button>
-                    </div>
-
-                    <!-- shipped wording beside the operator's (the screen's first rule) -->
-                    <div
-                        class="mt-4 rounded-lg border p-3"
-                        :style="{
-                            borderColor: 'var(--ds-border)',
-                            background: 'var(--ds-inset-bg)',
-                        }"
-                    >
-                        <div class="flex items-center justify-between">
-                            <span
-                                class="text-[10px] font-semibold uppercase tracking-wide"
-                                :style="{ color: 'var(--ds-text-muted)' }"
-                                >{{ t.shipped_wording }}</span
-                            >
+                        <template v-if="trouble === 'variable'">
+                            <strong>{{ t.unknown_var_title }}</strong> {{ t.unknown_var_body }}
                             <button
                                 v-if="!readonly"
                                 type="button"
-                                class="min-h-[44px] rounded-lg border px-3 text-xs font-medium"
-                                :style="{
-                                    borderColor: 'var(--ds-border-strong)',
-                                    color: 'var(--ds-text-secondary)',
-                                }"
-                                @click="editorText = shipped?.body ?? ''"
+                                data-action="use-instead"
+                                class="mt-1 block min-h-[44px] rounded-lg border px-3 font-medium"
+                                :style="{ borderColor: 'var(--ds-danger-border)' }"
+                                @click="useKnownName"
                             >
-                                {{ missing ? t.copy_as_start : t.reset_to_this }}
+                                {{ t.use_instead }}
                             </button>
-                        </div>
-                        <p class="mt-1 text-xs" :style="{ color: 'var(--ds-text-secondary)' }">
-                            {{ shipped?.body }}
-                        </p>
-                        <p
-                            v-if="!templates[lang]?.[selectedKey]?.edited && !missing"
-                            class="mt-1 text-[11px]"
-                            :style="{ color: 'var(--ds-text-faint)' }"
-                        >
-                            {{ t.never_customised }}
-                        </p>
+                        </template>
+                        <template v-else>{{
+                            trouble === 'dead_end'
+                                ? t.dead_end
+                                : fill(t[`trouble_${trouble}`], { max: maxLength })
+                        }}</template>
                     </div>
-
-                    <!-- the real bubble preview -->
-                    <h3
-                        class="mt-4 text-xs font-semibold"
+                    <button
+                        v-if="isChanged(lang, selectedKey) && !readonly && !stops"
+                        type="button"
+                        data-action="discard"
+                        class="mt-2 min-h-[44px] rounded-lg border px-3 text-xs font-medium"
+                        :style="quiet"
+                        @click="delete edits[`${lang}.${selectedKey}`]"
+                    >
+                        {{ t.discard }}
+                    </button>
+                    <p
+                        v-if="current?.at"
+                        class="mt-2 text-[11px]"
                         :style="{ color: 'var(--ds-text-secondary)' }"
                     >
-                        {{ t.how_it_arrives }}
-                    </h3>
-                    <div
-                        data-frame="E07-preview"
-                        class="mt-1 rounded-lg border p-3"
-                        :style="{
-                            borderColor: 'var(--ds-border)',
-                            background: 'var(--ds-inset-bg)',
-                        }"
-                    >
-                        <div
-                            class="max-w-[85%] rounded-xl rounded-bl-sm border px-3 py-2 text-xs leading-5"
-                            :style="{
-                                borderColor: 'var(--ds-border)',
-                                background: 'var(--ds-panel-bg)',
-                                color: 'var(--ds-text-primary)',
-                            }"
-                        >
-                            {{ preview }}
-                        </div>
-                        <p class="mt-1 text-[10px]" :style="{ color: 'var(--ds-text-faint)' }">
-                            @{{ bot.username }}
-                        </p>
+                        {{
+                            fill(t.last_published, {
+                                name: current.by ?? '',
+                                when: when(current.at),
+                            })
+                        }}
+                    </p>
+
+                    <!-- the shipped wording beside the company's (the screen's first rule) -->
+                    <div class="mt-4 rounded-lg border p-3" :style="inset">
+                        <p v-if="shippedHere === null" class="text-xs">{{ t.no_shipped }}</p>
+                        <template v-else>
+                            <div class="flex items-center justify-between gap-2">
+                                <span
+                                    class="text-[10px] font-semibold uppercase tracking-wide"
+                                    :style="{ color: 'var(--ds-text-secondary)' }"
+                                    >{{ t.shipped_wording }}</span
+                                >
+                                <button
+                                    v-if="!readonly && !stops && text !== shippedHere"
+                                    type="button"
+                                    data-action="reset-wording"
+                                    class="min-h-[44px] rounded-lg border px-3 text-xs font-medium"
+                                    :style="quiet"
+                                    @click="text = shippedHere"
+                                >
+                                    {{
+                                        off
+                                            ? t.use_proposal
+                                            : unwritten
+                                              ? t.copy_as_start
+                                              : t.reset_to_this
+                                    }}
+                                </button>
+                            </div>
+                            <p data-testid="shipped-wording" class="mt-1 text-xs" :lang="lang">
+                                {{ shippedHere }}
+                            </p>
+                            <p
+                                v-if="text === shippedHere && !off"
+                                class="mt-1 text-[11px]"
+                                :style="{ color: 'var(--ds-text-secondary)' }"
+                            >
+                                {{ t.never_customised }}
+                            </p>
+                        </template>
                     </div>
-                    <p class="mt-1 text-[11px]" :style="{ color: 'var(--ds-text-faint)' }">
-                        {{ t.preview_note }}
-                    </p>
-                    <p
-                        v-if="missing && editorText"
-                        class="mt-1 text-[11px]"
-                        :style="{ color: 'var(--ds-warn-text)' }"
-                    >
-                        {{ t.proposed_note }}
-                    </p>
+
+                    <!-- the message as it arrives -->
+                    <template v-if="!forAgents">
+                        <h3 class="mt-4 text-xs font-semibold">{{ t.how_it_arrives }}</h3>
+                        <div
+                            data-frame="E07-preview"
+                            class="mt-1 rounded-lg border p-3"
+                            :style="inset"
+                        >
+                            <div
+                                :lang="lang"
+                                class="max-w-[85%] whitespace-pre-wrap break-words rounded-xl rounded-bl-sm border px-3 py-2 text-xs leading-5"
+                                :style="pane"
+                            >
+                                {{ preview }}
+                            </div>
+                            <p
+                                class="mt-1 text-[10px]"
+                                :style="{ color: 'var(--ds-text-secondary)' }"
+                            >
+                                @{{ bot.username }}
+                            </p>
+                        </div>
+                        <p class="mt-1 text-[11px]" :style="{ color: 'var(--ds-text-secondary)' }">
+                            {{ t.preview_note }}
+                        </p>
+                    </template>
                 </section>
 
                 <!-- sidebar: variables + propagation -->
                 <div class="space-y-4">
-                    <section
-                        class="rounded-xl border p-4"
-                        :style="{
-                            borderColor: 'var(--ds-border)',
-                            background: 'var(--ds-panel-bg)',
-                        }"
-                    >
+                    <section class="rounded-xl border p-4" :style="pane">
                         <h2 class="text-xs font-semibold">{{ t.variables_title }}</h2>
                         <dl class="mt-2 space-y-2 text-xs">
-                            <div>
-                                <dt class="font-mono text-[11px]" v-text="'{{first_name}}'"></dt>
-                                <dd :style="{ color: 'var(--ds-text-muted)' }">
-                                    {{ t.var_first_name }}
-                                </dd>
-                            </div>
-                            <div>
-                                <dt class="font-mono text-[11px]" v-text="'{{queue_wait}}'"></dt>
-                                <dd :style="{ color: 'var(--ds-text-muted)' }">
-                                    {{ t.var_queue_wait }}
+                            <div v-for="(max, v) in variables" :key="v">
+                                <dt class="font-mono text-[11px]" v-text="'{{' + v + '}}'"></dt>
+                                <dd :style="{ color: 'var(--ds-text-secondary)' }">
+                                    {{ t[`var_${v}`] }}
                                 </dd>
                             </div>
                         </dl>
-                        <p class="mt-2 text-[11px]" :style="{ color: 'var(--ds-text-faint)' }">
+                        <p class="mt-2 text-[11px]" :style="{ color: 'var(--ds-text-secondary)' }">
                             {{ t.variables_note }}
                         </p>
                     </section>
@@ -462,7 +632,7 @@ const languageName = (l: string): string => (l === 'am' ? 'አማርኛ' : 'Engl
                         }"
                     >
                         <h2 class="text-xs font-semibold">{{ t.propagation_title }}</h2>
-                        <p class="mt-1 text-[11px]" :style="{ color: 'var(--ds-text-muted)' }">
+                        <p class="mt-1 text-[11px]" :style="{ color: 'var(--ds-text-secondary)' }">
                             {{ t.propagation_body }}
                         </p>
                     </section>
@@ -471,11 +641,7 @@ const languageName = (l: string): string => (l === 'am' ? 'አማርኛ' : 'Engl
 
             <!-- §C — E09 commands + E10 /language gate -->
             <div class="mt-6 grid gap-5" :class="wide ? 'grid-cols-2' : 'grid-cols-1'">
-                <section
-                    data-frame="E09"
-                    class="rounded-xl border p-4"
-                    :style="{ borderColor: 'var(--ds-border)', background: 'var(--ds-panel-bg)' }"
-                >
+                <section data-frame="E09" class="rounded-xl border p-4" :style="pane">
                     <h2 class="text-sm font-semibold">{{ t.commands_title }}</h2>
                     <!-- §13 (the S18 lesson): scrollable regions stay keyboard-reachable. -->
                     <div
@@ -488,7 +654,7 @@ const languageName = (l: string): string => (l === 'am' ? 'አማርኛ' : 'Engl
                             <thead>
                                 <tr
                                     class="text-start text-[10px] uppercase tracking-wide"
-                                    :style="{ color: 'var(--ds-text-muted)' }"
+                                    :style="{ color: 'var(--ds-text-secondary)' }"
                                 >
                                     <th class="py-1.5 text-start">{{ t.col_command }}</th>
                                     <th class="py-1.5 text-start">{{ t.col_desc_en }}</th>
@@ -504,123 +670,130 @@ const languageName = (l: string): string => (l === 'am' ? 'አማርኛ' : 'Engl
                             </tbody>
                         </table>
                     </div>
-                    <div
-                        class="mt-3 rounded-lg border p-3 text-xs"
-                        :style="{
-                            borderColor: 'var(--ds-border)',
-                            background: 'var(--ds-inset-bg)',
-                        }"
+                    <p
+                        v-if="bot.mode === 'business'"
+                        data-testid="commands-business"
+                        class="mt-3 text-xs"
                     >
+                        {{ t.commands_business }}
+                    </p>
+                    <div class="mt-3 rounded-lg border p-3 text-xs" :style="inset">
                         <p class="font-medium">{{ t.fixed_title }}</p>
-                        <p class="mt-0.5" :style="{ color: 'var(--ds-text-muted)' }">
+                        <p class="mt-0.5" :style="{ color: 'var(--ds-text-secondary)' }">
                             {{ t.fixed_body }}
                         </p>
                     </div>
                 </section>
 
-                <section
-                    data-frame="E10"
-                    class="rounded-xl border p-4"
-                    :style="{ borderColor: 'var(--ds-border)', background: 'var(--ds-panel-bg)' }"
-                >
+                <section data-frame="E10" class="rounded-xl border p-4" :style="pane">
                     <h2 class="text-sm font-semibold">{{ t.gate_title }}</h2>
                     <ul class="mt-2 space-y-2">
                         <li
-                            v-for="l in ['en', 'am']"
+                            v-for="l in LANGUAGES"
                             :key="`gate-${l}`"
-                            class="flex items-center justify-between rounded-lg border px-3 py-2 text-xs"
+                            :data-gate="l"
+                            class="flex items-center justify-between gap-3 rounded-lg border px-3 py-2 text-xs"
                             :style="{ borderColor: 'var(--ds-border)' }"
                         >
                             <span>
                                 <span class="font-medium">{{ languageName(l) }}</span>
-                                <span class="ms-2" :style="{ color: 'var(--ds-text-muted)' }"
-                                    >{{ requiredKeys.length - missingCount(l) }}/{{
-                                        requiredKeys.length
-                                    }}</span
+                                <span
+                                    class="mt-0.5 block"
+                                    :style="{ color: 'var(--ds-text-secondary)' }"
                                 >
+                                    {{
+                                        fill(t.messages_done, {
+                                            done: written(l),
+                                            total: requiredKeys.length,
+                                        })
+                                    }}
+                                    <template v-if="l === 'am' && menuInEnglish > 0">
+                                        · {{ fill(t.menu_in_english, { count: menuInEnglish }) }}
+                                    </template>
+                                </span>
+                                <span class="mt-0.5 block">{{
+                                    complete(l)
+                                        ? t.gate_complete
+                                        : fill(t.still_missing, { names: missingNames(l) })
+                                }}</span>
                             </span>
                             <span
-                                :data-offered="offeredLanguages.includes(l)"
-                                class="rounded-full px-2.5 py-1 text-[10px] font-semibold"
+                                :data-offered="complete(l)"
+                                class="flex-none rounded-full px-2.5 py-1 text-[10px] font-semibold"
                                 :style="
-                                    offeredLanguages.includes(l)
+                                    complete(l)
                                         ? {
                                               background: 'var(--ds-success-bg)',
                                               color: 'var(--ds-success-text)',
                                           }
-                                        : {
-                                              background: 'var(--ds-warn-bg)',
-                                              color: 'var(--ds-warn-text)',
-                                          }
+                                        : warnBadge
                                 "
-                                >{{
-                                    offeredLanguages.includes(l) ? `✓ ${t.offered}` : t.not_offered
-                                }}</span
+                                >{{ complete(l) ? `✓ ${t.offered}` : t.not_offered }}</span
                             >
                         </li>
                     </ul>
-                    <p class="mt-2 text-[11px]" :style="{ color: 'var(--ds-text-muted)' }">
-                        {{ t.gate_note }}
-                    </p>
-                    <a
-                        v-if="!readonly"
-                        href="#"
-                        class="mt-1 inline-block text-xs font-medium underline"
-                        :style="{ color: 'var(--ds-text-secondary)' }"
-                        >{{ t.fill_gaps }}</a
-                    >
+                    <template v-if="firstGap">
+                        <p class="mt-2 text-[11px]" :style="{ color: 'var(--ds-text-secondary)' }">
+                            {{ t.gate_note }}
+                        </p>
+                        <button
+                            v-if="!readonly"
+                            type="button"
+                            data-action="fill-gaps"
+                            class="mt-1 min-h-[44px] text-xs font-medium underline"
+                            @click="openGap"
+                        >
+                            {{ t.fill_gaps }}
+                        </button>
+                    </template>
                 </section>
             </div>
 
-            <!-- publish confirmation (§B) -->
-            <div
-                v-if="publishOpen"
-                role="dialog"
-                aria-modal="true"
-                :aria-label="fill(t.publish_title ?? '', { count: editedCount })"
-                class="fixed inset-0 z-40 flex items-center justify-center p-4"
-                style="background: rgba(0, 0, 0, 0.4)"
+            <!-- §B — publish names every message it changes -->
+            <TelegramDialog
+                v-if="publishing"
+                data-frame="E07-publish"
+                :title="fill(t.publish_title, { count: changes.length })"
+                :cancel="t.keep_editing ?? ''"
+                :confirm="(busy ? t.working : t.publish_changes) ?? ''"
+                action="publish-templates-confirm"
+                :disabled="busy !== '' || !changes.length || changes.some((c) => c.problem)"
+                :problem="problem || (changes.some((c) => c.problem) ? (t.fix_first ?? '') : '')"
+                @confirm="publish"
+                @cancel="publishing = false"
             >
-                <div
-                    class="w-full max-w-md rounded-xl border p-5"
-                    :style="{ borderColor: 'var(--ds-border)', background: 'var(--ds-panel-bg)' }"
+                <ul class="mt-2 space-y-1 text-sm">
+                    <li v-for="c in changes" :key="`${c.language}.${c.key}`">
+                        {{ c.problem ? '!' : '·' }} {{ t[`job_${c.key}`] }} ·
+                        {{ languageName(c.language) }}
+                        <template v-if="c.body === null">· {{ t.stop_line }}</template>
+                    </li>
+                </ul>
+                <p
+                    v-for="key in turningOn"
+                    :key="key"
+                    data-testid="turns-on"
+                    class="mt-3 rounded-lg border px-3 py-2 text-xs"
+                    :style="{ ...warnBadge, borderColor: 'var(--ds-warn-text)' }"
                 >
-                    <h2 class="text-base font-semibold">
-                        {{ fill(t.publish_title ?? '', { count: editedCount }) }}
-                    </h2>
-                    <p
-                        class="mt-2 rounded-lg border p-3 text-xs"
-                        :style="{
-                            borderColor: 'var(--ds-border)',
-                            background: 'var(--ds-inset-bg)',
-                            color: 'var(--ds-text-muted)',
-                        }"
-                    >
-                        {{ t.publish_note }}
-                    </p>
-                    <div class="mt-4 flex justify-end gap-2">
-                        <button
-                            type="button"
-                            class="min-h-[44px] rounded-lg px-4 text-sm"
-                            :style="{ color: 'var(--ds-text-secondary)' }"
-                            @click="publishOpen = false"
-                        >
-                            {{ t.keep_editing ?? '' }}
-                        </button>
-                        <button
-                            type="button"
-                            class="min-h-[44px] rounded-lg px-4 text-sm font-semibold"
-                            :style="{
-                                background: 'var(--ds-accent)',
-                                color: 'var(--ds-accent-contrast)',
-                            }"
-                            @click="publishOpen = false"
-                        >
-                            {{ t.publish_changes }}
-                        </button>
-                    </div>
-                </div>
-            </div>
-        </div>
-    </div>
+                    {{ fill(t.turns_on, { name: t[`job_${key}`] ?? '' }) }}
+                </p>
+                <p class="mt-3 rounded-lg border p-3 text-xs" :style="inset">
+                    {{ fill(t.publish_note, { bot: bot.username }) }}
+                </p>
+            </TelegramDialog>
+            <SendTestDialog
+                v-if="testing"
+                :bot="bot"
+                :words="shared"
+                :message="{
+                    key: selectedKey,
+                    language: lang,
+                    name: t[`job_${selectedKey}`] ?? '',
+                    languageName: languageName(lang),
+                }"
+                @done="tested"
+            />
+        </template>
+    </TelegramScreen>
 </template>
