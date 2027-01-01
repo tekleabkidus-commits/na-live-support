@@ -63,9 +63,9 @@ final class WidgetIntake
         if ($bytes <= 0 || $bytes > $this->capBytes()) {
             throw new InvalidArgumentException('too_large');
         }
-        $mime = (string) ($file->getMimeType() ?: 'application/octet-stream');
+        $mime = SoundFile::typeOf($file->getRealPath(), (string) ($file->getMimeType() ?: 'application/octet-stream'));
         $kind = self::kindFor($mime);
-        $ext = strtolower((string) ($file->guessExtension() ?: $file->getClientOriginalExtension() ?: 'bin'));
+        $ext = SoundFile::EXTENSIONS[$mime] ?? strtolower((string) ($file->guessExtension() ?: $file->getClientOriginalExtension() ?: 'bin'));
         $ext = preg_replace('/[^a-z0-9]/', '', $ext) ?: 'bin';
         $id = (string) Str::uuid7();
         $key = $this->prefix($widget, $visitor).$id.'.'.$ext;
@@ -84,10 +84,11 @@ final class WidgetIntake
     }
 
     /**
-     * The client's descriptors (`{reference: upload_id, mime?, width?, height?}`) → Doc 04 media items (source_url = the opaque intake reference).
+     * The client's descriptors (`{reference: upload_id, mime?, width?, height?, duration_seconds?}`) → Doc 04 media items (source_url = the opaque intake reference).
+     * A sound keeps the type that store() found (its extension says it), and only a sound has a length.
      *
      * @param  list<mixed>  $items
-     * @return list<array{source_url: string, mime: string, bytes: ?int, width: ?int, height: ?int}>
+     * @return list<array{source_url: string, mime: string, bytes: ?int, width: ?int, height: ?int, duration_seconds: ?int}>
      */
     public function describe(Widget $widget, WidgetVisitor $visitor, array $items): array
     {
@@ -102,12 +103,14 @@ final class WidgetIntake
             if (! $disk->exists($key)) {
                 throw new InvalidArgumentException('unknown_media');
             }
+            $sound = SoundFile::typeForName($reference);
             $out[] = [
                 'source_url' => self::SCHEME.':'.$key,
-                'mime' => is_string($item['mime'] ?? null) ? $item['mime'] : (string) ($disk->mimeType($key) ?: 'application/octet-stream'),
+                'mime' => $sound ?? (is_string($item['mime'] ?? null) ? $item['mime'] : (string) ($disk->mimeType($key) ?: 'application/octet-stream')),
                 'bytes' => (int) $disk->size($key),
                 'width' => isset($item['width']) && is_int($item['width']) ? $item['width'] : null,
                 'height' => isset($item['height']) && is_int($item['height']) ? $item['height'] : null,
+                'duration_seconds' => $sound !== null && is_int($item['duration_seconds'] ?? null) ? $item['duration_seconds'] : null,
             ];
         }
 
@@ -136,7 +139,7 @@ final class WidgetIntake
     /**
      * The same-origin read door: the visitor's OWN message, a CLEAN item, streamed.
      *
-     * @return array{stream: resource, mime: string, bytes: ?int}|null
+     * @return array{stream: resource, mime: string, bytes: int}|null
      */
     public function open(Widget $widget, WidgetVisitor $visitor, string $messageId, int $index): ?array
     {
@@ -151,12 +154,14 @@ final class WidgetIntake
         if (! is_array($item) || ($item['scan_status'] ?? null) !== 'clean' || ! is_string($item['storage_key'] ?? null)) {
             return null;   // pending / infected / rejected / foreign: indistinguishable from missing (SEC-04, C-10)
         }
-        $stream = $this->filesystems->disk($this->disk)->readStream($item['storage_key']);
+        $disk = $this->filesystems->disk($this->disk);
+        $stream = $disk->readStream($item['storage_key']);
         if ($stream === null) {
             return null;
         }
 
-        return ['stream' => $stream, 'mime' => is_string($item['mime'] ?? null) ? $item['mime'] : 'application/octet-stream', 'bytes' => is_int($item['bytes'] ?? null) ? $item['bytes'] : null];
+        // The size of the stored copy: `bytes` is the size of the upload, and a photo changes its size when it is cleaned (BR-06).
+        return ['stream' => $stream, 'mime' => is_string($item['mime'] ?? null) ? $item['mime'] : 'application/octet-stream', 'bytes' => $disk->size($item['storage_key'])];
     }
 
     public static function kindFor(string $mime): string
