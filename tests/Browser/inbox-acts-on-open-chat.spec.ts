@@ -64,6 +64,9 @@ foreach (DB::connection('pgsql_platform')->table('tickets')->whereIn('number', [
 /** The action doors asked so far, in order. */
 let asked: string[] = [];
 
+// An answer can still be under way when a test ends; it belongs to no later one.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+
 test.beforeEach(async ({ page }) => {
     artisan('auth:session-inspect', 'clear-throttle');
     asked = [];

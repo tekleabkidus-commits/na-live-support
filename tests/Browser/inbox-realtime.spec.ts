@@ -217,6 +217,9 @@ test.beforeAll(() => {
 });
 
 test.afterEach(async ({ browser }) => {
+    // An answer can still be under way when a test ends; it belongs to no later one.
+    const pages = browser.contexts().flatMap((context) => context.pages());
+    await Promise.all(pages.map((page) => page.unrouteAll({ behavior: 'ignoreErrors' })));
     await Promise.all(browser.contexts().map((context) => context.close()));
 });
 

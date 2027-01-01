@@ -4018,13 +4018,16 @@ test('Doc 07 BR-01: a reply sent after the session has ended was not taken - the
     const synced = page.waitForResponse(
         (response) => new URL(response.url()).pathname === '/inbox/sync',
     );
-    await openThread(page, THREAD);
+    const conversation = await openThread(page, THREAD);
     await synced;
+    // It also asks to listen to the chat it opened. Refused after the session's end, the page is
+    // "reconnecting" and keeps the reply instead of sending it: that question has its answer first…
+    await expect
+        .poll(async () => (await page.evaluate(() => window.__inboxLive()))?.channels)
+        .toEqual(expect.arrayContaining([expect.stringContaining(conversation)]));
     await page.getByTestId('composer-input').fill(`the session is over ${RUN}`);
     await syncHeld(page); // the page asks again some seconds later; that question waits too
-    // It may still be joining a live channel. Refused without the cookies, the page would be
-    // "reconnecting", and the reply would wait on the list, as it should.
-    await page.route('**/broadcasting/auth', () => undefined);
+    await page.route('**/broadcasting/auth', () => undefined); // …and a later one gets none
     const cookies = await page.context().cookies();
     for (const gone of ['all cookies', 'the session only'] as const) {
         await page.context().clearCookies();
