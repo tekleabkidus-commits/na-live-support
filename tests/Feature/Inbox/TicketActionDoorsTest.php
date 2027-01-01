@@ -264,6 +264,29 @@ it('B12 timeline door (step 14): serves the relayed events newest-first with the
     )->assertNotFound();
 });
 
+it('the timeline names an assignee only on an event about the assignee: a resolved, reopened or followed ticket was not "Unassigned → Unassigned"', function (): void {
+    [$tenant, $conversation, $ticket, $actor] = actionScene();
+    $about = ['tenant_id' => $tenant->identifier(), 'ticket_id' => $ticket->identifier(), 'conversation_id' => $conversation->identifier(), 'actor_type' => 'agent', 'actor_id' => $actor->identifier()];
+    foreach (['ticket.resolved', 'ticket.reopened', 'ticket.escalated', 'ticket.follower_added'] as $name) {
+        inboxSeedEvent($name, $about);
+    }
+    inboxSeedEvent('ticket.assigned', $about + ['old_assignee_id' => null, 'new_assignee_id' => $actor->identifier()]);
+
+    $answer = $this->actingAs($actor, 'staff')->getJson('https://localhost/inbox/t/'.$ticket->identifier().'/timeline?all=1');
+    $answer->assertOk();
+
+    /** @var list<array{name: string, detail: array<string, mixed>}> $rows */
+    $rows = (array) $answer->json('rows');
+    expect($rows)->toHaveCount(5);
+    foreach ($rows as $row) {
+        if ($row['name'] === 'ticket.assigned') {
+            expect($row['detail'])->toMatchArray(['old_assignee_name' => null, 'new_assignee_name' => $actor->name]);
+        } else {
+            expect($row['detail'])->not->toHaveKeys(['old_assignee_name'])->not->toHaveKeys(['new_assignee_name']);
+        }
+    }
+});
+
 it('B13 subject door (step 14): a staff edit lands through SubjectWriter — source flips to staff, the event and audit are the service\'s own; blank and over-length are refused; out-of-scope gets the 404-pattern', function (): void {
     [$tenant, , $ticket, $actor] = actionScene();
     // Front-loaded: bespoke Own-scoped outsider (grantPermissions widens).
