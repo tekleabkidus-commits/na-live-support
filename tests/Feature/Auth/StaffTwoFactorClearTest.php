@@ -82,4 +82,3 @@ it('clears it on the typed name, says so in the list, and answers a wrong name o
     $clear($with->identifier(), ['confirm_name' => 'Fixture With'])
         ->assertStatus(422)->assertJsonPath('detail', __('auth.2fa.not_enabled_for_user'));
 });
-
