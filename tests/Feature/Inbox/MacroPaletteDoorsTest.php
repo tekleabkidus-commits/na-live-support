@@ -181,6 +181,20 @@ it('FR-14: the other steps go with the reply, after it, once — a repeated send
     asTenant($tenant, fn () => expect($ticket->fresh()->priority)->toBe('low', 'a repeated send ran the steps again'));
 });
 
+it('a repeated "Send and resolve" asks to check only what belongs to it: the macro\'s own status was never to be set', function (): void {
+    [, $conversation, $ticket, $writer] = macroDoorScene();
+    $agent = macroActor('All', MACRO_AGENT, 'Macro Repeat');
+    $id = $writer->create(['name' => 'Steps', 'scope' => 'tenant', 'body' => 'x', 'bundled_actions' => [
+        ['type' => 'set_status', 'value' => 'pending_customer'], ['type' => 'set_priority', 'value' => 'high'],
+    ]], $agent->identifier());
+    $url = 'https://localhost/inbox/thread/'.$conversation->identifier().'/reply';
+    $send = ['body' => 'Done.', 'idempotency_key' => (string) Str::uuid7(), 'ticket_id' => $ticket->identifier(), 'macros' => [$id], 'then' => 'resolve'];
+
+    $this->actingAs($agent, 'staff')->postJson($url, $send)->assertCreated();
+    $this->actingAs($agent, 'staff')->postJson($url, $send)->assertCreated()
+        ->assertJsonPath('replayed', true)->assertJsonPath('macro_actions', [['label' => 'Priority: High', 'outcome' => 'check']]);
+});
+
 it('EC-09: a step the person may not do is left out and said; "Send and resolve" outranks the macro\'s own status; a macro that is not theirs adds nothing', function (): void {
     [$tenant, $conversation, $ticket, $writer] = macroDoorScene();
     $agent = macroActor('All', ['tickets.reply', 'tickets.status.change', 'tickets.tags.manage'], 'Macro Limited');

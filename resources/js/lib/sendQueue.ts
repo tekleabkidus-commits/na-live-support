@@ -127,6 +127,14 @@ function done(tx: IDBTransaction): Promise<void> {
 const plain = (send: QueuedSend): QueuedSend => ({
     ...send,
     previousKeys: [...send.previousKeys],
+    ...(send.macros === undefined
+        ? {}
+        : {
+              macros: send.macros.map(({ id, actions }) => ({
+                  id,
+                  actions: actions.map((action) => ({ ...action })),
+              })),
+          }),
 });
 
 /** Writes a row. The same id overwrites: one key is one row, however often it is queued. */

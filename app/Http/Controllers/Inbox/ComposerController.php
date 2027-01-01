@@ -275,10 +275,7 @@ final class ComposerController extends Controller
      */
     private function macroActions(User $user, string $conversationId, ?string $about, array $macroIds, bool $statusNamed): array
     {
-        $actions = $macroIds === [] ? [] : $this->palette->actionsOf($user, $macroIds);
-        if ($statusNamed) {
-            $actions = array_values(array_filter($actions, static fn (array $action): bool => $action['type'] !== 'set_status'));
-        }
+        $actions = $this->macroSteps($user, $macroIds, $statusNamed);
         if ($actions === []) {
             return [];
         }
@@ -296,6 +293,19 @@ final class ComposerController extends Controller
                 default => 'failed',
             },
         ], $actions, array_keys($actions));
+    }
+
+    /**
+     * @param  list<string>  $macroIds
+     * @return list<array{type: string, value: mixed}>
+     */
+    private function macroSteps(User $user, array $macroIds, bool $statusNamed): array
+    {
+        $actions = $macroIds === [] ? [] : $this->palette->actionsOf($user, $macroIds);
+
+        return $statusNamed
+            ? array_values(array_filter($actions, static fn (array $action): bool => $action['type'] !== 'set_status'))
+            : $actions;
     }
 
     /**
@@ -332,7 +342,7 @@ final class ComposerController extends Controller
             // The first attempt did these, or did not: nobody knows here, and nothing is done twice.
             'macro_actions' => array_map(
                 static fn (array $action): array => ['label' => BundledActions::label($action), 'outcome' => 'check'],
-                $macroIds === [] ? [] : $this->palette->actionsOf($user, $macroIds),
+                $this->macroSteps($user, $macroIds, $then !== null),
             ),
             'implicit_claim' => false,
             'replayed' => true,

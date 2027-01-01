@@ -165,6 +165,47 @@ test('EC-09: a step that was not done is said under the box', async ({ page }) =
     await expect(page.getByTestId('macro-outcomes')).toHaveCount(0);
 });
 
+test('FR-29, Doc 06 EC-08: a reply that waited keeps the steps of its macro when the agent says "reopen and send"', async ({
+    page,
+    context,
+}) => {
+    await open(page, scene.open);
+    const sent = repliesOf(page);
+    // "Resolved meanwhile" once; what comes after is accepted.
+    let asked = false;
+    await page.route('**/inbox/thread/*/reply', async (route) => {
+        if (asked) {
+            await route.fulfill({ status: 201, json: { message_id: 'm-1', macro_actions: [] } });
+            return;
+        }
+        asked = true;
+        await route.fulfill({
+            status: 409,
+            json: { status: 409, code: 'reopen_confirmation_required' },
+        });
+    });
+    await page.keyboard.type('/');
+    await page.keyboard.type('ZQ With');
+    await expect(page.getByTestId('macro-actions')).toBeVisible();
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('macro-going')).toBeVisible();
+
+    await context.setOffline(true);
+    await expect(page.getByTestId('offline-banner')).toBeVisible();
+    await page.getByTestId('composer-send').click();
+    await expect(page.getByTestId('queued-send-chip')).toHaveCount(1);
+    await expect(page.getByTestId('macro-going')).toHaveCount(0); // they wait with the reply
+    await context.setOffline(false);
+
+    await expect(page.getByTestId('held-send-dialog')).toBeVisible({ timeout: 30_000 });
+    await page.getByTestId('held-send-confirm').click();
+    await expect.poll(() => sent.length, { timeout: 30_000 }).toBe(2);
+    expect(sent[0]?.macros).toHaveLength(1);
+    expect(sent[1]?.macros).toEqual(sent[0]?.macros);
+    expect(sent[1]?.confirm_reopen).toBe(true);
+    await expect(page.getByTestId('held-send-dialog')).toHaveCount(0);
+});
+
 test('a slash inside a text is a slash; Escape keeps what was typed as ordinary words; text already in the box is not lost', async ({
     page,
 }) => {
