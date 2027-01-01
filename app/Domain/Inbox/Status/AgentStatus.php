@@ -95,6 +95,41 @@ final class AgentStatus
         return ['status' => $row->status, 'reason' => $row->reason, 'since' => $row->since, 'set_by_user_id' => $row->set_by_user_id];
     }
 
+    /**
+     * current() for many people in two looks: Doc 15's live floor reads a whole company at once. Whoever went silent
+     * is declared lost by current() itself, so there is still one place that writes it.
+     *
+     * @param  list<string>  $userIds
+     * @return array<string, array{status: string, reason: string|null, since: string|null, set_by_user_id: string|null}> only people who have a status row
+     */
+    public function currentMany(array $userIds): array
+    {
+        /** @var list<object{user_id: string, status: string, reason: string|null, since: string|null, set_by_user_id: string|null}> $rows */
+        $rows = DB::table('agent_statuses')->whereIn('user_id', $userIds)->get(['user_id', 'status', 'reason', 'since', 'set_by_user_id'])->all();
+        $online = [];
+        foreach ($rows as $row) {
+            if ($row->status === 'online') {
+                $online[] = $row->user_id;
+            }
+        }
+        $alive = [];
+        if ($online !== []) {
+            /** @var list<mixed> $beats */
+            $beats = (array) $this->redis->connection('volatile')->command('mget', [array_map($this->heartbeatKey(...), $online)]);
+            foreach ($online as $i => $userId) {
+                $alive[$userId] = is_string($beats[$i] ?? null);
+            }
+        }
+        $out = [];
+        foreach ($rows as $row) {
+            $out[$row->user_id] = ($alive[$row->user_id] ?? true)
+                ? ['status' => $row->status, 'reason' => $row->reason, 'since' => $row->since, 'set_by_user_id' => $row->set_by_user_id]
+                : $this->current($row->user_id);
+        }
+
+        return $out;
+    }
+
     /** The row as it is, for a step that runs after current(): nobody is declared lost here. */
     public function isOnline(string $userId): bool
     {

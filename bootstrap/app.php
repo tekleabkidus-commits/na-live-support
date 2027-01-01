@@ -160,6 +160,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->appendToGroup('web', App\Http\Middleware\ShareStanding::class); // Doc 01 FR-05, FS-03: the full-width banner
         $middleware->appendToGroup('web', App\Http\Middleware\ShareBackofficeNav::class); // Doc 16: what the menu leaves out, and the stop button
         $middleware->appendToGroup('web', App\Http\Middleware\ShareBrand::class); // Doc 16 FR-01: whose page this is
+        $middleware->appendToGroup('web', App\Http\Middleware\ShareReportNav::class);
         $middleware->appendToGroup('api', App\Http\Middleware\VerifyTenantHint::class);
 
         $middleware->appendToGroup('web', App\Http\Middleware\SecurityHeaders::class);

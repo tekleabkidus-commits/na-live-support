@@ -165,6 +165,7 @@ return [
         'read_only' => 'You can read this page. Changing it needs the right to edit settings.',
         'sms_note' => 'SMS reaches only people who gave a number and agreed.',
     ],
+    'file_until' => 'The file is kept until :day.',
     'family' => [
         'assignment' => 'A ticket comes to me',
         'mention' => 'Someone mentions me in a note',
@@ -402,6 +403,35 @@ return [
         'workspace_email_plain' => [
             'title' => '“:email” goes out without its look',
             'text' => 'The words still arrive. Put it back to an earlier version until the look is repaired.',
+        ],
+        // Doc 15 FR-16/FR-17: a link and never a number (P15-19).
+        'reports_export_ready' => [
+            'title' => 'Your file “:report” is ready',
+            'text' => 'It opens after you sign in. :until',
+        ],
+        'reports_export_failed' => [
+            'title' => 'Your file “:report” could not be made',
+            'text' => 'Open it to see why.',
+        ],
+        'reports_delivered' => [
+            'title' => 'Report ready: :report',
+            'text' => 'The link opens after you sign in. This message holds no numbers on purpose. :until',
+        ],
+        'reports_schedule_stopped_paused' => [
+            'title' => 'The report schedule “:report” was paused',
+            'text' => 'Nothing is sent until somebody looks at it. Open it to see why.',
+        ],
+        'reports_schedule_stopped_failed' => [
+            'title' => 'The scheduled report “:report” could not be sent',
+            'text' => 'Open the schedule to see why.',
+        ],
+        'reports_schedule_stopped_missed' => [
+            'title' => 'The scheduled report “:report” was not sent on time',
+            'text' => 'Open the schedule to see why.',
+        ],
+        'reports_schedule_stopped' => [
+            'title' => 'The report schedule “:report” needs somebody',
+            'text' => 'Open it to see why.',
         ],
         'workspace_approval' => [
             'title' => 'A change waits for a second person',

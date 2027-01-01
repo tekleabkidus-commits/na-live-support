@@ -165,6 +165,7 @@ return [
         'read_only' => 'ይህን ገጽ ማንበብ ይችላሉ። ለመቀየር ቅንብሮችን የማስተካከል ፈቃድ ያስፈልጋል።',
         'sms_note' => 'SMS የሚደርሰው ቁጥር ለሰጡና ለተስማሙ ብቻ ነው።',
     ],
+    'file_until' => 'ፋይሉ እስከ :day ይቀመጣል።',
     'family' => [
         'assignment' => 'ትኬት ወደ እኔ ሲመጣ',
         'mention' => 'በማስታወሻ ውስጥ ሲጠቅሱኝ',
@@ -402,6 +403,35 @@ return [
         'workspace_email_plain' => [
             'title' => '“:email” ያለ ገጽታው ይላካል',
             'text' => 'ጽሑፉ አሁንም ይደርሳል። ገጽታው እስኪስተካከል ወደ ቀድሞ ቅጂ ይመልሱት።',
+        ],
+        // Doc 15 FR-16/FR-17: a link and never a number (P15-19).
+        'reports_export_ready' => [
+            'title' => 'ፋይልዎ “:report” ተዘጋጅቷል',
+            'text' => 'የሚከፈተው ከገቡ በኋላ ነው። :until',
+        ],
+        'reports_export_failed' => [
+            'title' => 'ፋይልዎ “:report” ሊዘጋጅ አልቻለም',
+            'text' => 'ምክንያቱን ለማየት ይክፈቱት።',
+        ],
+        'reports_delivered' => [
+            'title' => 'ሪፖርት ተዘጋጅቷል፦ :report',
+            'text' => 'ሊንኩ የሚከፈተው ከገቡ በኋላ ነው። ይህ መልእክት ሆን ተብሎ ቁጥር አልያዘም። :until',
+        ],
+        'reports_schedule_stopped_paused' => [
+            'title' => 'የሪፖርት መርሐግብሩ “:report” ቆሟል',
+            'text' => 'አንድ ሰው እስኪያየው ድረስ ምንም አይላክም። ምክንያቱን ለማየት ይክፈቱት።',
+        ],
+        'reports_schedule_stopped_failed' => [
+            'title' => 'በመርሐግብር የታቀደው ሪፖርት “:report” ሊላክ አልቻለም',
+            'text' => 'ምክንያቱን ለማየት መርሐግብሩን ይክፈቱ።',
+        ],
+        'reports_schedule_stopped_missed' => [
+            'title' => 'በመርሐግብር የታቀደው ሪፖርት “:report” በሰዓቱ አልተላከም',
+            'text' => 'ምክንያቱን ለማየት መርሐግብሩን ይክፈቱ።',
+        ],
+        'reports_schedule_stopped' => [
+            'title' => 'የሪፖርት መርሐግብሩ “:report” ሰው ይፈልጋል',
+            'text' => 'ምክንያቱን ለማየት ይክፈቱት።',
         ],
         'workspace_approval' => [
             'title' => 'ለውጥ ሁለተኛ ሰው ይጠብቃል',

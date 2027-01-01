@@ -263,6 +263,9 @@ function cleanupTenants(array $tenantIds): void
     // queues/departments — detach before the Doc 11 tables go (the same null-out shape as the default queue).
     $platform->table('tickets')->whereIn('tenant_id', $tenantIds)->update(['queue_id' => null, 'department_id' => null]);
 
+    // Doc 12: a calendar can belong to a department.
+    $platform->table('business_calendars')->whereIn('tenant_id', $tenantIds)->whereNotNull('department_id')->update(['department_id' => null]);
+
     // Two Telegram/SMS pairs point at each other (current published version): detach first.
     $platform->table('telegram_menus')->whereIn('tenant_id', $tenantIds)->update(['active_version_id' => null]);
     $platform->table('sms_templates')->whereIn('tenant_id', $tenantIds)->update(['live_version_id' => null]);
@@ -274,6 +277,9 @@ function cleanupTenants(array $tenantIds): void
         'config_transfer_rows', 'config_transfers', 'pending_changes', 'parked_module_work', 'tenant_feature_flags', 'notification_deliveries',
         'notification_role_defaults', 'notification_user_prefs', 'notification_profiles', 'translation_overrides', 'translation_hits',
         'tenant_languages', 'theme_drafts', 'theme_versions', 'brand_assets', 'email_template_pins', 'sender_domains',
+        // Doc 15: the report store and everything people made of it — nothing else references these.
+        'report_touches', 'report_facts', 'reports_aggregates', 'report_state', 'report_checks', 'report_team_memberships', 'report_calendars', 'report_wait_estimates',
+        'report_deliveries', 'report_exports', 'report_schedules', 'report_tv_screens', 'report_dashboards', 'report_preferences',
         // Docs 05/14: children before the bot / gateway / template they reference, and all of
         // them before customers, users, webhook credentials and tenant keys.
         'telegram_acquisitions', 'telegram_flow_targets', 'telegram_templates', 'telegram_menu_versions', 'telegram_menus',
@@ -292,6 +298,8 @@ function cleanupTenants(array $tenantIds): void
         'kb_feedback', 'kb_review_comments', 'kb_slug_history', 'kb_article_versions',
         'kb_article_variants', 'kb_articles', 'kb_categories',
         'form_flow_checkpoints', 'form_versions', 'forms',
+        // Doc 12: a rating belongs to a survey, a survey to a ticket and a conversation.
+        'survey_responses', 'surveys',
         // Doc 12: stages reference instances, instances reference tickets and policies.
         'sla_instance_stages', 'sla_instances', 'sla_policies',
         'survey_responses', 'surveys',
@@ -316,7 +324,7 @@ function cleanupTenants(array $tenantIds): void
         'customer_marketing_suppressions', 'customer_merge_snapshots', 'customer_notes', 'rg_flag_history',
         'customer_identities', 'customers',
         'events', 'outbox', 'audit_log', 'tenant_settings', 'tenant_sequences',
-        'tenant_provisioning_steps', 'tenant_quota_usage', 'widgets', 'webhook_credentials',
+        'tenant_provisioning_steps', 'tenant_quota_usage', 'widget_health_counters', 'widgets', 'webhook_credentials', 'business_calendar_holidays', 'business_calendars',
         'tenant_keys', 'devices', 'auth_action_tokens', 'user_recovery_codes',
         'user_password_history', 'personal_access_tokens',
         // Doc 03: grant rows reference users AND roles, users.role_id

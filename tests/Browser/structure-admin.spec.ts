@@ -201,3 +201,256 @@ test('J07–J15 on the Queues tab: strategy badges icon+text, the REAL rotation 
     ).toBeTruthy();
     await mobile.close();
 });
+
+// ── B5-S09/S10 as drawn: what the screen can change, by mouse, keyboard and thumb (Doc 15 batch 5) ──
+
+const ROUTING = 'fixture-routing';
+
+test('B5-L08, B5-J02: an order is changed from the keyboard — the focus stays on the row, the new place is said aloud, and the grip does the same by mouse', async ({
+    page,
+}) => {
+    artisan('db:seed', '--class=Database\\Seeders\\InboxBrowserSeeder', '--force');
+    await openOrganization(page);
+    const names = () =>
+        page
+            .locator('[data-department-row]')
+            .evaluateAll((rows) => rows.map((row) => row.getAttribute('data-department-row')));
+    const before = await names();
+    const at = before.indexOf(ROUTING);
+    await page.locator(`[data-move-down="${ROUTING}"]`).focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('org-heard')).toHaveText(
+        `Fixture Routing is now number ${at + 2} of ${before.length}`,
+    );
+    expect((await names()).indexOf(ROUTING)).toBe(at + 1);
+    const focused = await page.evaluate(() => {
+        const button = document.activeElement as HTMLElement | null;
+        return button?.dataset.moveDown ?? button?.dataset.moveUp;
+    });
+    expect(focused).toBe(ROUTING);
+
+    await page
+        .locator(`[data-department-row="${ROUTING}"] .og-grip`)
+        .dragTo(page.locator('[data-department-row]').nth(at));
+    await expect.poll(async () => (await names()).indexOf(ROUTING)).toBe(at);
+
+    await page.getByTestId('org-tab-departments').focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(page.getByTestId('org-tab-teams')).toBeFocused();
+    await expect(page.getByTestId('org-teams')).toBeVisible();
+});
+
+test('B5-J20, B5-J03: a save that fails says so beside the button and keeps what was typed; somebody else’s change is put to the person, and "Keep mine" saves over it', async ({
+    page,
+}) => {
+    await openOrganization(page);
+    await page.locator(`[data-department-row="${ROUTING}"] button`).first().click();
+    const detail = page.locator(`[data-department-detail="${ROUTING}"]`);
+    const slug = detail.getByTestId('dept-slug');
+    await slug.fill('fixture-new');
+    const bodies: Record<string, unknown>[] = [];
+    const answers = [
+        { status: 422, json: { refusal_code: 'department_slug_taken' } },
+        { status: 500, json: {} },
+        { status: 409, json: { refusal_code: 'edit_conflict' } },
+        { status: 200, json: { ok: true } },
+    ];
+    await page.route('**/admin/organization/departments/*', async (route) => {
+        bodies.push(route.request().postDataJSON() as Record<string, unknown>);
+        await route.fulfill(answers[bodies.length - 1]!);
+    });
+    await detail.getByTestId('dept-save').click();
+    await expect(detail.getByRole('alert')).toHaveText('Another department already has this slug.');
+    await expect(slug).toHaveValue('fixture-new');
+    await detail.getByTestId('dept-save').click();
+    await expect(detail.getByRole('alert')).toHaveText('This was not saved. Please try again.');
+
+    await detail.getByTestId('dept-save').click();
+    const card = page.getByTestId('org-conflict');
+    await expect(card).toBeFocused();
+    await expect(card).toContainText('Your changes to Fixture Routing were not saved');
+    await page.getByTestId('org-conflict-keep').click();
+    await expect(card).toHaveCount(0);
+    expect(bodies).toHaveLength(4);
+    expect(bodies[2]).toMatchObject({ slug: 'fixture-new' });
+    expect(typeof bodies[2]!.expected_updated_at).toBe('string');
+    expect(bodies[3]).toMatchObject({ slug: 'fixture-new', expected_updated_at: null });
+});
+
+test('B5-J01, B5-J05, B5-J09, B5-J10, B5-J12, B5-J17: a queue from its making to its end — name, strategy, matcher, boosts, a tag, a person, off and on again, deleted by the wizard', async ({
+    page,
+}) => {
+    const name = `Fixture made ${Date.now()}`;
+    await openOrganization(page);
+    await page.getByTestId('org-tab-queues').click();
+    await page.getByTestId('org-new-queue').click();
+    const dialog = page.getByTestId('org-new-dialog');
+    await expect(dialog.getByTestId('new-name')).toBeFocused();
+    await dialog.getByTestId('new-name').fill(name);
+    await dialog.getByTestId('new-department').selectOption({ label: 'Fixture Secondary' });
+    await dialog.getByTestId('new-create').click();
+    await expect(dialog).toHaveCount(0);
+
+    const card = page.locator(`[data-queue-card="${name}"]`);
+    await card.locator('button').first().click();
+    await card.getByTestId('queue-strategy').selectOption('skill_based');
+    await card.getByTestId('queue-capacity').fill('3');
+    await card.getByTestId('queue-save').click();
+    await expect(card.locator('[data-strategy-badge="skill_based"]')).toContainText('Skill based');
+    await expect(card.locator('.og-row')).toContainText('cap 3');
+
+    await card.locator('[data-matcher-add="language"]').click();
+    await expect(card.locator('[data-matcher="language"]')).toContainText('Ticket language');
+    await card.locator('[data-fallback="wait"] input').check();
+    await expect(card.locator('[data-fallback="wait"]')).toHaveClass(/on/);
+
+    await card.locator('[data-boost-add="reopened"]').click();
+    await card.locator('[data-boost-add="vip"]').click();
+    await expect(card.getByTestId('vip-source-note')).toContainText('customer field');
+    await card.locator('[data-boost-row="vip"] [data-move-up]').click();
+    await expect(card.locator('[data-boost-row]').first()).toContainText('VIP customer');
+    await expect(card.getByTestId('starvation-row')).toContainText('After 30 min waiting');
+
+    await card.getByTestId('tag-input').fill('የመለያ ማረጋገጫ');
+    await card.getByTestId('tag-add').click();
+    await expect(card.locator('[data-tag="የመለያ ማረጋገጫ"]')).toBeVisible();
+    await card.locator('[data-tag-remove="የመለያ ማረጋገጫ"]').click();
+    await expect(card.locator('[data-tag]')).toHaveCount(0);
+
+    await card.getByTestId('queue-add-person').locator('select').selectOption({ index: 1 });
+    await card.getByTestId('queue-add-person').locator('button').click();
+    await expect(card.locator('[data-provenance="direct"]')).toHaveCount(1);
+    await card.getByTestId('queue-member-remove').click();
+    await expect(card.locator('[data-provenance]')).toHaveCount(0);
+
+    await card.getByTestId('queue-deactivate-button').click();
+    await expect(card.getByTestId('queue-off')).toBeVisible();
+    // The address remembers the open queue: a reload lands on it.
+    await page.reload();
+    await card.getByTestId('queue-activate-button').click();
+    await expect(card.getByTestId('queue-off')).toHaveCount(0);
+
+    await card.getByTestId('queue-delete-wizard-link').click();
+    await page.getByTestId('wizard-next-1').click();
+    await page.getByTestId('wizard-next-2').click();
+    await page.getByTestId('wizard-typed').fill('DELETE');
+    await page.getByTestId('wizard-execute').click();
+    await expect(page.getByTestId('wizard-progress-chip')).toContainText('✓ Done', {
+        timeout: 30_000,
+    });
+    await page.getByTestId('wizard-close').click();
+    await expect(page.getByTestId('org-queues')).toBeVisible();
+    await expect(card).toHaveCount(0);
+});
+
+test('B5-J04: a team is made, gets a person, shows the role and what it reaches, and is deleted after one more question', async ({
+    page,
+}) => {
+    const name = `Fixture team ${Date.now()}`;
+    await openOrganization(page);
+    await page.getByTestId('org-tab-teams').click();
+    await page.getByTestId('org-new-team').click();
+    await page.getByTestId('new-name').fill(name);
+    await page.getByTestId('new-create').click();
+    const team = page.locator(`[data-team-row="${name}"]`);
+    await expect(team).toContainText('Nobody is in this team yet.');
+    await team.getByTestId('team-add').click();
+    await team.getByTestId('team-add-person').locator('select').selectOption({ index: 1 });
+    await team.getByTestId('team-add-person').locator('button').click();
+    await expect(team.getByTestId('team-member-out')).toBeVisible();
+    await expect(team).toContainText('1 member · in no queue yet');
+    await team.getByTestId('team-edit').click();
+    await team.getByRole('button', { name: 'Delete team' }).click();
+    await expect(team.getByRole('alert')).toContainText(`Delete ${name}?`);
+    await team.getByTestId('team-delete').click();
+    await expect(team).toHaveCount(0);
+});
+
+test('B5-J14: "Pull an agent in" opens with the people who could come and the end of the shift, and sends the person, the end and the reason', async ({
+    page,
+}) => {
+    await openOrganization(page);
+    await page.goto('/admin/organization?tab=queues');
+    const card = page.locator('[data-queue-card="Fixture payments queue"]');
+    await card.locator('button').first().click();
+    await expect(card.getByTestId('no-eligible-banner')).toContainText(/members · \d+ online/);
+    let sent: Record<string, unknown> = {};
+    await page.route('**/inbox/queues/*/pull-in', async (route) => {
+        sent = route.request().postDataJSON() as Record<string, unknown>;
+        await route.fulfill({ status: 422, json: { refusal_code: 'pull_in_active' } });
+    });
+    // Who is online changes from run to run; the offer itself is proven in LiveInterventionsTest.
+    await page.route('**/reports/live/queues/*/pull-in', (route) =>
+        route.fulfill({
+            json: {
+                default_expires_at: '2030-01-01T18:00:00+03:00',
+                candidates: [
+                    {
+                        user_id: '0198a000-0000-7000-8000-000000000001',
+                        status: 'online',
+                        load: 1,
+                        capacity: 5,
+                    },
+                ],
+                people: {
+                    '0198a000-0000-7000-8000-000000000001': { name: 'Fixture Helper', busy: false },
+                },
+            },
+        }),
+    );
+    await card.getByTestId('pull-in-button').click();
+    const dialog = page.getByTestId('org-pull-in');
+    await dialog.getByTestId('pull-person').selectOption({ index: 1 });
+    await expect(dialog.getByTestId('pull-until')).not.toHaveValue('');
+    await dialog.getByTestId('pull-do').click();
+    await expect(dialog.getByRole('alert')).toContainText('already helping another queue');
+    expect(String(sent.reason).length).toBeGreaterThanOrEqual(10);
+    expect(String(sent.expires_at)).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:00([+-]\d\d:\d\d|Z)$/);
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await expect(card.getByTestId('pull-in-button')).toBeFocused();
+});
+
+test('B5-J21, B5-L06, B5-L01: on a phone everything is there, nothing runs out of the screen and every control is at least 44 px high; the dark theme is clean too', async ({
+    browser,
+}) => {
+    const phone = await browser.newContext({ viewport: { width: 375, height: 812 } });
+    const page = await phone.newPage();
+    await openOrganization(page, { width: 375, height: 812 });
+    await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
+    await page.getByTestId('org-menu').click();
+    await expect(page.getByTestId('org-nav-people')).toBeVisible();
+    await page.getByTestId('org-menu').click();
+    const wrong = () =>
+        page
+            .locator('.og-main')
+            .locator('button, a, select, input:not([type="checkbox"]):not([type="radio"])')
+            .evaluateAll((controls) =>
+                controls
+                    .map((control) => ({
+                        box: control.getBoundingClientRect(),
+                        name: (control.textContent || control.getAttribute('data-testid') || '')
+                            .trim()
+                            .slice(0, 40),
+                    }))
+                    .filter(({ box }) => box.width > 0)
+                    .filter(({ box }) => box.height < 43.5 || box.left < 0 || box.right > 375)
+                    .map(({ name, box }) => `${name}: ${box.width}×${box.height} at ${box.left}`),
+            );
+    const clean = async () => {
+        expect(await wrong()).toEqual([]);
+        const scan = await new AxeBuilder({ page }).include('.og').analyze();
+        expect(scan.violations).toEqual([]);
+    };
+    await page.locator(`[data-department-row="${ROUTING}"] button`).first().click();
+    await clean();
+    await page.getByTestId('org-tab-teams').click();
+    await page.getByTestId('team-edit').first().click();
+    await clean();
+    await page.getByTestId('org-tab-queues').click();
+    for (const queue of ['Fixture payments queue', 'Fixture skill queue']) {
+        await page.locator(`[data-queue-card="${queue}"] button`).first().click();
+        await clean();
+    }
+    await phone.close();
+});

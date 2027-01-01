@@ -184,4 +184,11 @@ return [
     'settings.branding.preview.exit' => 'Takes that mark off the caller\'s own session.',
     'settings.branding.pixels' => 'The pixels of a drawing that `branding.asset_uploaded` already recorded, made from the stored file for mail programs (Doc 16 T-02).',
     'settings.branding.email.test' => 'Sends one sample email to the caller\'s own address (Doc 16 §8 send-to-self), at most six a minute; changes no data.',
+
+    // Doc 15
+    'reports.panel' => 'Doc 15 T-04: a POST that reads — the description of a panel is too long for an address. MetricQuery answers from the stored buckets; nothing is written.',
+    'reports.preferences' => 'Doc 15 §8 / B5-S05 F09: a person\'s own filter bar and pins, kept so that the report opens where they left it (the inbox prefs precedent). No other person is touched by it.',
+    'reports.dashboards.preview' => 'Doc 15 FR-15: a POST that reads — the widgets on a canvas, not yet saved, are too long for an address. The numbers come from PanelReader; nothing is written.',
+    'reports.dashboards.offer' => 'Doc 15 FR-13: a POST that reads — which numbers and breakdowns the registry allows for a widget as described; nothing is written.',
+    'reports.dashboards.audience' => 'Doc 15 FR-13 / B5-H07: a POST that reads — who would see what if this canvas were shared. Nothing is shared by it; PUT …/sharing is, and is audited.',
 ];

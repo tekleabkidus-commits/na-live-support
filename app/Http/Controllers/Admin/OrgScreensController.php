@@ -7,21 +7,27 @@ namespace App\Http\Controllers\Admin;
 use App\Domain\Org\Membership\DepartmentAccess;
 use App\Domain\Org\Membership\EffectiveMembers;
 use App\Domain\Org\OrgRefused;
+use App\Domain\Org\Restructure\ReferenceInventory;
 use App\Domain\Org\Structure\DepartmentWriter;
 use App\Domain\Org\Structure\QueueWriter;
 use App\Domain\Org\Structure\TeamWriter;
-use App\Domain\Routing\Eligibility\RoutableAgents;
 use App\Domain\Routing\Estimator\EstimateEndpoint;
-use App\Domain\Routing\Strategies\RoundRobin;
+use App\Domain\Routing\Hours\HoursContract;
+use App\Domain\Routing\Priority\StarvationCap;
+use App\Domain\Routing\Supervision\StrategyPreview;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Support\Database\OwnRow;
 use App\Support\Problem\ErrorCode;
 use App\Support\Problem\ProblemDetails;
+use App\Support\Rbac\CapabilityMapProvider;
 use App\Support\Rbac\PageCapabilities;
+use App\Support\Settings\SettingsRepository;
+use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -40,7 +46,9 @@ final class OrgScreensController extends Controller
     public function __construct(
         private readonly PageCapabilities $capabilities,
         private readonly EffectiveMembers $members,
-        private readonly RoutableAgents $routable,
+        private readonly StrategyPreview $preview,
+        private readonly HoursContract $hours,
+        private readonly CapabilityMapProvider $maps,
     ) {}
 
     public function show(Request $request): Response
@@ -55,7 +63,40 @@ final class OrgScreensController extends Controller
             'teams' => $this->teams(),
             'queues' => $this->queues(),
             'staff' => $this->addableStaff(),
+            'brokenRules' => $this->brokenRules(),
+            'starvationMinutes' => app(SettingsRepository::class)->get(StarvationCap::SETTING),
+            'capacityDefault' => app(SettingsRepository::class)->get('routing.capacity.default'),
         ]);
+    }
+
+    /**
+     * FR-04 / §8 "rule-target orphans" (B5-J06): running rules that name a queue which is gone. Their tickets fall to
+     * the department default, and nobody would see why.
+     *
+     * @return list<array{id: string, name: string}>
+     */
+    private function brokenRules(): array
+    {
+        /** @var list<object{id: string, name: string}> $rows */
+        $rows = DB::select(
+            "SELECT DISTINCT r.id, r.name FROM automation_rules r JOIN automation_rule_revisions v ON v.id = r.active_revision_id
+               CROSS JOIN LATERAL jsonb_array_elements(v.definition->'actions') a
+              WHERE r.active AND a->>'queue_id' IS NOT NULL
+                AND NOT EXISTS (SELECT 1 FROM queues q WHERE q.id::text = a->>'queue_id' AND q.deleted_at IS NULL)
+              ORDER BY r.name, r.id",
+        );
+
+        return array_map(static fn (object $row): array => ['id' => $row->id, 'name' => $row->name], $rows);
+    }
+
+    /**
+     * The name of a department in the language of the person who reads it (§14: structure names are operator content).
+     *
+     * @param  array<string, string>  $name
+     */
+    private function said(array $name, string $else): string
+    {
+        return $name[app()->getLocale()] ?? $name['en'] ?? $else;
     }
 
     /**
@@ -96,21 +137,24 @@ final class OrgScreensController extends Controller
             ->get(['id', 'name', 'slug', 'description', 'position', 'default_queue_id', 'business_hours_override_ref', 'is_active', 'updated_at'])->all();
         $queueCounts = DB::table('queues')->whereNull('deleted_at')->selectRaw('department_id, count(*) AS n')->groupBy('department_id')->pluck('n', 'department_id');
         $queueNames = DB::table('queues')->whereNull('deleted_at')->pluck('name', 'id');
+        $ownHours = DB::table('business_calendars')->whereNotNull('department_id')->where('active', true)->pluck('id', 'department_id');
         $people = $this->departmentPeople();
 
-        return array_map(function (object $row) use ($queueCounts, $queueNames, $people): array {
+        return array_map(function (object $row) use ($queueCounts, $queueNames, $ownHours, $people): array {
             /** @var array<string, string> $name */
             $name = (array) json_decode($row->name, true);
 
             return [
                 'id' => $row->id,
                 'name' => $name,
+                'label' => $this->said($name, $row->slug),
                 'slug' => $row->slug,
                 'description' => is_string($row->description) ? ((array) json_decode($row->description, true))['en'] ?? null : null,
                 'position' => (int) $row->position,
                 'default_queue_id' => $row->default_queue_id,
                 'default_queue_name' => $row->default_queue_id !== null ? ($queueNames[$row->default_queue_id] ?? null) : null,
                 'business_hours_override_ref' => $row->business_hours_override_ref,
+                'hours' => ['own' => isset($ownHours[$row->id])] + array_diff_key($this->hours->windowFor($row->id), ['days' => 0]),
                 'is_active' => (bool) $row->is_active,
                 'queue_count' => is_numeric($queueCounts[$row->id] ?? null) ? (int) $queueCounts[$row->id] : 0,
                 'updated_at' => $row->updated_at,
@@ -124,6 +168,12 @@ final class OrgScreensController extends Controller
     {
         /** @var list<object{id: string, name: string, description: ?string}> $teams */
         $teams = DB::table('teams')->whereNull('deleted_at')->orderBy('name')->get(['id', 'name', 'description'])->all();
+        $memberOf = [];
+        /** @var list<object{user_id: string, name: string}> $everyone */
+        $everyone = DB::table('team_members as tm')->join('teams as t', 't.id', '=', 'tm.team_id')->whereNull('t.deleted_at')->orderBy('t.name')->get(['tm.user_id', 't.name'])->all();
+        foreach ($everyone as $row) {
+            $memberOf[$row->user_id][] = $row->name;
+        }
         $out = [];
         foreach ($teams as $team) {
             /** @var list<object{user_id: string, is_lead: bool, name: string}> $members */
@@ -136,13 +186,13 @@ final class OrgScreensController extends Controller
                 ->distinct()->orderBy('d.name')->get(['q.department_id', 'd.name as department_name'])->all();
             $memberRows = [];
             foreach ($members as $member) {
-                $memberUser = User::query()->find($member->user_id);
+                $memberUser = User::query()->with('role')->find($member->user_id);
                 $chips = [];
                 $warnings = [];
                 foreach ($served as $dept) {
                     /** @var array<string, string> $deptName */
                     $deptName = (array) json_decode($dept->department_name, true);
-                    $label = $deptName['en'] ?? $dept->department_id;
+                    $label = $this->said($deptName, $dept->department_id);
                     if ($memberUser instanceof User && $this->members->reaches($memberUser, $dept->department_id)) {
                         $chips[] = ['department_id' => $dept->department_id, 'department' => $label];
                     } else {
@@ -150,14 +200,17 @@ final class OrgScreensController extends Controller
                         $warnings[] = ['department_id' => $dept->department_id, 'department' => $label];
                     }
                 }
-                $memberRows[] = ['user_id' => $member->user_id, 'name' => $member->name, 'is_lead' => (bool) $member->is_lead, 'chips' => $chips, 'warnings' => $warnings];
+                $memberRows[] = ['user_id' => $member->user_id, 'name' => $member->name, 'is_lead' => (bool) $member->is_lead, 'chips' => $chips, 'warnings' => $warnings,
+                    'role' => $memberUser?->role?->getAttribute('name'),
+                    'everywhere' => $memberUser instanceof User && $this->maps->mapFor($memberUser)->scopeFor('tickets') === 'All',
+                    'also_in' => array_values(array_diff($memberOf[$member->user_id] ?? [], [$team->name]))];
             }
             $out[] = ['id' => $team->id, 'name' => $team->name, 'description' => $team->description, 'members' => $memberRows,
-                'served_departments' => array_map(static function (object $d): array {
+                'served_departments' => array_map(function (object $d): array {
                     /** @var array<string, string> $n */
                     $n = (array) json_decode($d->department_name, true);
 
-                    return ['id' => $d->department_id, 'name' => $n['en'] ?? $d->department_id];
+                    return ['id' => $d->department_id, 'name' => $this->said($n, $d->department_id)];
                 }, $served)];
         }
 
@@ -169,8 +222,12 @@ final class OrgScreensController extends Controller
     {
         /** @var list<object{id: string, department_id: string, name: string, position: int|string, assignment_strategy: string, capacity_per_agent: ?int, priority_rules: string, skill_matchers: string, skill_fallback: string, routing_tags: string, is_rg: bool, is_active: bool, updated_at: ?string}> $rows */
         $rows = DB::table('queues')->whereNull('deleted_at')->orderBy('position')->orderBy('name')
-            ->get(['id', 'department_id', 'name', 'position', 'assignment_strategy', 'capacity_per_agent', 'priority_rules', 'skill_matchers', 'skill_fallback', 'routing_tags', 'is_rg', 'is_active', 'updated_at'])->all();
+            ->get(['id', 'department_id', 'name', 'position', 'assignment_strategy', 'capacity_per_agent', 'priority_rules', 'skill_matchers', 'skill_fallback', 'is_rg', 'is_active', 'updated_at', DB::raw('to_json(routing_tags)::text AS routing_tags')])->all();
         $estimate = app(EstimateEndpoint::class);
+        $teamNames = DB::table('teams')->whereNull('deleted_at')->pluck('name', 'id');
+        /** @var array<string, list<string>> $teamsOf */
+        $teamsOf = DB::table('queue_teams')->get(['queue_id', 'team_id'])->groupBy('queue_id')->map(static fn ($links) => $links->pluck('team_id')->all())->all();
+        $open = app(ReferenceInventory::class)->openByQueue();
         $out = [];
         foreach ($rows as $row) {
             $members = $this->members->members($row->id);
@@ -180,34 +237,12 @@ final class OrgScreensController extends Controller
                 /** @var array<string, string> $names */
                 $names = DB::table('users')->whereIn('id', $ids)->pluck('name', 'id')->all();
             }
-            $memberRows = array_map(static fn (array $m): array => $m + ['name' => $names[$m['user_id']] ?? $m['user_id']], $members);
-            $routable = $this->routable->forQueue($row->id);
-            $routableIds = array_column($routable, 'user_id');
-            // J07: the REAL rotation — the strategy's own order over the routable set.
-            $rotation = [];
-            if ($row->assignment_strategy === 'round_robin' && $routable !== []) {
-                $ordered = app(RoundRobin::class)->order($row->id, $routable, []);
-                foreach (array_slice($ordered['candidates'], 0, 4) as $userId) {
-                    $load = null;
-                    foreach ($routable as $agent) {
-                        if ($agent['user_id'] === $userId) {
-                            $load = $agent;
-                        }
-                    }
-                    $rotation[] = ['user_id' => $userId, 'name' => $names[$userId] ?? $userId, 'load' => $load['load'] ?? null, 'capacity' => $load['capacity'] ?? null];
-                }
-            }
-            // J14: the breakdown behind "0 eligible" — members / online / free / with the skill.
-            $online = 0;
-            $withCapacity = count($routable);
-            foreach ($memberRows as $m) {
-                $status = app(\App\Domain\Inbox\Status\AgentStatus::class)->current($m['user_id']);
-                if ($status['status'] === 'online') {
-                    $online++;
-                }
-            }
+            $memberRows = array_map(static fn (array $m): array => $m + ['name' => $names[$m['user_id']] ?? $m['user_id'], 'team_name' => $m['team_id'] === null ? null : ($teamNames[$m['team_id']] ?? null)], $members);
             /** @var list<mixed> $matchers */
             $matchers = (array) json_decode($row->skill_matchers, true);
+            $preview = $this->preview->of($row->id, $row->assignment_strategy);
+            $missing = $row->assignment_strategy === 'skill_based' ? $this->preview->missingLanguages($row->id, $matchers, $preview['free']) : [];
+            $hours = $this->hours->windowFor($row->department_id);
             $waiting = app(\App\Domain\Routing\Waiting\WaitingSets::class)->depth($row->id);
             $out[] = [
                 'id' => $row->id,
@@ -218,20 +253,45 @@ final class OrgScreensController extends Controller
                 'boosts' => (array) json_decode($row->priority_rules, true),
                 'skill_matchers' => $matchers,
                 'skill_fallback' => $row->skill_fallback,
-                'routing_tags' => $this->pgArray($row->routing_tags),
+                'routing_tags' => (array) json_decode($row->routing_tags, true),
                 'is_rg' => (bool) $row->is_rg,
                 'is_active' => (bool) $row->is_active,
                 'updated_at' => $row->updated_at,
                 'members' => $memberRows,
-                'rotation' => $rotation,
-                'routable' => array_map(static fn (array $a): array => ['user_id' => $a['user_id'], 'name' => $names[$a['user_id']] ?? $a['user_id'], 'load' => $a['load'], 'capacity' => $a['capacity']], $routable),
-                'breakdown' => ['members' => count($memberRows), 'online' => $online, 'free' => $withCapacity, 'skill_required' => $matchers !== [], 'waiting' => $waiting],
+                'team_ids' => $teamsOf[$row->id] ?? [],
+                'open_tickets' => $open[$row->id] ?? 0,
+                'lines' => array_map(static fn (array $line): array => $line + ['name' => $names[$line['user_id']] ?? $line['user_id']], $preview['lines']),
+                'tie' => $preview['tie'],
+                'missing' => array_map(static fn (array $one): array => ['language' => (string) __('ref.language.'.$one['language']), 'waiting' => $one['waiting']], $missing),
+                'breakdown' => ['members' => count($memberRows), 'online' => $preview['online'], 'at_capacity' => $preview['at_capacity'], 'free' => count($preview['free']), 'waiting' => $waiting],
+                'opens_at' => $hours['open'] === '00:00' && $hours['close'] === '24:00' ? null : $hours['open'],
                 'estimate' => $estimate->forQueue($row->id),
                 'rules_targeting' => app(QueueWriter::class)->rulesTargeting($row->id),
             ];
         }
 
         return $out;
+    }
+
+    /**
+     * C-04: a wrong field is a 422 with its name. Left to the framework it is a redirect, and the page would follow it and
+     * say "saved".
+     *
+     * @param  array<string, mixed>  $rules
+     * @return array<string, mixed>
+     */
+    private function checked(Request $request, array $rules): array
+    {
+        try {
+            /** @var array<string, mixed> $input */
+            $input = $request->validate($rules);
+
+            return $input;
+        } catch (ValidationException $e) {
+            /** @var array<string, list<string>> $errors */
+            $errors = $e->errors();
+            throw new HttpResponseException(ProblemDetails::response(ErrorCode::ValidationFailed, 422, 'invalid input', errors: $errors));
+        }
     }
 
     /** J20: the compare-and-refuse — the operator's choice, never a silent overwrite. */
@@ -242,7 +302,8 @@ final class OrgScreensController extends Controller
             return null;   // "Keep mine and save" resubmits WITHOUT the guard — deliberate, drawn.
         }
         $current = DB::table($table)->where('id', $id)->value('updated_at');
-        if (is_string($current) && $current !== $expected) {
+        // A row nobody has changed yet has no stamp: "never" says that this is what the person saw.
+        if ((is_string($current) ? $current : 'never') !== $expected) {
             return ProblemDetails::response(ErrorCode::RoutingRefused, 409, 'edited by someone else', extra: ['refusal_code' => 'edit_conflict', 'their_updated_at' => $current]);
         }
 
@@ -286,7 +347,7 @@ final class OrgScreensController extends Controller
             'can' => $this->capabilities->for($user, 'Admin/Org/RestructureWizard'),
             'copy' => __('org'),
             'kind' => 'department',
-            'target' => ['id' => $department->id, 'name' => $name['en'] ?? $department->id],
+            'target' => ['id' => $department->id, 'name' => $this->said($name, $department->id)],
             'targets' => $this->moveTargets(null, $department->id),
         ]);
     }
@@ -325,11 +386,11 @@ final class OrgScreensController extends Controller
             ->when($excludeDepartmentId !== null, fn ($q) => $q->where('department_id', '!=', $excludeDepartmentId))
             ->orderBy('name')->get(['id', 'name', 'department_id'])->all();
 
-        return array_map(static function (object $row) use ($departments): array {
+        return array_map(function (object $row) use ($departments): array {
             /** @var array<string, string> $deptName */
             $deptName = (array) json_decode($departments[$row->department_id] ?? '{}', true);
 
-            return ['id' => $row->id, 'name' => $row->name, 'department_id' => $row->department_id, 'department' => $deptName['en'] ?? ''];
+            return ['id' => $row->id, 'name' => $row->name, 'department_id' => $row->department_id, 'department' => $this->said($deptName, '')];
         }, $rows);
     }
 
@@ -337,8 +398,8 @@ final class OrgScreensController extends Controller
     {
         OwnRow::orNotFound('departments', $departmentId);
         /** @var array<string, mixed> $input */
-        $input = $request->validate([
-            'name' => ['sometimes', 'array'], 'description' => ['sometimes', 'nullable', 'string', 'max:500'],
+        $input = $this->checked($request, [
+            'name' => ['sometimes', 'array'], 'name.*' => ['string', 'max:120'], 'slug' => ['sometimes', 'string', 'max:60', 'regex:/^[a-z0-9]+(-[a-z0-9]+)*$/'], 'description' => ['sometimes', 'nullable', 'string', 'max:500'],
             'default_queue_id' => ['sometimes', 'string', 'uuid'], 'business_hours_override_ref' => ['sometimes', 'nullable', 'string', 'max:120'],
             'is_active' => ['sometimes', 'boolean'], 'expected_updated_at' => ['nullable', 'string'],
         ]);
@@ -360,7 +421,7 @@ final class OrgScreensController extends Controller
     {
         OwnRow::orNotFound('departments', $departmentId);
         /** @var array{position: int} $input */
-        $input = $request->validate(['position' => ['required', 'integer', 'min:0', 'max:1000']]);
+        $input = $this->checked($request, ['position' => ['required', 'integer', 'min:0', 'max:1000']]);
         /** @var User $user */
         $user = $request->user();
         try {
@@ -376,11 +437,11 @@ final class OrgScreensController extends Controller
     {
         OwnRow::orNotFound('queues', $queueId);
         /** @var array<string, mixed> $input */
-        $input = $request->validate([
+        $input = $this->checked($request, [
             'name' => ['sometimes', 'string', 'max:120'], 'assignment_strategy' => ['sometimes', 'string'],
             'capacity_per_agent' => ['sometimes', 'nullable', 'integer'], 'priority_rules' => ['sometimes', 'array'],
             'skill_matchers' => ['sometimes', 'array'], 'skill_fallback' => ['sometimes', 'string'],
-            'routing_tags' => ['sometimes', 'array'], 'is_active' => ['sometimes', 'boolean'],
+            'routing_tags' => ['sometimes', 'array', 'max:50'], 'routing_tags.*' => ['string', 'max:60'], 'position' => ['sometimes', 'integer', 'min:0', 'max:1000'], 'is_active' => ['sometimes', 'boolean'],
             'expected_updated_at' => ['nullable', 'string'],
         ]);
         if (($conflict = $this->conflictGuard('queues', $queueId, $request)) !== null) {
@@ -400,7 +461,7 @@ final class OrgScreensController extends Controller
     public function createQueue(Request $request): JsonResponse
     {
         /** @var array{department_id: string, name: string, assignment_strategy?: string} $input */
-        $input = $request->validate(['department_id' => ['required', 'string', 'uuid'], 'name' => ['required', 'string', 'max:120'], 'assignment_strategy' => ['sometimes', 'string']]);
+        $input = $this->checked($request, ['department_id' => ['required', 'string', 'uuid'], 'name' => ['required', 'string', 'max:120'], 'assignment_strategy' => ['sometimes', 'string']]);
         /** @var User $user */
         $user = $request->user();
         try {
@@ -410,6 +471,89 @@ final class OrgScreensController extends Controller
         }
 
         return new JsonResponse(['ok' => true, 'id' => $id], 201);
+    }
+
+    /** FR-01 / BR-04: a department is made with its first queue in one step, so there is never one without a default. */
+    public function createDepartment(Request $request): JsonResponse
+    {
+        /** @var array{name: array<string, string|null>, slug?: string|null, description?: string|null} $input */
+        $input = $this->checked($request, ['name' => ['required', 'array:en,am'], 'name.en' => ['required', 'string', 'max:120'], 'name.am' => ['nullable', 'string', 'max:120'],
+            'slug' => ['nullable', 'string', 'max:60', 'regex:/^[a-z0-9]+(-[a-z0-9]+)*$/'], 'description' => ['nullable', 'string', 'max:500']]);
+        $name = array_filter($input['name'], static fn (?string $text): bool => $text !== null && trim($text) !== '');
+        $slug = $input['slug'] ?? null;
+
+        return $this->made(fn (string $actor): string => app(DepartmentWriter::class)->create($name, $slug ?? DepartmentWriter::slugFor($name['en'] ?? ''), $actor, $input['description'] ?? null)['department_id'], $request);
+    }
+
+    public function createTeam(Request $request): JsonResponse
+    {
+        /** @var array{name: string, description?: string|null} $input */
+        $input = $this->checked($request, ['name' => ['required', 'string', 'max:120'], 'description' => ['nullable', 'string', 'max:500']]);
+
+        return $this->made(fn (string $actor): string => app(TeamWriter::class)->create($input['name'], $actor, $input['description'] ?? null), $request);
+    }
+
+    public function updateTeam(Request $request, string $teamId): JsonResponse
+    {
+        OwnRow::orNotFound('teams', $teamId);
+        /** @var array{name: string} $input */
+        $input = $this->checked($request, ['name' => ['required', 'string', 'max:120']]);
+
+        return $this->done(fn (string $actor) => app(TeamWriter::class)->update($teamId, $input, $actor), $request);
+    }
+
+    public function deleteTeam(Request $request, string $teamId): JsonResponse
+    {
+        OwnRow::orNotFound('teams', $teamId);
+
+        return $this->done(fn (string $actor) => app(TeamWriter::class)->delete($teamId, $actor), $request);
+    }
+
+    /** FR-03 "membership (agents; direct or via team)": a team joins a queue and leaves it. */
+    public function queueTeamAdd(Request $request, string $queueId): JsonResponse
+    {
+        OwnRow::orNotFound('queues', $queueId);
+        /** @var array{team_id: string} $input */
+        $input = $this->checked($request, ['team_id' => ['required', 'string', 'uuid']]);
+        OwnRow::orNotFound('teams', $input['team_id']);
+
+        return $this->done(fn (string $actor) => app(QueueWriter::class)->addTeam($queueId, $input['team_id'], $actor), $request);
+    }
+
+    public function queueTeamRemove(Request $request, string $queueId): JsonResponse
+    {
+        OwnRow::orNotFound('queues', $queueId);
+        /** @var array{team_id: string} $input */
+        $input = $this->checked($request, ['team_id' => ['required', 'string', 'uuid']]);
+        OwnRow::orNotFound('teams', $input['team_id']);
+
+        return $this->done(fn (string $actor) => app(QueueWriter::class)->removeTeam($queueId, $input['team_id'], $actor), $request);
+    }
+
+    /** @param  callable(string): string  $make  the id of what was made */
+    private function made(callable $make, Request $request): JsonResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        try {
+            return new JsonResponse(['ok' => true, 'id' => $make($user->identifier())], 201);
+        } catch (OrgRefused $e) {
+            return ProblemDetails::response(ErrorCode::RoutingRefused, 422, $e->getMessage(), extra: ['refusal_code' => $e->refusalCode]);
+        }
+    }
+
+    /** @param  callable(string): void  $act */
+    private function done(callable $act, Request $request): JsonResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        try {
+            $act($user->identifier());
+        } catch (OrgRefused $e) {
+            return ProblemDetails::response(ErrorCode::RoutingRefused, 422, $e->getMessage(), extra: ['refusal_code' => $e->refusalCode]);
+        }
+
+        return new JsonResponse(['ok' => true]);
     }
 
     public function queueMemberAdd(Request $request, string $queueId): JsonResponse
@@ -444,7 +588,7 @@ final class OrgScreensController extends Controller
     private function memberDoor(Request $request, callable $act): JsonResponse
     {
         /** @var array{user_id: string} $input */
-        $input = $request->validate(['user_id' => ['required', 'string', 'uuid']]);
+        $input = $this->checked($request, ['user_id' => ['required', 'string', 'uuid']]);
         /** @var User $user */
         $user = $request->user();
         // C-10: a person outside this tenant does not exist here (the same check giveAccess makes).
@@ -465,7 +609,7 @@ final class OrgScreensController extends Controller
     {
         OwnRow::orNotFound('departments', $departmentId);
         /** @var array{user_id: string} $input */
-        $input = $request->validate(['user_id' => ['required', 'string', 'uuid']]);
+        $input = $this->checked($request, ['user_id' => ['required', 'string', 'uuid']]);
         /** @var User $user */
         $user = $request->user();
         if (! DB::table('users')->where('id', $input['user_id'])->exists()) {
@@ -478,13 +622,5 @@ final class OrgScreensController extends Controller
         }
 
         return new JsonResponse(['ok' => true]);
-    }
-
-    /** @return list<string> */
-    private function pgArray(string $literal): array
-    {
-        $trim = trim($literal, '{}');
-
-        return $trim === '' ? [] : array_map(static fn (string $item): string => trim($item, '"'), explode(',', $trim));
     }
 }

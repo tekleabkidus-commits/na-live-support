@@ -168,4 +168,9 @@ return [
     'widget.transcript.email' => 'Visitor surface (Doc 13 SEC-06, Doc 16 T-02): the visitor\'s OWN chat by email; visitor-token + cookie authenticated (widget guard), no staff principal exists; limited per visitor and per address.',
     'branding.now' => 'The colors, logo and name of the page the person already looks at (Doc 16 NFR-01): every staff page asks whether they changed.',
     'settings.branding.preview.exit' => 'Ends the caller\'s own look at a draft (Doc 16 FR-03, B7-S18): always possible, also when the right was taken away in between.',
+
+    // Doc 15 (reports)
+    'reports.dashboards.show' => 'Doc 15 EC-05: checks reports.view itself, because the answer for a person it is shared with who lost that right is a page that says so (403, the name and the owner, no number). Everybody else gets a 404.',
+    'reports.tv.wall' => 'Doc 15 FR-12/SEC-04: a wall screen has nobody signed in. The token in the address (256 random bits, only its hash is stored, ends by itself) is the credential; the rights of the person who opened it are checked at every load; read-only.',
+    'reports.tv.numbers' => 'Doc 15 FR-12/SEC-04: the numbers of that wall — same token, same checks, without any person\'s figures; read-only.',
 ];

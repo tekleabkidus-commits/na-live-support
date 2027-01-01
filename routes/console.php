@@ -162,6 +162,19 @@ Schedule::command('conversations:media-sweep')->everyMinute()->withoutOverlappin
 
 // ADR 0083: files that were added to a reply and never sent go after seven days, with their object in the store.
 Schedule::command('conversations:reply-files-sweep')->hourly()->withoutOverlapping(30);
+// Doc 15 FR-04, T-02: what the projection jobs left is counted, a new company's store is filled. One writer at a time by a
+// lock in the database, so two runs at once only take turns.
+Schedule::command('reports:project')->everyMinute()->withoutOverlapping(5);
+// Doc 15 FR-04: the numbers that change because time passes. It names things to be counted again; twice is once.
+Schedule::command('reports:look')->hourlyAt(7)->withoutOverlapping(55);
+// Doc 15 NFR-06: a sample of the numbers is compared with the events behind them. A non-zero exit IS the alarm.
+Schedule::command('reports:check')->dailyAt('01:20')->timezone('UTC')->withoutOverlapping(180);
+
+// Doc 15 FR-17, T-05: due report schedules become exports, missed due times are written down, lost export jobs are started
+// again. A deadline check on rows under a row lock: two runs at once start nothing twice.
+Schedule::command('reports:run-schedules')->everyMinute()->withoutOverlapping(5);
+// Doc 15 FR-16: exported files live for a week.
+Schedule::command('reports:exports-prune')->hourly()->withoutOverlapping(55);
 
 // ADR 0026: the scheduler's sign of life for `ops:doctor` (it runs on another machine there).
 Schedule::call(static fn () => App\Support\Operations\Heartbeat::beat(App\Support\Operations\Heartbeat::SCHEDULER))->everyMinute()->name('platform:heartbeat');

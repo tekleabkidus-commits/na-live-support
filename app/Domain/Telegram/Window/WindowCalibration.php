@@ -76,19 +76,28 @@ final class WindowCalibration
         // clock_timestamp() is the tightening instant; the WHERE enforces
         // BR-05 — we only ever move the expiry EARLIER (to now), and only when
         // it is currently in the future.
-        $row = DB::selectOne(
-            'UPDATE conversations
-                SET reply_window_expires_at = clock_timestamp(),
-                    reply_window_state = \'expired\'
-              WHERE id = ?
-                AND reply_window_expires_at IS NOT NULL
-                AND reply_window_expires_at > clock_timestamp()
-          RETURNING reply_window_expires_at AS expiry',
-            [$conversationId],
-        );
+        $expiry = DB::transaction(function () use ($conversationId, $connectionId): ?string {
+            $row = DB::selectOne(
+                'UPDATE conversations
+                    SET reply_window_expires_at = clock_timestamp(),
+                        reply_window_state = \'expired\'
+                  WHERE id = ?
+                    AND reply_window_expires_at IS NOT NULL
+                    AND reply_window_expires_at > clock_timestamp()
+              RETURNING reply_window_expires_at AS expiry',
+                [$conversationId],
+            );
+            $expiry = is_object($row) ? ($row->expiry ?? null) : null;
+            if (! is_string($expiry)) {
+                return null;
+            }
+            $this->events->publish('telegram.window.calibrated', [ // Doc 15 FR-02: counted, with the row it is about
+                'tenant_id' => $this->context->tenantId(), 'conversation_id' => $conversationId, 'connection_id' => $connectionId,
+            ]);
 
-        $expiry = is_object($row) ? ($row->expiry ?? null) : null;
-        if (! is_string($expiry)) {
+            return $expiry;
+        });
+        if ($expiry === null) {
             return false; // nothing to tighten (already expired, or no window)
         }
 

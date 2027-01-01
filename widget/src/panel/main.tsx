@@ -568,6 +568,7 @@ function showProactive(id: string, url: string): void {
     }
     launcherFrame({ proactive: proactive.value });
     post('launcher-size', { card: true });
+    api.beacon('proactive_shown');
 }
 
 function dismissProactive(): void {
@@ -599,6 +600,7 @@ function openPanel(): void {
     if (proactive.value) {
         proactive.value = null;
         post('launcher-size', { card: false });
+        api.beacon('proactive_accepted'); // opened while the invitation was on show
     }
     unread.value = 0;
     launcherNudge = false;

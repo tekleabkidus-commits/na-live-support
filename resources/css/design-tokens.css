@@ -122,6 +122,37 @@
        #3D3266 / #A18BFF), extraction-verified. */
     --ds-ai-border: #dacffb;
     --ds-ai-edge: #7c5cfc;
+
+    /* ── Charts (B1-DS addendum from Batch 5 §A; Doc 15 §9) ──
+       Categories ride an ink ramp, because the hues are spoken for by states. The ramp
+       is the weakest of four signs: marker, pattern and the written label carry the rest. */
+    --ds-chart-1: #22211d;
+    --ds-chart-2: #56534a;
+    --ds-chart-3: #7e7a6e;
+    --ds-chart-4: #a29d91;
+    --ds-chart-5: #c2bdb2;
+    --ds-chart-6: #dedad1;
+    /* The edge drawn round a pale line or marker: steps 4 to 6 alone stay under 3:1 on the
+       panel (B5-A16), and the ramp itself may not be changed. */
+    --ds-chart-edge: #7e7a6e;
+    --ds-chart-grid: #f0eee9;
+    --ds-chart-track: #f0eee9;
+    /* Heatmap: seven steps, each with the only ink that reads on it. Never derive one theme
+       from the other, and never bring #7e7a6e back as a cell (addendum §A). */
+    --ds-heat-1: #f2f0eb; --ds-heat-ink-1: #6b675d;
+    --ds-heat-2: #e6e3db; --ds-heat-ink-2: #4a4842;
+    --ds-heat-3: #c2bdb2; --ds-heat-ink-3: #22211d;
+    --ds-heat-4: #a29d91; --ds-heat-ink-4: #22211d;
+    --ds-heat-5: #6b675d; --ds-heat-ink-5: #ffffff;
+    --ds-heat-6: #56534a; --ds-heat-ink-6: #ffffff;
+    --ds-heat-7: #22211d; --ds-heat-ink-7: #ffffff;
+    /* The formula disclosure stands in the opposite colours (B5-S05 F06). */
+    --ds-reveal-bg: #22211d;
+    --ds-reveal-fg: #f4f3f1;
+    --ds-reveal-soft: #c9c5bb;
+    --ds-reveal-faint: #a6a296;
+    --ds-reveal-line: #3c3a35;
+    --ds-reveal-border: #56534a;
 }
 
 [data-theme='dark'] {
@@ -214,4 +245,28 @@
     --ds-ai-fg: #bca9ff;
     --ds-ai-border: #3d3266;
     --ds-ai-edge: #a18bff;
+
+    /* ── Charts — dark column, lifted from the addendum, not derived ── */
+    --ds-chart-1: #eceae4;
+    --ds-chart-2: #c1bdb2;
+    --ds-chart-3: #a6a296;
+    --ds-chart-4: #78746a;
+    --ds-chart-5: #57544c;
+    --ds-chart-6: #3c3a35;
+    --ds-chart-edge: #a6a296;
+    --ds-chart-grid: #262622;
+    --ds-chart-track: #262622;
+    --ds-heat-1: #232320; --ds-heat-ink-1: #a6a296;
+    --ds-heat-2: #2c2b27; --ds-heat-ink-2: #c9c5bb;
+    --ds-heat-3: #57544c; --ds-heat-ink-3: #eceae4;
+    --ds-heat-4: #6b6860; --ds-heat-ink-4: #eceae4;
+    --ds-heat-5: #9a9588; --ds-heat-ink-5: #141412;
+    --ds-heat-6: #c1bdb2; --ds-heat-ink-6: #141412;
+    --ds-heat-7: #eceae4; --ds-heat-ink-7: #141412;
+    --ds-reveal-bg: #eceae4;
+    --ds-reveal-fg: #171714;
+    --ds-reveal-soft: #4a4842;
+    --ds-reveal-faint: #6b675d;
+    --ds-reveal-line: #cfcbc1;
+    --ds-reveal-border: #cfcbc1;
 }

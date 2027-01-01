@@ -85,6 +85,7 @@ final class DlrApplier
                 $this->audit->record('sms.dlr.applied', 'sms_message', $row->identifier(), AuditActor::System, ['sms_message_id' => $row->identifier(), 'status' => $row->state, 'raw' => $parsed->raw]);
             } else {
                 $row->save();
+                $this->lifecycle->publish('sms.receipt.noted', $row, $outcome->annotation);
             }
 
             if ($outcome->contradiction) {

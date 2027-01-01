@@ -10,9 +10,11 @@ import { useBackofficeNav } from '../Backoffice/backofficeNav';
 import HouseMark from '../Branding/HouseMark.vue';
 import StopButton from '../Backoffice/StopButton.vue';
 import { useTelegramNav } from '../Backoffice/telegramNav';
+import { useReportNav } from '../Reports/shell/nav';
 
 const telegram = useTelegramNav();
 const { nav } = useBackofficeNav();
+const reports = useReportNav();
 withDefaults(
     defineProps<{
         title: string;
@@ -162,6 +164,13 @@ const activeRow = { background: 'var(--ds-inset-bg)', color: 'var(--ds-text-prim
                         class="rounded-md px-2.5 py-1.5"
                         data-testid="nav-telegram"
                         >{{ telegram.label }}</a
+                    >
+                    <a
+                        v-if="reports"
+                        :href="reports.entry.href"
+                        class="rounded-md px-2.5 py-1.5"
+                        data-testid="rbac-nav-reports"
+                        >{{ reports.entry.label }}</a
                     >
                     <a
                         v-if="nav.settings"

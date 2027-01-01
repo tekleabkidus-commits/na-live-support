@@ -26,12 +26,17 @@ final class PullInDialog
         private readonly PullIn $pullIn,
     ) {}
 
-    /** @return array{queue_id: string, waiting: int, eligible_online: int, candidates: list<array{user_id: string, status: string, load: int, capacity: int, recurrence_hint: ?string}>, default_expires_at: string} */
-    public function payload(string $queueId, int $waitingDepth, int $eligibleOnline): array
+    /**
+     * @param  list<string>|null  $among  the people the caller offers, in this order (a search, or who is on the floor); null = the first fifty
+     * @return array{queue_id: string, waiting: int, eligible_online: int, candidates: list<array{user_id: string, status: string, load: int, capacity: int, recurrence_hint: ?string}>, default_expires_at: string}
+     */
+    public function payload(string $queueId, int $waitingDepth, int $eligibleOnline, ?array $among = null): array
     {
         $memberIds = $this->members->eligible($queueId);
         /** @var list<string> $others */
-        $others = DB::table('users')->whereNotIn('id', $memberIds)->whereNull('disabled_at')->orderBy('id')->limit(50)->pluck('id')->all();
+        $others = $among !== null
+            ? array_slice(array_values(array_diff($among, $memberIds)), 0, 50)
+            : DB::table('users')->whereNotIn('id', $memberIds)->whereNull('disabled_at')->orderBy('id')->limit(50)->pluck('id')->all();
         $candidates = [];
         foreach ($others as $userId) {
             $load = $this->capacity->loadFor($userId, $queueId);

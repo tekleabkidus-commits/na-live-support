@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace App\Domain\Notifications;
 
 use App\Domain\Settings\CompanyName;
+use App\Support\Settings\LocalTime;
 use App\Support\Values\Scalar;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Lang;
 use Illuminate\Support\Str;
@@ -17,7 +19,7 @@ use Illuminate\Support\Str;
  */
 final class NoticeWords
 {
-    public function __construct(private readonly CompanyName $company) {}
+    public function __construct(private readonly CompanyName $company, private readonly LocalTime $time) {}
 
     /**
      * @param  array<string, mixed>  $facts
@@ -59,8 +61,29 @@ final class NoticeWords
             'domain' => Scalar::text($facts['domain'] ?? ''),
             'email' => isset($facts['template']) ? (string) __('emails.name.'.Scalar::text($facts['template']), [], $language) : '',
             'note' => Scalar::text($facts['note'] ?? ''),
+            ...$this->report($facts, $language),
             'count' => Scalar::text($facts['count'] ?? ''), 'ok' => Scalar::text($facts['ok'] ?? ''), 'failed' => Scalar::text($facts['failed'] ?? ''),
             'percent' => Scalar::text($facts['percent'] ?? ''), 'spend' => Scalar::text($facts['spend'] ?? ''), 'threshold' => Scalar::text($facts['threshold'] ?? ''), 'currency' => Scalar::text($facts['currency'] ?? ''),
+        ];
+    }
+
+    /**
+     * Doc 15 FR-16/FR-17: the schedule or the file it is about, and how long the file is there.
+     *
+     * @param  array<string, mixed>  $facts
+     * @return array{report: string, until: string}
+     */
+    private function report(array $facts, string $language): array
+    {
+        $id = static fn (string $key): ?string => is_string($facts[$key] ?? null) && Str::isUuid($facts[$key]) ? $facts[$key] : null;
+        $file = $id('export_id') === null ? null : DB::table('report_exports')->where('id', $id('export_id'))->first(['file_name', 'reference', 'expires_at']);
+        $name = $id('schedule_id') === null ? null : DB::table('report_schedules')->where('id', $id('schedule_id'))->value('name');
+
+        return [
+            'report' => Scalar::text($name ?? $file->file_name ?? $file->reference ?? ''),
+            'until' => $file?->expires_at === null ? '' : (string) __('notifications.file_until', [
+                'day' => CarbonImmutable::parse(Scalar::text($file->expires_at), 'UTC')->setTimezone($this->time->zone())->format('Y-m-d'),
+            ], $language),
         ];
     }
 
@@ -81,6 +104,8 @@ final class NoticeWords
             $category === 'notify.workspace.sender' => '/admin/settings/branding/senders',
             $category === 'notify.workspace.email_plain' => '/admin/settings/branding/emails',
             $category === 'notify.workspace.approval' => Scalar::text($facts['href'] ?? '/admin/settings'),
+            $category === 'notify.reports.schedule_stopped' => '/reports/schedules?schedule='.Scalar::text($facts['schedule_id'] ?? ''),
+            str_starts_with($category, 'notify.reports.') => '/reports/exports?file='.Scalar::text($facts['export_id'] ?? ''),
             $category === 'notify.automation.problem' => '/admin/workflow/rules',
             str_starts_with($category, 'notify.routing.') && $category !== 'notify.routing.broadcast' => '/admin/organization',
             default => '/inbox',

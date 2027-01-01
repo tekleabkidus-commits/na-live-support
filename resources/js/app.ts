@@ -1,3 +1,4 @@
+import './lib/historySteps'; // before Inertia: see there
 import { createApp, h, type DefineComponent } from 'vue';
 import { createInertiaApp } from '@inertiajs/vue3';
 import { createPinia } from 'pinia';

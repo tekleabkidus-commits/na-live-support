@@ -45,6 +45,8 @@ final class DepartmentWriter
         $max = DB::table('departments')->whereNull('deleted_at')->max('position');
         $position = (is_numeric($max) ? (int) $max : 0) + 1;
 
+        $this->freeSlug($slug, null);
+
         DB::transaction(function () use ($tenantId, $departmentId, $queueId, $name, $slug, $description, $hoursOverrideRef, $position, $actorId): void {
             DB::table('departments')->insert([
                 'id' => $departmentId, 'tenant_id' => $tenantId,
@@ -77,6 +79,9 @@ final class DepartmentWriter
             if (array_key_exists($k, $changes)) {
                 $update[$k] = $changes[$k];
             }
+        }
+        if (is_string($changes['slug'] ?? null)) {
+            $this->freeSlug($changes['slug'], $departmentId);
         }
         if (array_key_exists('description', $changes)) {
             $update['description'] = $changes['description'] === null ? null : json_encode(['en' => $changes['description']], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
@@ -114,6 +119,21 @@ final class DepartmentWriter
             DB::table('departments')->where('id', $departmentId)->update(['position' => $newPosition, 'updated_at' => DB::raw('clock_timestamp()')]);
             $this->audit->record('org.department.reordered', 'department', $departmentId, AuditActor::Staff, ['department_id' => $departmentId, 'old_position' => $old, 'new_position' => $newPosition], actorId: $actorId);
         });
+    }
+
+    /** The short name in addresses and exports, made from the English name when nobody writes one. */
+    public static function slugFor(string $name): string
+    {
+        $slug = Str::slug(mb_substr($name, 0, 60));
+
+        return $slug === '' ? 'department-'.strtolower(Str::random(6)) : $slug;
+    }
+
+    private function freeSlug(string $slug, ?string $mine): void
+    {
+        if (DB::table('departments')->where('slug', $slug)->whereNull('deleted_at')->when($mine !== null, fn ($q) => $q->where('id', '!=', $mine))->exists()) {
+            throw new OrgRefused('department_slug_taken', 'another department has this slug');
+        }
     }
 
     /** EC-10: a department's default queue must be one of ITS live, active queues. */

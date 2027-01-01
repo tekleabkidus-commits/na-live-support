@@ -33,6 +33,7 @@ type BellRow = {
     ticket_number?: number | string | null;
     actor_name?: string | null;
     account_name?: string | null; // Doc 05: the support account a connection row is about
+    report_name?: string | null; // Doc 15: the file or the schedule a report row is about
     said?: string; // Doc 16 T-05: the sentence of a kind this list has none of its own for
     more?: string;
     href?: string;
@@ -134,9 +135,12 @@ function rowCopy(row: BellRow): string {
             return accountCopy('row_connection_pending', row);
         case 'notify.telegram.connection_flap_digest':
             return accountCopy('row_connection_unstable', row);
-        // Doc 05 FR-05: the bot is set to "direct" and a support account sends through it.
-        case 'notify.telegram.misconfigured_source':
-            return accountCopy('row_connection_misconfigured', row);
+        // Doc 15 FR-16/FR-17: a file is ready or could not be made, a scheduled report came or stopped.
+        case 'notify.reports.export_ready':
+        case 'notify.reports.export_failed':
+        case 'notify.reports.delivered':
+        case 'notify.reports.schedule_stopped':
+            return reportCopy(row);
         default:
             return row.said ?? number;
     }
@@ -152,7 +156,25 @@ function accountCopy(key: string, row: BellRow): string {
         : (props.t.row_connection_removed ?? '');
 }
 
+function reportCopy(row: BellRow): string {
+    const kind = row.category.replace('notify.reports.', '');
+    const key =
+        kind === 'schedule_stopped'
+            ? `row_report_${String(row.payload.kind)}`
+            : `row_report_${kind}`;
+    return (props.t[key] ?? '').replace(':name', row.report_name ?? '');
+}
+
 function openRow(row: BellRow): void {
+    if (row.category.startsWith('notify.reports.')) {
+        const { schedule_id: schedule, export_id: file } = row.payload;
+        window.location.assign(
+            row.category === 'notify.reports.schedule_stopped'
+                ? `/reports/schedules?schedule=${String(schedule)}`
+                : `/reports/exports?file=${String(file)}`,
+        );
+        return;
+    }
     if (
         row.category.startsWith('notify.telegram.connection_') ||
         row.category === 'notify.telegram.misconfigured_source'

@@ -12,7 +12,7 @@ will notice; a consumer can see what it is entitled to receive.
 missing key AND one with an extra key — the second is how PII leaks into an event stream
 that is retained for 13 months (SEC-07, NFR-07).
 
-176 event(s).
+179 event(s).
 
 ## `agent.status_changed`
 
@@ -156,7 +156,7 @@ A staff authentication attempt failed, with FR-04's reason category.
 - **Schema version:** 1
 - **Payload:** `tenant_id`, `user_id`, `reason`, `ip_hash`
 - **Producers:** Doc02/LoginPipeline
-- **Consumers:** Doc17/Audit, Doc18/SecurityMonitoring
+- **Consumers:** Doc17/Audit, Doc18/SecurityMonitoring, Doc15/Reporting
 
 ## `auth.login.succeeded`
 
@@ -165,7 +165,7 @@ A staff user completed authentication and a session was established (FR-04).
 - **Schema version:** 1
 - **Payload:** `tenant_id`, `user_id`, `device_id`, `new_device`
 - **Producers:** Doc02/LoginPipeline
-- **Consumers:** Doc17/Audit, Doc18/SecurityMonitoring
+- **Consumers:** Doc17/Audit, Doc18/SecurityMonitoring, Doc15/Reporting
 
 ## `auth.logout`
 
@@ -309,7 +309,7 @@ FS-01's health signal, fired on TRANSITION only (A-22 is the canonical home of t
 - **Schema version:** 2
 - **Payload:** `tenant_id`, `channel`, `channel_ref_id`, `status`
 - **Producers:** Doc04/ChannelHealthTracker, Doc05/HealthRollup
-- **Consumers:** Doc05/ChannelSurfaces, Doc07/Inbox, Doc13/ChannelSurfaces, Doc18/Alerting
+- **Consumers:** Doc05/ChannelSurfaces, Doc07/Inbox, Doc13/ChannelSurfaces, Doc18/Alerting, Doc15/Reporting
 
 ## `config.imported`
 
@@ -489,7 +489,7 @@ FR-22/FR-13: a 30-day undo executed — pre-merge pointers restored byte-identic
 - **Schema version:** 1
 - **Payload:** `tenant_id`, `survivor_id`, `restored_id`, `snapshot_id`
 - **Producers:** Doc08/UnmergeCustomer
-- **Consumers:** Doc07/ListProjector, Doc08/SearchIndexer, Doc08/Rollups, Doc17/Audit
+- **Consumers:** Doc07/ListProjector, Doc08/SearchIndexer, Doc08/Rollups, Doc17/Audit, Doc15/Reporting
 
 ## `customer.updated`
 
@@ -498,7 +498,7 @@ FR-22/FR-01: profile attributes changed (display_name, language, country, tags�
 - **Schema version:** 1
 - **Payload:** `tenant_id`, `customer_id`, `changed`
 - **Producers:** Doc08/CustomerProfile
-- **Consumers:** Doc08/SearchIndexer, Doc07/ListProjector, Doc17/Audit
+- **Consumers:** Doc08/SearchIndexer, Doc07/ListProjector, Doc17/Audit, Doc15/Reporting
 
 ## `features.toggled`
 
@@ -705,7 +705,7 @@ A queued outbound was canceled PRE-SEND (FR-13; EC-04's blocked-between-compose-
 - **Schema version:** 1
 - **Payload:** `tenant_id`, `message_id`, `conversation_id`, `reason`
 - **Producers:** Doc04/DeliveryStateMachine
-- **Consumers:** Doc07/Realtime, Doc07/ListProjector
+- **Consumers:** Doc07/Realtime, Doc07/ListProjector, Doc15/Reporting
 
 ## `message.deleted`
 
@@ -714,7 +714,7 @@ A message was tombstoned (deleted_at) — staff still see the tombstone, content
 - **Schema version:** 1
 - **Payload:** `tenant_id`, `message_id`, `conversation_id`
 - **Producers:** Doc04/MessageEditing
-- **Consumers:** Doc07/Realtime, Doc07/ListProjector, Doc17/Audit
+- **Consumers:** Doc07/Realtime, Doc07/ListProjector, Doc17/Audit, Doc15/Reporting
 
 ## `message.delivered`
 
@@ -750,7 +750,7 @@ An outbound message entered `queued` (FR-12 compose, or a failed_final manual re
 - **Schema version:** 1
 - **Payload:** `tenant_id`, `message_id`, `conversation_id`
 - **Producers:** Doc04/ComposeOutbound, Doc04/DeliveryStateMachine
-- **Consumers:** Doc07/Realtime, Doc06/TicketRouting, Doc07/ListProjector
+- **Consumers:** Doc07/Realtime, Doc06/TicketRouting, Doc07/ListProjector, Doc15/Reporting
 
 ## `message.received`
 
@@ -759,7 +759,7 @@ An inbound customer message persisted with its row (Doc 04 FR-10 step 4) — THE
 - **Schema version:** 1
 - **Payload:** `tenant_id`, `message_id`, `conversation_id`, `customer_id`, `kind`
 - **Producers:** Doc04/InboundPersister
-- **Consumers:** Doc09/AiTurnDecision, Doc06/TicketReopenConsumer, Doc07/Realtime, Doc07/UnreadCounters, Doc08/Rollups, Doc13/PreChat, Doc05/BotTurnConsumer
+- **Consumers:** Doc09/AiTurnDecision, Doc06/TicketReopenConsumer, Doc07/Realtime, Doc07/UnreadCounters, Doc08/Rollups, Doc13/PreChat, Doc05/BotTurnConsumer, Doc15/Reporting
 
 ## `message.sent`
 
@@ -777,7 +777,7 @@ A staff member added an internal note (FR-17). The body never rides the bus and 
 - **Schema version:** 1
 - **Payload:** `tenant_id`, `message_id`, `conversation_id`, `author_id`
 - **Producers:** Doc04/NotesWriter
-- **Consumers:** Doc07/Realtime, Doc17/Audit
+- **Consumers:** Doc07/Realtime, Doc17/Audit, Doc15/Reporting
 
 ## `note.mentioned`
 
@@ -885,7 +885,7 @@ Doc 11 FR-15/T-07/SEC-03: a pull-in created its Doc 03 grant (override_id) and t
 - **Schema version:** 1
 - **Payload:** `tenant_id`, `queue_id`, `user_id`, `override_id`, `expires_at`
 - **Producers:** Doc11/PullIn
-- **Consumers:** Doc07/Inbox, Doc11/Routing, Doc16/Notifications, Doc17/Audit
+- **Consumers:** Doc07/Inbox, Doc11/Routing, Doc16/Notifications, Doc17/Audit, Doc15/Reporting
 
 ## `queue.temporary_grant.expired`
 
@@ -894,7 +894,7 @@ Doc 11 T-07/EC-07: a temporary membership ended (cause = expired|ended_by_staff)
 - **Schema version:** 1
 - **Payload:** `tenant_id`, `queue_id`, `user_id`, `override_id`, `cause`
 - **Producers:** Doc11/ExpirySweep
-- **Consumers:** Doc07/Inbox, Doc11/Routing, Doc17/Audit
+- **Consumers:** Doc07/Inbox, Doc11/Routing, Doc17/Audit, Doc15/Reporting
 
 ## `rbac.highrisk.confirmed`
 
@@ -930,7 +930,7 @@ A per-user allow/deny exception was granted (FR-04); the mandatory reason is in 
 - **Schema version:** 1
 - **Payload:** `tenant_id`, `user_id`, `permission`, `effect`, `actor_id`
 - **Producers:** Doc03/OverrideAdministration
-- **Consumers:** Doc17/Audit, Doc18/SecurityMonitoring
+- **Consumers:** Doc17/Audit, Doc18/SecurityMonitoring, Doc15/Reporting
 
 ## `rbac.override.expired`
 
@@ -939,7 +939,7 @@ The cleanup pass tidied an override whose expires_at had passed (FR-09/AC-07). E
 - **Schema version:** 1
 - **Payload:** `tenant_id`, `user_id`, `permission`
 - **Producers:** Doc03/ExpireOverrides
-- **Consumers:** Doc17/Audit
+- **Consumers:** Doc17/Audit, Doc15/Reporting
 
 ## `rbac.override.removed`
 
@@ -948,7 +948,7 @@ An override was revoked by an admin before any expiry.
 - **Schema version:** 1
 - **Payload:** `tenant_id`, `user_id`, `permission`, `actor_id`
 - **Producers:** Doc03/OverrideAdministration
-- **Consumers:** Doc17/Audit
+- **Consumers:** Doc17/Audit, Doc15/Reporting
 
 ## `rbac.role.created`
 
@@ -975,7 +975,7 @@ A role's grants, scopes or fields changed; version is EC-03's optimistic lock af
 - **Schema version:** 1
 - **Payload:** `tenant_id`, `role_id`, `actor_id`, `version`
 - **Producers:** Doc03/RoleAdministration
-- **Consumers:** Doc17/Audit
+- **Consumers:** Doc17/Audit, Doc15/Reporting
 
 ## `rbac.user.role_changed`
 
@@ -984,7 +984,7 @@ A user was moved between roles (BR-01: exactly one). Queued work re-resolves at 
 - **Schema version:** 1
 - **Payload:** `tenant_id`, `user_id`, `old_role_id`, `new_role_id`, `actor_id`
 - **Producers:** Doc03/RoleAdministration
-- **Consumers:** Doc17/Audit, Doc18/SecurityMonitoring
+- **Consumers:** Doc17/Audit, Doc18/SecurityMonitoring, Doc15/Reporting
 
 ## `rescue.auto_returned`
 
@@ -1057,6 +1057,15 @@ Doc 12 FR-08: an SLA policy changed (kind: created|updated). Prospective-only �
 - **Payload:** `tenant_id`, `policy_id`, `kind`
 - **Producers:** Doc12/Sla
 - **Consumers:** Doc15/Reporting, Doc17/Audit
+
+## `sla.stage.changed`
+
+Doc 12 FR-09 / FR-08, Doc 15 T-02: the clocks of a ticket were stopped or held, or run again (change = cleared|paused|resumed). Written in the same step as the rows, because the events that lead to it reach the reports on a way of their own.
+
+- **Schema version:** 1
+- **Payload:** `tenant_id`, `ticket_id`, `instance_id`, `change`
+- **Producers:** Doc12/Sla
+- **Consumers:** Doc15/Reporting
 
 ## `sla.warned`
 
@@ -1184,6 +1193,15 @@ Doc 14 FR-12: an SMS row entered `queued` (the guard said proceed). `reason` nul
 - **Producers:** Doc14/Sms
 - **Consumers:** Doc07/Inbox, Doc15/Reporting, Doc17/Audit
 
+## `sms.receipt.noted`
+
+Doc 14 FR-13 / EC-04: a receipt arrived that did not change the state of the message (a repeat, a middle step, a contradiction). `reason` carries the annotation. The reports count receipts and contradictions.
+
+- **Schema version:** 1
+- **Payload:** `tenant_id`, `sms_message_id`, `event`, `ticket_id`, `customer_id`, `gateway_id`, `lane`, `template_version_id`, `reason`
+- **Producers:** Doc14/Sms
+- **Consumers:** Doc15/Reporting
+
 ## `sms.routes.changed`
 
 Doc 14 / C-07: the routing table changed — the in-memory prefix trie's documented invalidation event (SCHEMA AMENDMENT 8 item 4). NOT an FR-20 event; feeds no report.
@@ -1283,6 +1301,15 @@ FR-25: the customer asked for a person (/human, a menu button), or finished a fo
 - **Producers:** Doc05/CommandHandler
 - **Consumers:** Doc05/HandoffRequestedConsumer
 
+## `telegram.window.calibrated`
+
+FR-21: Telegram had closed a reply window before the time we had stored, so the stored end was moved to now. Doc 15 counts it (FR-02 Telegram).
+
+- **Schema version:** 1
+- **Payload:** `tenant_id`, `conversation_id`, `connection_id`
+- **Producers:** Doc05/WindowCalibration
+- **Consumers:** Doc15/Reporting
+
 ## `telegram.window.closing`
 
 FR-22: the reply window entered the closing band (≤2 h). Doc 12 automations may act (queue-priority boost); Doc 07 shows the countdown chip.
@@ -1290,7 +1317,7 @@ FR-22: the reply window entered the closing band (≤2 h). Doc 12 automations ma
 - **Schema version:** 1
 - **Payload:** `tenant_id`, `conversation_id`, `expires_at`
 - **Producers:** Doc05/WindowSweep
-- **Consumers:** Doc07/Inbox, Doc12/Automation
+- **Consumers:** Doc07/Inbox, Doc12/Automation, Doc15/Reporting
 
 ## `telegram.window.expired`
 
@@ -1299,7 +1326,7 @@ FR-22: the reply window closed. The composer disables (Doc 07); a customer messa
 - **Schema version:** 1
 - **Payload:** `tenant_id`, `conversation_id`, `expires_at`
 - **Producers:** Doc05/WindowSweep, Doc05/WindowCalibration
-- **Consumers:** Doc07/Inbox, Doc12/Automation
+- **Consumers:** Doc07/Inbox, Doc12/Automation, Doc15/Reporting
 
 ## `telegram.window.reopened`
 
@@ -1308,7 +1335,7 @@ FR-24: a customer message reopened an expired window — recomputed expiry, badg
 - **Schema version:** 1
 - **Payload:** `tenant_id`, `conversation_id`, `expires_at`, `assignee_id`
 - **Producers:** Doc05/WindowReopenConsumer
-- **Consumers:** Doc07/Inbox
+- **Consumers:** Doc07/Inbox, Doc15/Reporting
 
 ## `tenant.provisioned`
 
@@ -1344,7 +1371,7 @@ A tenant setting override was written; consumers should invalidate caches.
 - **Schema version:** 1
 - **Payload:** `tenant_id`, `key`
 - **Producers:** Doc01/SettingsRepository
-- **Consumers:** Doc01/SettingsCache, Doc16/Backoffice, Doc17/Audit
+- **Consumers:** Doc01/SettingsCache, Doc16/Backoffice, Doc17/Audit, Doc15/Reporting
 
 ## `tenant.state_changed`
 
@@ -1371,7 +1398,7 @@ EC-06: an open-family ticket was handed back because its assignee was deactivate
 - **Schema version:** 1
 - **Payload:** `tenant_id`, `ticket_id`, `conversation_id`, `previous_assignee_id`
 - **Producers:** Doc06/AssigneeDeactivated
-- **Consumers:** Doc11/Routing, Doc07/Inbox, Doc17/Audit, Doc08/SearchIndexer
+- **Consumers:** Doc11/Routing, Doc07/Inbox, Doc17/Audit, Doc08/SearchIndexer, Doc15/Reporting
 
 ## `ticket.bulk_completed`
 

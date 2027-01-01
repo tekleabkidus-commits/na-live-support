@@ -68,7 +68,7 @@ final class EventCatalog
             // reads it through the settings engine, by key.
             'payload' => ['tenant_id', 'key'],
             'producers' => ['Doc01/SettingsRepository'],
-            'consumers' => ['Doc01/SettingsCache', 'Doc16/Backoffice', 'Doc17/Audit'],
+            'consumers' => ['Doc01/SettingsCache', 'Doc16/Backoffice', 'Doc17/Audit', 'Doc15/Reporting'],
             'description' => 'A tenant setting override was written; consumers should invalidate caches.',
         ],
         'tenant.quota_threshold_reached' => [
@@ -113,7 +113,7 @@ final class EventCatalog
             'schema_version' => 1,
             'payload' => ['tenant_id', 'user_id', 'device_id', 'new_device'],
             'producers' => ['Doc02/LoginPipeline'],
-            'consumers' => ['Doc17/Audit', 'Doc18/SecurityMonitoring'],
+            'consumers' => ['Doc17/Audit', 'Doc18/SecurityMonitoring', 'Doc15/Reporting'],
             'description' => 'A staff user completed authentication and a session was established (FR-04).',
         ],
         'auth.login.failed' => [
@@ -123,7 +123,7 @@ final class EventCatalog
             // there is no tenant to publish it under — that case is a metric.
             'payload' => ['tenant_id', 'user_id', 'reason', 'ip_hash'],
             'producers' => ['Doc02/LoginPipeline'],
-            'consumers' => ['Doc17/Audit', 'Doc18/SecurityMonitoring'],
+            'consumers' => ['Doc17/Audit', 'Doc18/SecurityMonitoring', 'Doc15/Reporting'],
             'description' => 'A staff authentication attempt failed, with FR-04\'s reason category.',
         ],
         'auth.logout' => [
@@ -236,7 +236,7 @@ final class EventCatalog
             'schema_version' => 1,
             'payload' => ['tenant_id', 'role_id', 'actor_id', 'version'],
             'producers' => ['Doc03/RoleAdministration'],
-            'consumers' => ['Doc17/Audit'],
+            'consumers' => ['Doc17/Audit', 'Doc15/Reporting'],
             'description' => 'A role\'s grants, scopes or fields changed; version is EC-03\'s optimistic lock after the write. Capability caches for every holder are invalidated (FR-07).',
         ],
         'rbac.role.deleted' => [
@@ -250,28 +250,28 @@ final class EventCatalog
             'schema_version' => 1,
             'payload' => ['tenant_id', 'user_id', 'old_role_id', 'new_role_id', 'actor_id'],
             'producers' => ['Doc03/RoleAdministration'],
-            'consumers' => ['Doc17/Audit', 'Doc18/SecurityMonitoring'],
+            'consumers' => ['Doc17/Audit', 'Doc18/SecurityMonitoring', 'Doc15/Reporting'],
             'description' => 'A user was moved between roles (BR-01: exactly one). Queued work re-resolves at execution, so post-change rights govern (SEC-06).',
         ],
         'rbac.override.added' => [
             'schema_version' => 1,
             'payload' => ['tenant_id', 'user_id', 'permission', 'effect', 'actor_id'],
             'producers' => ['Doc03/OverrideAdministration'],
-            'consumers' => ['Doc17/Audit', 'Doc18/SecurityMonitoring'],
+            'consumers' => ['Doc17/Audit', 'Doc18/SecurityMonitoring', 'Doc15/Reporting'],
             'description' => 'A per-user allow/deny exception was granted (FR-04); the mandatory reason is in the audit entry (SEC-04).',
         ],
         'rbac.override.removed' => [
             'schema_version' => 1,
             'payload' => ['tenant_id', 'user_id', 'permission', 'actor_id'],
             'producers' => ['Doc03/OverrideAdministration'],
-            'consumers' => ['Doc17/Audit'],
+            'consumers' => ['Doc17/Audit', 'Doc15/Reporting'],
             'description' => 'An override was revoked by an admin before any expiry.',
         ],
         'rbac.override.expired' => [
             'schema_version' => 1,
             'payload' => ['tenant_id', 'user_id', 'permission'],
             'producers' => ['Doc03/ExpireOverrides'],
-            'consumers' => ['Doc17/Audit'],
+            'consumers' => ['Doc17/Audit', 'Doc15/Reporting'],
             'description' => 'The cleanup pass tidied an override whose expires_at had passed (FR-09/AC-07). Enforcement never waited for this — the resolver\'s DB-time check already denied.',
         ],
         'rbac.highrisk.granted' => [
@@ -310,14 +310,14 @@ final class EventCatalog
             'producers' => ['Doc04/InboundPersister'],
             // Doc06/TicketReopenConsumer is the first DURABLE consumer (ADR 0011):
             // the relay's dispatch map queues it with this event's id.
-            'consumers' => ['Doc09/AiTurnDecision', 'Doc06/TicketReopenConsumer', 'Doc07/Realtime', 'Doc07/UnreadCounters', 'Doc08/Rollups', 'Doc13/PreChat', 'Doc05/BotTurnConsumer'],
+            'consumers' => ['Doc09/AiTurnDecision', 'Doc06/TicketReopenConsumer', 'Doc07/Realtime', 'Doc07/UnreadCounters', 'Doc08/Rollups', 'Doc13/PreChat', 'Doc05/BotTurnConsumer', 'Doc15/Reporting'],
             'description' => 'An inbound customer message persisted with its row (Doc 04 FR-10 step 4) — THE fan-out signal; quarantined rows (FR-11) never emit it.',
         ],
         'message.queued' => [
             'schema_version' => 1,
             'payload' => ['tenant_id', 'message_id', 'conversation_id'],
             'producers' => ['Doc04/ComposeOutbound', 'Doc04/DeliveryStateMachine'],
-            'consumers' => ['Doc07/Realtime', 'Doc06/TicketRouting', 'Doc07/ListProjector'],
+            'consumers' => ['Doc07/Realtime', 'Doc06/TicketRouting', 'Doc07/ListProjector', 'Doc15/Reporting'],
             'description' => 'An outbound message entered `queued` (FR-12 compose, or a failed_final manual retry re-entering — FR-13).',
         ],
         'message.sent' => [
@@ -347,7 +347,7 @@ final class EventCatalog
             'schema_version' => 1,
             'payload' => ['tenant_id', 'message_id', 'conversation_id', 'reason'],
             'producers' => ['Doc04/DeliveryStateMachine'],
-            'consumers' => ['Doc07/Realtime', 'Doc07/ListProjector'],
+            'consumers' => ['Doc07/Realtime', 'Doc07/ListProjector', 'Doc15/Reporting'],
             'description' => 'A queued outbound was canceled PRE-SEND (FR-13; EC-04\'s blocked-between-compose-and-send is the first producer).',
         ],
         'conversation.lane_skipped' => [
@@ -369,22 +369,29 @@ final class EventCatalog
             'schema_version' => 1,
             'payload' => ['tenant_id', 'conversation_id', 'expires_at', 'assignee_id'],
             'producers' => ['Doc05/WindowReopenConsumer'],
-            'consumers' => ['Doc07/Inbox'],
+            'consumers' => ['Doc07/Inbox', 'Doc15/Reporting'],
             'description' => 'FR-24: a customer message reopened an expired window — recomputed expiry, badges cleared; assignee_id is the open ticket\'s assignee to notify (null if none). Doc 07 delivers the notification.',
         ],
         'telegram.window.closing' => [
             'schema_version' => 1,
             'payload' => ['tenant_id', 'conversation_id', 'expires_at'],
             'producers' => ['Doc05/WindowSweep'],
-            'consumers' => ['Doc07/Inbox', 'Doc12/Automation'],
+            'consumers' => ['Doc07/Inbox', 'Doc12/Automation', 'Doc15/Reporting'],
             'description' => 'FR-22: the reply window entered the closing band (≤2 h). Doc 12 automations may act (queue-priority boost); Doc 07 shows the countdown chip.',
         ],
         'telegram.window.expired' => [
             'schema_version' => 1,
             'payload' => ['tenant_id', 'conversation_id', 'expires_at'],
             'producers' => ['Doc05/WindowSweep', 'Doc05/WindowCalibration'],
-            'consumers' => ['Doc07/Inbox', 'Doc12/Automation'],
+            'consumers' => ['Doc07/Inbox', 'Doc12/Automation', 'Doc15/Reporting'],
             'description' => 'FR-22: the reply window closed. The composer disables (Doc 07); a customer message reopens it (FR-24).',
+        ],
+        'telegram.window.calibrated' => [
+            'schema_version' => 1,
+            'payload' => ['tenant_id', 'conversation_id', 'connection_id'],
+            'producers' => ['Doc05/WindowCalibration'],
+            'consumers' => ['Doc15/Reporting'],
+            'description' => 'FR-21: Telegram had closed a reply window before the time we had stored, so the stored end was moved to now. Doc 15 counts it (FR-02 Telegram).',
         ],
         'telegram.connection.active' => [
             'schema_version' => 1,
@@ -438,7 +445,7 @@ final class EventCatalog
             'producers' => ['Doc04/ChannelHealthTracker', 'Doc05/HealthRollup'],
             // Doc07/Inbox joined at S07 step 3 — the event's FIRST consumer
             // (the FR-03 header indicator; contract fixture doc07-events.json).
-            'consumers' => ['Doc05/ChannelSurfaces', 'Doc07/Inbox', 'Doc13/ChannelSurfaces', 'Doc18/Alerting'],
+            'consumers' => ['Doc05/ChannelSurfaces', 'Doc07/Inbox', 'Doc13/ChannelSurfaces', 'Doc18/Alerting', 'Doc15/Reporting'],
             'description' => 'FS-01\'s health signal, fired on TRANSITION only (A-22 is the canonical home of transition-only): a channel endpoint crossed a health threshold or recovered. Status vocabulary healthy|degraded|down (v2, ruling A-22). Event name filed as interpretation A-4.',
         ],
         'media.stored' => [
@@ -496,7 +503,7 @@ final class EventCatalog
             'schema_version' => 1,
             'payload' => ['tenant_id', 'message_id', 'conversation_id'],
             'producers' => ['Doc04/MessageEditing'],
-            'consumers' => ['Doc07/Realtime', 'Doc07/ListProjector', 'Doc17/Audit'],
+            'consumers' => ['Doc07/Realtime', 'Doc07/ListProjector', 'Doc17/Audit', 'Doc15/Reporting'],
             'description' => 'A message was tombstoned (deleted_at) — staff still see the tombstone, content survives per retention (FR-21/FR-22, US-02).',
         ],
         'transcript.exported' => [
@@ -510,7 +517,7 @@ final class EventCatalog
             'schema_version' => 1,
             'payload' => ['tenant_id', 'message_id', 'conversation_id', 'author_id'],
             'producers' => ['Doc04/NotesWriter'],
-            'consumers' => ['Doc07/Realtime', 'Doc17/Audit'],
+            'consumers' => ['Doc07/Realtime', 'Doc17/Audit', 'Doc15/Reporting'],
             'description' => 'A staff member added an internal note (FR-17). The body never rides the bus and the note itself is structurally undeliverable (SEC-07/BR-01).',
         ],
         'note.mentioned' => [
@@ -615,7 +622,7 @@ final class EventCatalog
             'schema_version' => 1,
             'payload' => ['tenant_id', 'ticket_id', 'conversation_id', 'previous_assignee_id'],
             'producers' => ['Doc06/AssigneeDeactivated'],
-            'consumers' => ['Doc11/Routing', 'Doc07/Inbox', 'Doc17/Audit', 'Doc08/SearchIndexer'],
+            'consumers' => ['Doc11/Routing', 'Doc07/Inbox', 'Doc17/Audit', 'Doc08/SearchIndexer', 'Doc15/Reporting'],
             'description' => 'EC-06: an open-family ticket was handed back because its assignee was deactivated — one event PER TICKET so Doc 11 re-routes each on its own merits. Name filed as interpretation A-8 (iii): EC-06 requires this event and FR-26\'s list does not name it.',
         ],
         'ticket.resolved' => [
@@ -947,7 +954,7 @@ final class EventCatalog
             // never values (Q7; EC-11's old/new pairs live in audit_log).
             'payload' => ['tenant_id', 'customer_id', 'changed'],
             'producers' => ['Doc08/CustomerProfile'],
-            'consumers' => ['Doc08/SearchIndexer', 'Doc07/ListProjector', 'Doc17/Audit'],
+            'consumers' => ['Doc08/SearchIndexer', 'Doc07/ListProjector', 'Doc17/Audit', 'Doc15/Reporting'],
             'description' => 'FR-22/FR-01: profile attributes changed (display_name, language, country, tags…). The name list rides the payload; values live in audit.',
         ],
         'customer.identity.linked' => [
@@ -977,7 +984,7 @@ final class EventCatalog
             'schema_version' => 1,
             'payload' => ['tenant_id', 'survivor_id', 'restored_id', 'snapshot_id'],
             'producers' => ['Doc08/UnmergeCustomer'],
-            'consumers' => ['Doc07/ListProjector', 'Doc08/SearchIndexer', 'Doc08/Rollups', 'Doc17/Audit'],
+            'consumers' => ['Doc07/ListProjector', 'Doc08/SearchIndexer', 'Doc08/Rollups', 'Doc17/Audit', 'Doc15/Reporting'],
             'description' => 'FR-22/FR-13: a 30-day undo executed — pre-merge pointers restored byte-identically (AC-03); post-merge objects stayed with the survivor.',
         ],
         'customer.blocked' => [
@@ -1110,14 +1117,14 @@ final class EventCatalog
             'schema_version' => 1,
             'payload' => ['tenant_id', 'queue_id', 'user_id', 'override_id', 'expires_at'],
             'producers' => ['Doc11/PullIn'],
-            'consumers' => ['Doc07/Inbox', 'Doc11/Routing', 'Doc16/Notifications', 'Doc17/Audit'],
+            'consumers' => ['Doc07/Inbox', 'Doc11/Routing', 'Doc16/Notifications', 'Doc17/Audit', 'Doc15/Reporting'],
             'description' => 'Doc 11 FR-15/T-07/SEC-03: a pull-in created its Doc 03 grant (override_id) and the temporary membership.',
         ],
         'queue.temporary_grant.expired' => [
             'schema_version' => 1,
             'payload' => ['tenant_id', 'queue_id', 'user_id', 'override_id', 'cause'],
             'producers' => ['Doc11/ExpirySweep'],
-            'consumers' => ['Doc07/Inbox', 'Doc11/Routing', 'Doc17/Audit'],
+            'consumers' => ['Doc07/Inbox', 'Doc11/Routing', 'Doc17/Audit', 'Doc15/Reporting'],
             'description' => 'Doc 11 T-07/EC-07: a temporary membership ended (cause = expired|ended_by_staff); assignments already made persist.',
         ],
         'ticket.routed' => [
@@ -1235,6 +1242,13 @@ final class EventCatalog
             'producers' => ['Doc12/Sla'],
             'consumers' => ['Doc07/Inbox', 'Doc11/Routing', 'Doc12/Automation', 'Doc15/Reporting', 'Doc16/Notifications'],
             'description' => 'Doc 12 FR-10: a stage reached 100% of its target. Same honesty shape as sla.warned; the FR-08 breach-escalation hook consumes it.',
+        ],
+        'sla.stage.changed' => [
+            'schema_version' => 1,
+            'payload' => ['tenant_id', 'ticket_id', 'instance_id', 'change'],
+            'producers' => ['Doc12/Sla'],
+            'consumers' => ['Doc15/Reporting'],
+            'description' => 'Doc 12 FR-09 / FR-08, Doc 15 T-02: the clocks of a ticket were stopped or held, or run again (change = cleared|paused|resumed). Written in the same step as the rows, because the events that lead to it reach the reports on a way of their own.',
         ],
         'field.changed' => [
             'schema_version' => 1,
@@ -1364,6 +1378,13 @@ final class EventCatalog
             'producers' => ['Doc14/Sms'],
             'consumers' => ['Doc07/Inbox', 'Doc15/Reporting', 'Doc17/Audit'],
             'description' => 'Doc 14 FR-12/EC-03: no DLR arrived within `sms.expired_after_hours` — the honest terminal ("sent · unconfirmed").',
+        ],
+        'sms.receipt.noted' => [
+            'schema_version' => 1,
+            'payload' => ['tenant_id', 'sms_message_id', 'event', 'ticket_id', 'customer_id', 'gateway_id', 'lane', 'template_version_id', 'reason'],
+            'producers' => ['Doc14/Sms'],
+            'consumers' => ['Doc15/Reporting'],
+            'description' => 'Doc 14 FR-13 / EC-04: a receipt arrived that did not change the state of the message (a repeat, a middle step, a contradiction). `reason` carries the annotation. The reports count receipts and contradictions.',
         ],
         'sms.optout.added' => [
             'schema_version' => 1,

@@ -6,6 +6,8 @@ namespace App\Domain\Sla\Instances;
 
 use App\Domain\Sla\Clock\SlaClock;
 use App\Domain\Sla\Timers\SlaTimers;
+use App\Support\Events\EventPublisher;
+use Closure;
 use DateTimeImmutable;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
@@ -35,6 +37,7 @@ final class StageLifecycle
     public function __construct(
         private readonly SlaClock $clock,
         private readonly SlaTimers $timers,
+        private readonly EventPublisher $events,
     ) {}
 
     /** @param array<string, array<string, int>> $targets */
@@ -87,11 +90,10 @@ final class StageLifecycle
             return;
         }
         [$instance] = $context;
-        DB::table('sla_instance_stages')
+        $this->clear($ticketId, DB::table('sla_instance_stages')
             ->where('instance_id', $instance->id)->whereNull('cleared_at')
             ->whereIn('stage', ['first_response', 'next_response'])
-            ->whereRaw("clock_start_at <= ?::timestamptz + interval '500 milliseconds'", [$writtenAt])
-            ->update(['cleared_at' => DB::raw('clock_timestamp()'), 'updated_at' => DB::raw('clock_timestamp()')]);
+            ->whereRaw("clock_start_at <= ?::timestamptz + interval '500 milliseconds'", [$writtenAt]), (string) $instance->id);
         $this->recomputeTicket($ticketId);
     }
 
@@ -107,16 +109,15 @@ final class StageLifecycle
         foreach (['pending_customer', 'pending_internal'] as $reason) {
             if (($toggles[$reason] ?? false) === true) {
                 if ($new === $reason) {
-                    $this->openPause((string) $instance->id, $reason, $occurredAt);
+                    $this->openPause($ticketId, (string) $instance->id, $reason, $occurredAt);
                 } elseif ($old === $reason) {
-                    $this->closePause((string) $instance->id, $reason, $occurredAt);
+                    $this->closePause($ticketId, (string) $instance->id, $reason, $occurredAt);
                 }
             }
         }
         if ($new === 'resolved') {
-            DB::table('sla_instance_stages')
-                ->where('instance_id', $instance->id)->whereNull('cleared_at')->where('stage', 'resolution')
-                ->update(['cleared_at' => DB::raw('clock_timestamp()'), 'updated_at' => DB::raw('clock_timestamp()')]);
+            $this->clear($ticketId, DB::table('sla_instance_stages')
+                ->where('instance_id', $instance->id)->whereNull('cleared_at')->where('stage', 'resolution'), (string) $instance->id);
         }
         if (in_array($old, ['resolved', 'closed'], true) && in_array($new, ['open', 'new'], true)) {
             // FR-09's lifecycle read for a reopen: the resolution obligation returns,
@@ -218,7 +219,7 @@ final class StageLifecycle
         if (($snapshot['pause_conditions']['channel_unreachable'] ?? false) !== true) {
             return; // EC-10's orthogonality: the flag changes answers only where the policy says so
         }
-        $this->openPause((string) $instance->id, 'channel_unreachable', $from);
+        $this->openPause($ticketId, (string) $instance->id, 'channel_unreachable', $from);
         $this->recomputeTicket($ticketId);
     }
 
@@ -244,7 +245,7 @@ final class StageLifecycle
         /** @var string $ticketId */
         foreach ($paused as $instanceId => $ticketId) {
             DB::transaction(function () use ($instanceId, $ticketId, $until): void {
-                $this->closePause((string) $instanceId, 'channel_unreachable', $until);
+                $this->closePause($ticketId, (string) $instanceId, 'channel_unreachable', $until);
                 $this->recomputeTicket($ticketId);
             });
         }
@@ -279,43 +280,84 @@ final class StageLifecycle
         return (int) $row->target_us;
     }
 
-    private function openPause(string $instanceId, string $reason, string $from): void
+    private function clear(string $ticketId, Builder $stages, string $instanceId): void
     {
-        /** @var object{id: string, pauses: string} $row */
-        foreach (DB::table('sla_instance_stages')->where('instance_id', $instanceId)->whereNull('cleared_at')->get() as $row) {
-            /** @var list<array{from: string, until: ?string, reason: string}> $pauses */
-            $pauses = json_decode($row->pauses, true, 8) ?: [];
-            foreach ($pauses as $pause) {
-                if ($pause['reason'] === $reason && $pause['until'] === null) {
-                    continue 2; // already open — idempotent under redelivery (C-09)
-                }
-            }
-            $pauses[] = ['from' => $from, 'until' => null, 'reason' => $reason];
-            DB::table('sla_instance_stages')->where('id', $row->id)
-                ->update(['pauses' => json_encode($pauses, JSON_THROW_ON_ERROR), 'updated_at' => DB::raw('clock_timestamp()')]);
-        }
+        $this->told($ticketId, $instanceId, 'cleared', static fn (): bool => $stages->update(['cleared_at' => DB::raw('clock_timestamp()'), 'updated_at' => DB::raw('clock_timestamp()')]) > 0);
     }
 
-    private function closePause(string $instanceId, string $reason, string $until): void
+    private function openPause(string $ticketId, string $instanceId, string $reason, string $from): void
     {
-        /** @var object{id: string, pauses: string} $row */
-        foreach (DB::table('sla_instance_stages')->where('instance_id', $instanceId)->whereNull('cleared_at')->get() as $row) {
-            /** @var list<array{from: string, until: ?string, reason: string}> $pauses */
-            $pauses = json_decode($row->pauses, true, 8) ?: [];
+        $this->told($ticketId, $instanceId, 'paused', function () use ($instanceId, $reason, $from): bool {
             $changed = false;
-            foreach ($pauses as $i => $pause) {
-                // An event older than the pause did not end it (C-09): the one that did comes later.
-                if ($pause['reason'] === $reason && $pause['until'] === null
-                    && new DateTimeImmutable($until) >= new DateTimeImmutable($pause['from'])) {
-                    $pauses[$i]['until'] = $until;
-                    $changed = true;
+            foreach ($this->running($instanceId) as $row) {
+                /** @var list<array{from: string, until: ?string, reason: string}> $pauses */
+                $pauses = json_decode($row->pauses, true, 8) ?: [];
+                foreach ($pauses as $pause) {
+                    if ($pause['reason'] === $reason && $pause['until'] === null) {
+                        continue 2; // already open — idempotent under redelivery (C-09)
+                    }
+                }
+                $this->keepPauses($row->id, [...$pauses, ['from' => $from, 'until' => null, 'reason' => $reason]]);
+                $changed = true;
+            }
+
+            return $changed;
+        });
+    }
+
+    private function closePause(string $ticketId, string $instanceId, string $reason, string $until): void
+    {
+        $this->told($ticketId, $instanceId, 'resumed', function () use ($instanceId, $reason, $until): bool {
+            $any = false;
+            foreach ($this->running($instanceId) as $row) {
+                /** @var list<array{from: string, until: ?string, reason: string}> $pauses */
+                $pauses = json_decode($row->pauses, true, 8) ?: [];
+                $changed = false;
+                foreach ($pauses as $i => $pause) {
+                    // An event older than the pause did not end it (C-09): the one that did comes later.
+                    if ($pause['reason'] === $reason && $pause['until'] === null
+                        && new DateTimeImmutable($until) >= new DateTimeImmutable($pause['from'])) {
+                        $pauses[$i]['until'] = $until;
+                        $changed = true;
+                    }
+                }
+                if ($changed) {
+                    $this->keepPauses($row->id, $pauses);
+                    $any = true;
                 }
             }
-            if ($changed) {
-                DB::table('sla_instance_stages')->where('id', $row->id)
-                    ->update(['pauses' => json_encode($pauses, JSON_THROW_ON_ERROR), 'updated_at' => DB::raw('clock_timestamp()')]);
+
+            return $any;
+        });
+    }
+
+    /** @return list<object{id: string, pauses: string}> */
+    private function running(string $instanceId): array
+    {
+        /** @var list<object{id: string, pauses: string}> */
+        return DB::table('sla_instance_stages')->where('instance_id', $instanceId)->whereNull('cleared_at')->get()->all();
+    }
+
+    /** @param list<array{from: string, until: ?string, reason: string}> $pauses */
+    private function keepPauses(string $stageId, array $pauses): void
+    {
+        DB::table('sla_instance_stages')->where('id', $stageId)
+            ->update(['pauses' => json_encode($pauses, JSON_THROW_ON_ERROR), 'updated_at' => DB::raw('clock_timestamp()')]);
+    }
+
+    /**
+     * A change of the clocks and the word about it are one step. Whoever counts them hears of the reply or the new status at
+     * the same time as this class does, and may look before the clock has stopped.
+     *
+     * @param  Closure(): bool  $change  true when a row was written
+     */
+    private function told(string $ticketId, string $instanceId, string $what, Closure $change): void
+    {
+        DB::transaction(function () use ($ticketId, $instanceId, $what, $change): void {
+            if ($change()) {
+                $this->events->publish('sla.stage.changed', ['tenant_id' => DB::table('sla_instances')->where('id', $instanceId)->value('tenant_id'), 'ticket_id' => $ticketId, 'instance_id' => $instanceId, 'change' => $what]);
             }
-        }
+        });
     }
 
     /** @return array{0: object{id: string, policy_snapshot: string, calendar_snapshot: ?string}, 1: array{targets: array<string, array<string, int>>, warning_pct: int, pause_conditions: array<string, bool>, retarget_mode: string, breach_escalation: ?array{path: string, reason: string}}, 2: array{timezone: string, weekdays: array<int|string, list<array{open: string, close: string}>>, holidays: list<array{date: string, recurring: bool}>}|null}|null */

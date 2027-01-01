@@ -1,0 +1,165 @@
+/*
+ * B5-S01 §A: the ink ramp with its patterns, for every bar, swatch and legend. Classes instead of tokens, because a
+ * pattern is made of two tokens and has to follow the theme of the place it stands in.
+ */
+.rc-fill-0 {
+    background: var(--ds-chart-1);
+}
+.rc-fill-1 {
+    background: repeating-linear-gradient(45deg, var(--ds-chart-2) 0 3px, var(--ds-border) 3px 6px);
+}
+.rc-fill-2 {
+    background: radial-gradient(var(--ds-chart-3) 1.1px, var(--ds-panel-bg) 1.2px) 0 0 / 5px 5px;
+}
+.rc-fill-3 {
+    background: repeating-linear-gradient(
+        90deg,
+        var(--ds-chart-4) 0 2px,
+        var(--ds-panel-bg) 2px 5px
+    );
+}
+.rc-fill-4 {
+    background: repeating-linear-gradient(
+        135deg,
+        var(--ds-chart-5) 0 3px,
+        var(--ds-panel-bg) 3px 6px
+    );
+}
+.rc-fill-5 {
+    background: var(--ds-chart-6);
+}
+.rc-fill-2,
+.rc-fill-3,
+.rc-fill-4 {
+    box-shadow: inset 0 0 0 1px var(--ds-border);
+}
+.rc-fill-5 {
+    box-shadow: inset 0 0 0 1px var(--ds-border-strong);
+}
+/* A state, never a category: the amber of "at risk" (B5-S01 §A). */
+.rc-fill-risk {
+    background: var(--ds-health-degraded);
+}
+
+.rc-ink-0 {
+    color: var(--ds-chart-1);
+}
+.rc-ink-1 {
+    color: var(--ds-chart-2);
+}
+.rc-ink-2 {
+    color: var(--ds-chart-3);
+}
+.rc-ink-3 {
+    color: var(--ds-chart-4);
+}
+.rc-ink-4 {
+    color: var(--ds-chart-5);
+}
+.rc-ink-5 {
+    color: var(--ds-chart-6);
+}
+
+/* Numbers stand under each other. */
+.rc-num {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-variant-numeric: tabular-nums;
+    color: var(--ds-text-primary);
+}
+
+/* A number that opens the list behind it (FR-08). It looks like the number it is and shows the line on hover and focus. */
+.rc-open {
+    font: inherit;
+    letter-spacing: inherit;
+    color: inherit;
+    background: none;
+    border: 0;
+    padding: 0;
+    margin: 0;
+    cursor: pointer;
+    text-align: inherit;
+    border-radius: 3px;
+    text-decoration: underline transparent;
+    text-underline-offset: 3px;
+}
+.rc-open:hover {
+    text-decoration-color: currentColor;
+}
+.rc-open:focus-visible,
+.rc-button:focus-visible {
+    outline: 2px solid var(--ds-focus-ring);
+    outline-offset: 2px;
+}
+
+.rc-button {
+    font: inherit;
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--ds-text-secondary);
+    background: var(--ds-panel-soft);
+    border: 1px solid var(--ds-border);
+    border-radius: 6px;
+    padding: 4px 9px;
+    min-height: 24px;
+    white-space: nowrap;
+    cursor: pointer;
+}
+.rc-button:hover {
+    background: var(--ds-row-hover);
+}
+/* Under a finger every place to press is 44 by 44; what is seen stays as small as it is drawn. */
+@media (pointer: coarse) {
+    .rc-open {
+        position: relative;
+    }
+    .rc-open::after {
+        content: '';
+        position: absolute;
+        inset: calc(50% - max(50%, 22px));
+    }
+    .rc-button {
+        min-width: 44px;
+        min-height: 44px;
+        padding-inline: 14px;
+        font-size: 12px;
+    }
+}
+
+.rc-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 10.5px;
+    font-weight: 600;
+    line-height: 1.5;
+    padding: 1px 8px;
+    border-radius: 999px;
+    border: 1px solid var(--ds-border-strong);
+    background: var(--ds-panel-soft);
+    color: var(--ds-text-secondary);
+    white-space: nowrap;
+}
+
+.rc-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 14px;
+    margin: 8px 0 0;
+    padding: 0;
+    list-style: none;
+    font-size: 11px;
+    color: var(--ds-text-secondary);
+}
+.rc-legend li {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+}
+
+.rc-note {
+    margin: 8px 0 0;
+    font-size: 11px;
+    line-height: 1.55;
+    color: var(--ds-text-muted);
+}

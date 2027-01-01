@@ -38,8 +38,11 @@ use Inertia\Response;
  */
 final class WorkspaceController extends Controller
 {
-    /** @param array{conversation_id: string, ticket_id: string|null}|null $initialThread */
-    public function show(Request $request, ?array $initialThread = null): Response
+    /**
+     * @param  array{conversation_id: string, ticket_id: string|null}|null  $initialThread
+     * @param  array<string, mixed>|null  $supervision  Doc 15 FR-11: the banner of a supervisor who watches (Monitoring)
+     */
+    public function show(Request $request, ?array $initialThread = null, ?array $supervision = null): Response
     {
         $context = app(TenantContext::class);
         $health = app(ChannelHealthState::class);
@@ -106,7 +109,7 @@ final class WorkspaceController extends Controller
             'tenantId' => $context->tenantId(),
             // FR-04/FR-29: where the live connection is, told to the page when it runs — never
             // built into the bundle — and where this page's first catch-up starts (T-07).
-            'realtime' => $this->realtime(),
+            'realtime' => \App\Support\Realtime\SocketAddress::forBrowser(),
             'syncCursor' => app(SyncReader::class)->startCursor(),
             'buildId' => app(BuildId::class)->current(),
             // D3 (step 14, SS-04's bar + the advisor's precision): the legal
@@ -193,6 +196,7 @@ final class WorkspaceController extends Controller
             'awayIdleMinutes' => is_numeric($idle = app(\App\Support\Settings\SettingsRepository::class)->get('inbox.away.idle_minutes')) ? (int) $idle : 10,
             'bellUnread' => DB::table('inbox_notifications')->where('user_id', $user->identifier())->whereNull('read_at')->whereRaw("NOT jsonb_exists(payload, 'quiet')")->count(),
             'initialThread' => $initialThread,
+            'supervision' => $supervision,
             // N-19: the flag hides the RENDER only (FR-18's voice button).
             'features' => [
                 'voice_recording' => $modules->on('inbox.voice_recording'),
@@ -229,7 +233,7 @@ final class WorkspaceController extends Controller
         return $this->show($request, [
             'conversation_id' => is_string($conversationIdRaw) ? $conversationIdRaw : '',
             'ticket_id' => $ticketId,
-        ])->toResponse($request);
+        ], $request->query('monitor') === '1' ? app(\App\Domain\Reports\Live\Monitoring::class)->open($user, $ticketId) : null)->toResponse($request);
     }
 
     /** FR-15 deep link /inbox/c/{conversation} — same pattern, same 404 shape. */
@@ -336,24 +340,6 @@ final class WorkspaceController extends Controller
         }
 
         return 'healthy';
-    }
-
-    /** @return array{key: string, host: string, port: int, scheme: string}|null null = no WebSocket server */
-    private function realtime(): ?array
-    {
-        $key = config('reverb.apps.apps.0.key');
-        $host = config('reverb.apps.apps.0.options.host');
-        $port = config('reverb.apps.apps.0.options.port');
-        if (config('broadcasting.default') !== 'reverb' || ! is_string($key) || $key === '' || ! is_string($host) || $host === '') {
-            return null;
-        }
-
-        return [
-            'key' => $key,
-            'host' => $host,
-            'port' => is_numeric($port) ? (int) $port : 443,
-            'scheme' => config('reverb.apps.apps.0.options.scheme') === 'http' ? 'http' : 'https',
-        ];
     }
 
     /** When this sign-in began — stamped once by the session establisher (Doc 02 FR-11). */

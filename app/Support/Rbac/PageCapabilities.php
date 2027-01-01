@@ -71,6 +71,14 @@ final class PageCapabilities
         'Admin/Sms/OptOuts' => ['sms.optout.manage', 'customers.export'],
         'Admin/Sms/Broadcasts' => ['sms.send', 'sms.templates.view', 'sms.gateways.manage'],
         'Admin/Sms/Settings' => ['settings.view', 'settings.edit'],
+        // Doc 15: the report area. `reports.view` opens it; these switch single controls on.
+        'Reports/Home' => ['reports.dashboards.create', 'reports.export', 'reports.schedule', 'reports.supervisor.live'],
+        'Reports/Family' => ['reports.dashboards.create', 'reports.export', 'reports.schedule', 'reports.supervisor.live', 'reports.agents.individual', 'ai.providers.manage', 'sms.gateways.view'],
+        'Reports/Dashboards' => ['reports.dashboards.create', 'reports.dashboards.share', 'reports.supervisor.live'],
+        'Reports/Dashboard' => ['reports.dashboards.create', 'reports.dashboards.share', 'reports.export', 'reports.agents.individual', 'reports.supervisor.live'],
+        'Reports/Live' => ['reports.agents.individual', 'supervision.monitor', 'supervision.reassign', 'supervision.agent_status.force', 'supervision.broadcast', 'org.queues.pull_in', 'org.queues.manage', 'tickets.view', 'tickets.note', 'tickets.assign', 'reports.dashboards.create'],
+        'Reports/Exports' => ['reports.export', 'reports.schedule'],
+        'Reports/Schedules' => ['reports.export', 'reports.dashboards.create'],
         // Doc 16 §8: the settings Backoffice. Reading is `settings.view`; every control asks for its own key.
         'Admin/Settings/Group' => ['settings.view', 'settings.edit', 'admin.roles.manage'],
         'Admin/Settings/Languages' => ['settings.view', 'settings.edit', 'languages.manage'],

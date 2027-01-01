@@ -9,6 +9,7 @@ use App\Jobs\Inbox\ConversationSignalConsumer;
 use App\Jobs\Inbox\ListProjectorConsumer;
 use App\Jobs\Notifications\NotifyConsumer;
 use App\Jobs\OutboxConsumer;
+use App\Jobs\Reports\ReportTouchConsumer;
 use App\Jobs\Tickets\TicketReopenConsumer;
 
 /**
@@ -262,12 +263,19 @@ final class ConsumerRegistry
     /** @return list<class-string<OutboxConsumer>> */
     public static function consumersFor(string $eventName): array
     {
-        return self::MAP[$eventName] ?? [];
+        return [...(self::MAP[$eventName] ?? []), ...(in_array($eventName, ReportTouchConsumer::events(), true) ? [ReportTouchConsumer::class] : [])];
     }
 
     /** @return array<string, list<class-string<OutboxConsumer>>> */
     public static function map(): array
     {
-        return self::MAP;
+        $map = self::MAP;
+        // Doc 15 T-02 (ADR 0065): the reports listen to whatever can change a number, about ninety events. That list is
+        // theirs and stands where the facts are made; it joins the map here, last, so that a report never delays a reply.
+        foreach (ReportTouchConsumer::events() as $eventName) {
+            $map[$eventName][] = ReportTouchConsumer::class;
+        }
+
+        return $map;
     }
 }
