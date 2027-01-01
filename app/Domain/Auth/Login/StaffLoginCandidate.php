@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Domain\Auth\Login;
 
 use App\Domain\Foundation\Tenancy\TenantState;
+use App\Models\User;
 use Carbon\CarbonImmutable;
 
 /**
@@ -64,6 +65,31 @@ final readonly class StaffLoginCandidate
             passwordSet: (bool) ($fields['password_set'] ?? false),
             locale: self::optionalString($fields, 'locale'),
             tenantState: TenantState::from(self::requireString($fields, 'tenant_state')),
+        );
+    }
+
+    /** A person who is signed in and proves the password once more: the same facts, from the row of now. Call with their tenant bound. */
+    public static function forUser(User $user): self
+    {
+        $fresh = $user->fresh() ?? $user;
+        $time = static fn (string $key): ?CarbonImmutable => ($value = $fresh->getAttribute($key)) instanceof \DateTimeInterface
+            ? CarbonImmutable::instance($value)
+            : (is_string($value) && $value !== '' ? CarbonImmutable::parse($value) : null);
+        $attempts = $fresh->getAttribute('failed_login_attempts');
+        $hash = $fresh->getRawOriginal('password');
+
+        return new self(
+            userId: $fresh->identifier(),
+            tenantId: $fresh->tenantId(),
+            passwordHash: is_string($hash) ? $hash : '',
+            disabled: $fresh->isDisabled(),
+            lockedUntil: $time('locked_until'),
+            failedLoginAttempts: is_numeric($attempts) ? (int) $attempts : 0,
+            firstFailedLoginAt: $time('first_failed_login_at'),
+            twoFactorEnabled: $fresh->hasTwoFactorEnabled(),
+            passwordSet: $fresh->getAttribute('password_set_at') !== null,
+            locale: null,
+            tenantState: TenantState::Active, // EnforceTenantState let the request in
         );
     }
 
