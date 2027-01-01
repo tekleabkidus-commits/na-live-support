@@ -152,3 +152,71 @@ it('R-26 third application, the EXECUTED refusal: a Read Only-shaped actor (view
     $execute = $this->actingAs($reader, 'staff')->postJson('https://localhost/inbox/selections/'.Illuminate\Support\Str::uuid7().'/execute', ['action' => 'priority', 'params' => ['priority' => 'high']]);
     $execute->assertStatus(403);
 });
+
+it('FR-24: "Has draft" is the viewer\'s own open draft — the list, its number and "select all" hold the same tickets, and nobody learns of a colleague\'s draft', function (): void {
+    [$tenant, $tenantId, [$plain, $mine, $colleagues, $sent, $both, $emptied, $answered]] = selectionScene(7);
+    activateTenant($tenant);
+    $actor = grantPermissions(inboxScopedActor('All', 'Fixture Drafter'), ['tickets.view', 'conversations.view', 'views.manage', 'tickets.priority.change'], 'Fixture Drafter Role');
+    $colleague = inboxScopedActor('All', 'Fixture Colleague');
+    $draft = static function (string $ticketId, User $user, bool $cleared = false) use ($tenantId): void {
+        DB::table('message_drafts')->insert([
+            'id' => (string) Illuminate\Support\Str::uuid7(), 'tenant_id' => $tenantId, 'user_id' => $user->identifier(),
+            'conversation_id' => DB::table('tickets')->where('id', $ticketId)->value('conversation_id'),
+            'body' => $cleared ? null : 'fixture draft', 'cleared_at' => $cleared ? DB::raw('clock_timestamp()') : null,
+        ]);
+    };
+    $draft($mine, $actor);
+    $draft($colleagues, $colleague);
+    $draft($sent, $actor, cleared: true);
+    $draft($both, $actor);
+    $draft($both, $colleague);
+    // Through the real door: a text that was taken out again, and the empty save after a reply was sent.
+    $drafts = app(App\Domain\Conversations\Drafts\DraftStore::class);
+    foreach ([$emptied, $answered] as $ticketId) {
+        $chat = App\Models\Conversation::query()->findOrFail(DB::table('tickets')->where('id', $ticketId)->value('conversation_id'));
+        $drafts->save($actor, $chat, 'fixture words', null);
+        if ($ticketId === $answered) {
+            $drafts->clearOnSend($actor, $chat);
+        }
+        $drafts->save($actor, $chat, null, null);
+    }
+    $before = DB::table('tickets')->pluck('priority', 'id')->all();
+
+    $list = fn (User $user, array $filters, string $how = ''): array => tap(
+        $this->actingAs($user, 'staff')->getJson('https://localhost/inbox/list?view=unassigned&filters='.urlencode((string) json_encode($filters)).$how)->assertOk(),
+        static fn ($answer) => expect($answer->json('total'))->toBe(count($answer->json('rows'))),
+    )->collect('rows')->pluck('ticket_id')->sort()->values()->all();
+    $these = static fn (string ...$ids): array => collect($ids)->sort()->values()->all();
+
+    // "Select all" first: the action takes these two and no other.
+    $token = $this->actingAs($actor, 'staff')->postJson('https://localhost/inbox/selections', ['view_key' => 'unassigned', 'filters' => ['has_draft' => true]])->assertCreated();
+    expect($token->json('count'))->toBe(2);
+    $this->actingAs($actor, 'staff')->postJson("https://localhost/inbox/selections/{$token->json('id')}/execute", ['action' => 'priority', 'params' => ['priority' => 'urgent']])
+        ->assertOk()->assertJson(['resolved' => 2, 'skipped' => 0]);
+    asTenant($tenant, function () use ($before, $mine, $both): void {
+        expect(DB::table('tickets')->pluck('priority', 'id')->all())->toEqual([...$before, $mine => 'urgent', $both => 'urgent']);
+    });
+
+    // The mark on the row says the same.
+    $marked = $this->actingAs($actor, 'staff')->getJson('https://localhost/inbox/list?view=unassigned')->collect('rows')->where('has_draft', true)->pluck('ticket_id')->all();
+    expect($these(...$marked))->toBe($these($mine, $both));
+
+    expect($list($actor, ['has_draft' => true]))->toBe($these($mine, $both))
+        ->and($list($actor, ['has_draft' => true], '&sort=created'))->toBe($these($mine, $both))
+        ->and($list($actor, ['has_draft' => false]))->toBe($these($plain, $colleagues, $sent, $emptied, $answered))
+        ->and($list($actor, ['has_draft' => true, 'priority' => ['low']]))->toBe([])
+        ->and($list($colleague, ['has_draft' => true]))->toBe($these($colleagues, $both));
+});
+
+it('a saved view that names "Has draft" shows and selects the same tickets: its stored set is one for many people', function (): void {
+    [$tenant, , $ids] = selectionScene(3);
+    activateTenant($tenant);
+    $actor = inboxScopedActor('All', 'Fixture Saved Drafts');
+    $view = app(App\Domain\Inbox\Views\SavedViews::class)->create($actor, 'Fixture drafts', ['has_draft' => true, 'status' => ['open']]);
+
+    $list = $this->actingAs($actor, 'staff')->getJson('https://localhost/inbox/list?saved='.$view)->assertOk();
+    $token = $this->actingAs($actor, 'staff')->postJson('https://localhost/inbox/selections', ['view_key' => 'saved:'.$view])->assertCreated();
+    expect($list->json('total'))->toBe(3)
+        ->and($list->json('rows'))->toHaveCount(3)
+        ->and($token->json('count'))->toBe(3);
+});

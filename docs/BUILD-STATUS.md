@@ -2119,6 +2119,19 @@ last state, joined with `main` 731733b3: 3647 listed and run, 3631 passed, 12 sk
 until those replies are an hour old, as before. When nobody sends in an outage and Telegram still answers the health question, the bot is
 called well after the 15 minutes; the next send shows what is true. One health question without an answer shows "degraded" for up to five
 minutes; no mail depends on it. An entry of the time before this change has no time of the last failed try and counts as past.
+## LAUNCH PREP — LIST, NUMBER AND "SELECT ALL" HOLD THE SAME TICKETS (2026-12-31; Doc 07 FR-05, FR-10, FR-24, T-05; Doc 11 FR-16; not a document close-out)
+
+- **Rescue.** With a sort or a filter the list asks the same question as without: customers who cannot be reached, and tickets with an
+  open rescue mark.
+- **"Has draft"** shows the tickets with the reader's own open draft. List, number, the mark on the row and "select all" ask one
+  question (`ReadMarkers::openDrafts`). A draft without words is none. Nobody learns that a colleague is writing.
+- **"Select all" in a queue** takes the tickets that wait there, for its members only. At the action the ticket itself is asked whether
+  it still waits. With a filter, which changes nothing in a queue view, nothing is taken.
+- **Proven:** `ListEndpointTest` (all seven views with every sort and a filter), `SelectionTokensTest`, `QueueViewsTest`. Joined with `main`
+  bef42499: whole server suite 4,260 listed = 4,248 passed + 12 skipped; gates 17 of 17; the browser files `inbox-bulk` and `inbox-list`
+  10 of 10.
+- **Known limits.** In a saved view "Has draft" changes nothing; list, number and "select all" agree with each other. In a queue view
+  sort and quick filters change nothing. The list of a queue can still show a ticket that a colleague has just taken.
 
 ## LAUNCH PREP — A REPLY THAT NEWER ONES MAY PASS SAYS SO (2026-12-30; Doc 04 FR-13, FR-15, FS-01, SS-04; Doc 05 FR-18; not a document close-out)
 

@@ -6,10 +6,13 @@ namespace App\Domain\Inbox\Selection;
 
 use App\Domain\Inbox\ReadModels\ViewZsets;
 use App\Domain\Inbox\Realtime\ViewHash;
+use App\Domain\Inbox\Views\QueueViews;
 use App\Domain\Inbox\Views\SavedViewFilters;
 use App\Domain\Inbox\Views\ViewVariants;
+use App\Domain\Routing\Waiting\WaitingSets;
 use App\Domain\Tickets\Bulk\BulkOperation;
 use App\Domain\Tickets\Storage\TicketScope;
+use App\Domain\Tickets\Transitions\TicketStatus;
 use App\Models\User;
 use App\Support\Tenancy\ResolutionSource;
 use App\Support\Tenancy\RlsSession;
@@ -49,6 +52,8 @@ final class SelectionTokens
         private readonly TicketScope $scope,
         private readonly ViewHash $viewHash,
         private readonly ViewVariants $variants,
+        private readonly QueueViews $queues,
+        private readonly WaitingSets $waitingSets,
     ) {}
 
     /**
@@ -60,6 +65,10 @@ final class SelectionTokens
      */
     private function members(User $user, string $view, array $filters): array
     {
+        if (str_starts_with($view, 'queue:')) {
+            return $this->waiting($user, substr($view, 6), $filters);
+        }
+
         $key = $this->storedKey($user, $view);
         if ($key === null) {
             return [];
@@ -69,11 +78,34 @@ final class SelectionTokens
         $ids = $this->zsets->allIds($key);
         if ($filters !== []) {
             /** @var list<string> $shown */
-            $shown = SavedViewFilters::sql(DB::table('ticket_list_items as li'), $filters)->whereIn('li.ticket_id', $ids)->pluck('li.ticket_id')->all();
+            $shown = SavedViewFilters::sql(DB::table('ticket_list_items as li'), $filters, $user->identifier())->whereIn('li.ticket_id', $ids)->pluck('li.ticket_id')->all();
             $ids = array_values(array_intersect($ids, $shown));
         }
 
         return $this->scope->visibleIds($user, $ids);
+    }
+
+    /**
+     * A queue view shows what waits in the queue (Doc 07 FR-05), to its members only, and the filter bar
+     * changes nothing there. So with a filter nothing is taken: more than the person asked for would be wrong.
+     *
+     * @param  array<string, mixed>  $filters
+     * @return list<string>
+     */
+    private function waiting(User $user, string $queueId, array $filters): array
+    {
+        if ($filters !== [] || ! Str::isUuid($queueId) || ! $this->queues->isMember($user, $queueId)) {
+            return [];
+        }
+
+        // The set can still name a ticket that a person took, moved or closed: the ticket's own row decides.
+        $waiting = DB::table('tickets')->where('queue_id', $queueId)->whereNull('assignee_id')
+            ->whereIn('status', TicketStatus::openFamily())
+            ->whereIn('id', $this->waitingSets->head($queueId, 0)) // 0: to the end
+            ->pluck('id')->all();
+
+        /** @var list<string> $waiting */
+        return $this->scope->visibleIds($user, $waiting);
     }
 
     /**

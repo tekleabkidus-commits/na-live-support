@@ -307,7 +307,7 @@ final class ListController extends Controller
 
         // FR-24: extra filters COMPOSE (∧) with the base membership.
         if ($extraFilters !== null) {
-            $query = SavedViewFilters::sql($query, $extraFilters);
+            $query = SavedViewFilters::sql($query, $extraFilters, $user->identifier());
         }
 
         if ($savedFilters !== null) {
@@ -318,7 +318,8 @@ final class ListController extends Controller
             'my_open' => $query->where('li.assignee_id', $user->identifier())->whereIn('li.status', SystemViews::OPEN_FAMILY),
             'unassigned' => $query->whereNull('li.assignee_id')->whereIn('li.status', SystemViews::OPEN_FAMILY),
             'sla_at_risk' => $query->whereIn('li.sla_state', ['warned', 'breached'])->whereIn('li.status', SystemViews::OPEN_FAMILY),
-            'rescue' => $query->where('li.channel_unreachable', true),
+            // Customer unreachable or an open rescue mark: the view's own question, not a second one beside it.
+            'rescue' => $query->whereIn('li.ticket_id', DB::query()->fromSub(SystemViews::directQuery('rescue'), 'v')->select('v.id')),
             'expiring_windows' => $query
                 ->join('conversations as c', 'c.id', '=', 'li.conversation_id')
                 ->whereIn('c.reply_window_state', ['closing', 'expired'])
