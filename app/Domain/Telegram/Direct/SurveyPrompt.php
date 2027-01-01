@@ -12,9 +12,9 @@ use Illuminate\Support\Facades\DB;
  * chat, or with a number to type on a business account (T-08).
  *
  * Nothing is asked (null) when
- *   - the operator wrote no `resolved_csat` text for this bot. That text is FR-28's "resolved + CSAT
- *     prompt", and having one is what switches the survey on: no company starts to write to its
- *     customers by itself (ADR 0082);
+ *   - the company has not switched `resolved_csat` on for this bot. That text is FR-28's "resolved + CSAT
+ *     prompt", and publishing it is what switches the survey on: no company starts to write to its
+ *     customers by itself (ADR 0080, ADR 0082);
  *   - the chat or the customer is blocked (Doc 04 BR-02);
  *   - the reply window of a business chat is closed, or its account does not send now: the question
  *     would fail, and still start the cooldown.

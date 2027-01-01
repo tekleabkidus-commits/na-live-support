@@ -85,6 +85,13 @@ it('Doc 09 FR-19a: /start with the assistant on and no text of the operator says
         ->and(Message::query()->where('direction', 'out')->sole()->author_type)->toBe('ai');
 });
 
+it('FR-28: with the assistant on, the greeting that the company published goes out, and not the assistant\'s', function (): void {
+    $scene = BotScene::open('direct')->templates(['greeting' => 'Welcome, {{first_name}}.']);
+    chatbotOn();
+    $scene->says('/start');
+    expect($scene->sentTexts())->toBe(['Welcome, Fixture.']);
+});
+
 it('Doc 09 FR-13: gambling harm in the answer to a form question is heard, and the form does not get in its way', function (): void {
     $scene = BotScene::open('direct');
     $author = grantAllPermissions(ticketActor([]))->identifier();

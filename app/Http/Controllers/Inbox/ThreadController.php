@@ -465,7 +465,7 @@ final class ThreadController extends Controller
     private function windowGuidance(Conversation $conversation): ?string
     {
         return $conversation->business_connection_id !== null && Str::isUuid($conversation->channel_ref_id)
-            ? app(OperatorTexts::class)->windowGuidance($conversation->channel_ref_id, app()->getLocale())
+            ? app(OperatorTexts::class)->windowGuidance($conversation, app()->getLocale())
             : null;
     }
 

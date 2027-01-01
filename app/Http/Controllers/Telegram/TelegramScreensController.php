@@ -183,6 +183,11 @@ final class TelegramScreensController
             'menu' => $bot === null ? null : $menus->state($bot['id']),
             'options' => $options,
             'suggestions' => $menus->suggestions($options),
+            // AC-08: the previews show the very lines that the bot puts around the menu (BotTurn::menu, BotReply).
+            'botLines' => array_combine(TemplateEditor::LANGUAGES, array_map(static fn (string $language): array => [
+                'above' => __('telegram.bot.menu', [], $language),
+                'below' => __('workflow.flow.choose_number', [], $language),
+            ], TemplateEditor::LANGUAGES)),
             'limits' => ['buttons' => MenuDesigner::MAX_BUTTONS, 'row' => MenuDesigner::MAX_ROW, 'label' => MenuEditor::MAX_LABEL, 'note' => MenuEditor::MAX_NOTE],
         ]);
     }
@@ -199,6 +204,7 @@ final class TelegramScreensController
             'bot' => $bot,
             'bots' => $bots,
             'requiredKeys' => TemplateResolver::REQUIRED_KEYS,
+            'switchedKeys' => TemplateResolver::SWITCHED,
             'templates' => $model === null ? [] : $templates->state($model),
             // §14: what keeps a language out of /language. The same rule the bot itself asks (CommandHandler).
             'missing' => $model === null ? [] : array_combine(

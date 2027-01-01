@@ -27,7 +27,7 @@ use RedisException;
  * ordinary messages. Nothing is ever sent there unasked.
  *
  * A bot in business mode that is written to directly answers with the redirect (FR-05), if the
- * operator wrote one. Without it, and in any chat where a ticket is open, the message goes to the
+ * operator switched it on. Without it, and in any chat where a ticket is open, the message goes to the
  * team as before: silence would be the dead end that BR-06 forbids.
  */
 final class IntentReader
@@ -48,7 +48,8 @@ final class IntentReader
         try {
             $mark = $this->read($conversation, $inbound);
         } catch (RedisException) {
-            // The menu's cache is away. A cache must not cost a message (C-07): it goes to the team.
+            // Redis is away. The menu is then read from the database; whatever else may have asked for it must
+            // not cost a message (C-07): it goes to the team.
             Log::warning('telegram self-service skipped: the cache did not answer', ['metric' => 'telegram.self_service.skipped']);
 
             return;

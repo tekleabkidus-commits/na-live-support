@@ -20,6 +20,8 @@ export type Version = {
     live: boolean;
 };
 export type Language = 'en' | 'am';
+/** What the bot itself writes above the menu, and under its numbered form. */
+export type BotLines = Record<Language, { above: string; below: string }>;
 
 /** FR-27's five, as the screen names them; the knowledge base is stored as a topic or an article. */
 export const KINDS = ['kb_flow', 'form', 'ai_chat', 'human_handoff', 'url'] as const;

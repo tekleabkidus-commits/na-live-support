@@ -23,9 +23,16 @@ reply window (FR-21, FR-22). Doc 05 says what they must do. It leaves open how a
 4. **The page says which state it showed.** Save, publish and restore send a fingerprint of it, made from the content and
    not from a clock (C-11). If a colleague has changed the menu, the messages or the hours since, nothing is saved and
    the answer says so (EC-06).
-5. **No row means the shipped wording.** All six messages ship in both languages. A row in `telegram_templates` is
-   an edit; "Reset to shipped text" deletes it. So a new bot can answer from its first minute, and "edited" is a fact and
-   not a flag that can go wrong.
+5. **No row means the shipped wording, and three messages are off until the company publishes them.** All six ship in both
+   languages. A row in `telegram_templates` is the company's own text; "Reset to this" deletes it. Which message goes out without
+   such a row follows from who asked for it (`TemplateResolver::SWITCHED`):
+   - The customer pressed Start, or a person takes over the chat: there is always an answer. The screen shows the shipped words that
+     really go out. For the handoff, and for the line that agents read in the closed reply box, those are the lines the platform had before.
+   - Nobody asked: `off_hours` in place of the handoff text, `resolved_csat` (the survey) and `redirect`. They are off, and a deploy
+     starts none of them. The screen says "Off" and calls the shipped words a proposal. Publishing them, changed or as they are,
+     writes a row, and a row in one language switches the message on for the bot: the other language has its own row or the shipped
+     words, and the publish dialog says so. "Stop sending" deletes the rows.
+   - A message that is off is no gap in a language (§14). One exception: a business-mode bot without its redirect.
 6. **The redirect must lead to an account a customer can tap** (FR-05, BR-06). Telegram makes `t.me/name`, `@name` and an
    https address tappable in plain text; `[text](link)` and an e-mail address do not count. The shipped redirect names the
    bot's active support account. Without such an account there is no redirect, and a business bot offers no language in

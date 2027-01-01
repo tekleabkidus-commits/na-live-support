@@ -45,11 +45,12 @@ it('FR-25 /start: greets with the operator\'s text and the menu; opens no ticket
         ->and(Message::query()->where('direction', 'out')->sole()->author_type)->toBe('system');
 });
 
-it('FR-25 /start with nothing set up: the bot says nothing of its own, and a pressed START is still no ticket', function (): void {
+it('FR-25 /start with nothing set up: who presses START is greeted with the shipped words, and it is still no ticket', function (): void {
     $scene = BotScene::open('hybrid');
     $scene->says('/start');
 
-    expect($scene->sent())->toBe([])->and(Ticket::query()->count())->toBe(0)->and($scene->mark('/start')['done'])->toBeTrue();
+    expect($scene->sentTexts())->toBe(['Hello Fixture. How can we help you today?'])
+        ->and(Ticket::query()->count())->toBe(0)->and($scene->mark('/start')['done'])->toBeTrue();
 });
 
 it('C-09: the same update twice, and the same event twice, give one answer', function (): void {
@@ -183,7 +184,7 @@ it('FR-25 /language, §14: offers the complete languages by their own names, kee
     $scene = BotScene::open('direct')->templates(sixTexts('EN'))->templates(sixTexts('AM'), 'am')->templates(['greeting' => 'Bonjour'], 'fr');
     $scene->says('/language');
     $offer = $scene->sent()[0]['reply_markup']['inline_keyboard'];
-    expect(array_column(array_merge(...$offer), 'text'))->toBe(['አማርኛ', 'English'], 'French has one text of six');
+    expect(array_column(array_merge(...$offer), 'text'))->toBe(['English', 'አማርኛ'], 'French ships no words and has one text of six');
 
     $scene->presses('አማርኛ');
     $customer = DB::table('customers')->where('id', $scene->conversation()->customer_id)->first(['language', 'language_source']);
@@ -197,6 +198,8 @@ it('FR-25 /language, §14: offers the complete languages by their own names, kee
 
 it('FR-25 /language with one complete language: says so, and offers nothing to press', function (): void {
     $scene = BotScene::open('direct')->templates(sixTexts('EN'));
+    trans('telegram.shipped', [], 'am');
+    app('translator')->addLines(['telegram.shipped.greeting' => null], 'am');   // a language that lost its words
     $scene->says('/language');
     expect($scene->sent()[0]['text'])->toBe(__('telegram.bot.language_only_one', [], 'en'))->and($scene->sent()[0])->not->toHaveKey('reply_markup');
 });

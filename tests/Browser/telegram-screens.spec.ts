@@ -517,6 +517,43 @@ test('FR-28: a message with an unknown variable cannot go out; a good one can, a
     await publish();
 });
 
+test('ADR 0080: a message that is off says so, is switched on with the shipped words, and stops again', async ({
+    page,
+}) => {
+    await openEditor(page, 'templates');
+    await page.locator('[data-testid="bot-picker"] [data-bot="fixture_promo_bot"]').click();
+    const choose = async (): Promise<void> =>
+        page.locator('[data-template="resolved_csat"]').click();
+    const state = page.getByTestId('use-state');
+    const confirm = page.locator('[data-action="publish-templates-confirm"]');
+    await choose();
+    await expect(state).toContainText('Off');
+    await expect(page.locator('#template-editor')).toHaveValue('');
+    await expect(page.getByTestId('shipped-wording')).toContainText('How did we do today?');
+    await axeClean(page, 'a message that is off');
+
+    await page.locator('[data-action="reset-wording"]').click(); // "Use these words"
+    await page.locator('[data-action="publish-templates"]').click();
+    await expect(page.getByTestId('turns-on')).toContainText('Solved');
+    await axeClean(page, 'switching a message on');
+    await confirm.click();
+    await expect(page.getByTestId('telegram-notice')).toContainText('Published (1)');
+    await page.reload();
+    await choose();
+    await expect(state).toContainText('On, with your own words');
+    await page.locator('[data-language="am"]').click();
+    await expect(state).toContainText('On, with the shipped words');
+
+    await page.locator('[data-action="stop-sending"]').click();
+    await expect(state).toContainText('stops when you publish');
+    await page.locator('[data-action="publish-templates"]').click();
+    await confirm.click();
+    await expect(page.getByTestId('telegram-notice')).toContainText('Published (1)');
+    await page.reload();
+    await choose();
+    await expect(state).toContainText('Off');
+});
+
 test('BR-06: a redirect without an account is refused before and by the server', async ({
     page,
 }) => {

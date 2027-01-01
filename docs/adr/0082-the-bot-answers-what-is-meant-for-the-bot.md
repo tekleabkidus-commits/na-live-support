@@ -22,16 +22,17 @@ commands, the menu, the forms and the templates existed and had no caller. A val
    "2" is the second choice only while that message is the newest from our side. After an agent wrote, "2" is an answer to the agent.
 4. **Commands are for the bot's own chat** (FR-25 "direct mode"). On a business account the customer writes to a person: there only `/menu`
    is taken, when a menu is published, and the answers to what the bot asked. Nothing is sent there unasked.
-5. **Nothing is said that the operator did not set up.** No greeting text and no menu: `/start` stays without an answer (with the
-   assistant on, its own greeting goes, Doc 09 FR-19a). No redirect text: a message to a business-only bot goes to the team as before, because silence is a
-   dead end (BR-06). A text with a variable that nobody knows is not used; the next language of C-08 is.
+5. **A command is always answered; nothing else is said that the company did not switch on** (ADR 0080). `/start` greets with the company's
+   text, else with the assistant's own greeting where it is on (Doc 09 FR-19a), else with the shipped one. With the redirect off, a message to a
+   business-only bot goes to the team as before, because silence is a dead end (BR-06). A text with a variable that nobody knows is not used;
+   the next language of C-08 is.
 6. **One text when a person takes over.** `WordsHandoff` lets the channel word it: `handoff`, or `off_hours` while the team is
    closed, else the platform's text. Never two.
 7. **`/human`** is the event `telegram.handoff_requested`, now version 2 with the message and the form. Its consumer opens the ended
    ticket again (Doc 06 BR-05), or has Doc 09's handoff make one; with an open ticket the customer hears its number. A finished form
    goes the same way, but is new work: it opens no old ticket.
-8. **The survey on Telegram** (Doc 12 FR-25). `TelegramAdapter` takes scores, and words the question itself (`WordsSurvey`). **The operator's text
-   `resolved_csat` is the switch**: a bot without it asks nobody, and the reason is `channel_does_not_ask`. The same answer is given for a
+8. **The survey on Telegram** (Doc 12 FR-25). `TelegramAdapter` takes scores, and words the question itself (`WordsSurvey`). **Publishing the text
+   `resolved_csat` is the switch** (ADR 0080): a bot where it is off asks nobody, and the reason is `channel_does_not_ask`. The same answer is given for a
    blocked customer, a closed 24-hour window and an account that may not send, before the survey is stored, so no cooldown starts.
    - A score button holds `csat:{token}:{score}` and no 15-minute signature: a survey may be answered for 72 hours, and changed for
      one hour. The token is the survey's secret (SEC-05), and it must belong to the chat that pressed.

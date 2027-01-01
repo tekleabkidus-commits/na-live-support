@@ -184,7 +184,7 @@ it('FR-07: the job of the newer message runs first — what came before is answe
     $newest = DB::table('messages')->where('body', 'My deposit')->value('id');
     app(App\Domain\Telegram\Direct\BotTurn::class)->answer($newest);
     $scene->settle();
-    expect($scene->sentTexts())->toBe([__('telegram.bot.menu', [], 'en'), __('telegram.bot.menu', [], 'en'), 'First?'])
+    expect($scene->sentTexts())->toBe(['Hello Fixture. How can we help you today?', __('telegram.bot.menu', [], 'en'), 'First?'])
         ->and($scene->mark('/start')['done'])->toBeTrue();
 });
 

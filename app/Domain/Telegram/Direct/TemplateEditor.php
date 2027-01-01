@@ -37,24 +37,29 @@ final class TemplateEditor
     ) {}
 
     /**
-     * Every message in every language: the wording in force, the shipped one, and who changed it last.
+     * Every message in every language: the words in force (null while the message is off, or has none in this
+     * language), the shipped ones, and who changed it last.
      *
-     * @return array<string, array<string, array{body: string|null, shipped: string|null, edited: bool, by: string|null, at: string|null}>>
+     * @return array<string, array<string, array{body: string|null, shipped: string|null, on: bool, own: bool, edited: bool, by: string|null, at: string|null}>>
      */
     public function state(TelegramBot $bot): array
     {
         $rows = DB::table('telegram_templates as t')->leftJoin('users as u', 'u.id', '=', 't.updated_by')->where('t.bot_id', $bot->id)
             ->get(['t.language', 't.template_key', 't.body', 't.updated_by', 't.updated_at', 't.created_at', 'u.name as by'])
             ->keyBy(static fn (object $row): string => self::string($row->language).'.'.self::string($row->template_key));
+        $written = $rows->pluck('template_key')->all();
 
         $state = [];
         foreach (self::LANGUAGES as $language) {
             foreach (TemplateResolver::REQUIRED_KEYS as $key) {
                 $row = $rows->get($language.'.'.$key);
                 $shipped = $this->shipped->text($bot->id, $language, $key);
+                $on = ! in_array($key, TemplateResolver::SWITCHED, true) || in_array($key, $written, true);
                 $state[$language][$key] = [
-                    'body' => $row === null ? $shipped : self::string($row->body),
+                    'body' => $row !== null ? self::string($row->body) : ($on ? $shipped : null),
                     'shipped' => $shipped,
+                    'on' => $on,
+                    'own' => $row !== null,
                     'edited' => $row !== null && $row->updated_by !== null,
                     'by' => $row !== null && is_string($row->by) ? $row->by : null,
                     'at' => $row === null || $row->updated_by === null ? null : self::string($row->updated_at ?? $row->created_at),
@@ -66,8 +71,9 @@ final class TemplateEditor
     }
 
     /**
-     * @param  list<Change>  $changes  `body` null = back to the shipped wording; `seen` = the wording the page showed
-     * @return list<array{language: string, template_key: string, old: string|null, new: string|null}> what changed
+     * @param  list<Change>  $changes  `body` null = the company's words go: the shipped ones are back in force, and a
+     *                                 message that has to be switched on is off without any; `seen` = the words the page showed
+     * @return list<array{language: string, template_key: string, old: string|null, new: string|null}> what changed, as the words in force
      *
      * @throws WordingRefused
      */
@@ -76,8 +82,6 @@ final class TemplateEditor
         foreach ($changes as $change) {
             if ($change['body'] !== null) {
                 $this->check($bot, $change['key'], $change['body'], self::field($change));
-            } elseif ($this->shipped->text($bot->id, $change['language'], $change['key']) === null) {
-                throw new WordingRefused('template_no_shipped', self::field($change));
             }
         }
 
@@ -85,20 +89,18 @@ final class TemplateEditor
             // One lock for the bot's messages: two presses at once must see each other.
             DB::table('telegram_bots')->where('id', $bot->id)->lockForUpdate()->value('id');
 
-            $done = [];
+            $before = $this->state($bot);
             foreach ($changes as $change) {
-                $row = DB::table('telegram_templates')->where('bot_id', $bot->id)
-                    ->where('language', $change['language'])->where('template_key', $change['key']);
-                $old = (clone $row)->value('body');
-                $old = is_string($old) ? $old : null;
-                $shipped = $this->shipped->text($bot->id, $change['language'], $change['key']);
-                if ($change['seen'] !== ($old ?? $shipped)) {
+                ['body' => $inForce, 'shipped' => $shipped] = $before[$change['language']][$change['key']];
+                if ($change['seen'] !== $inForce) {
                     throw WordingRefused::changedMeanwhile();
                 }
 
-                $new = $change['body'] === $shipped ? null : $change['body'];
+                // A switched message with the shipped words has to be written down: that is what switches it on.
+                $new = $change['body'] === $shipped && ! in_array($change['key'], TemplateResolver::SWITCHED, true) ? null : $change['body'];
                 if ($new === null) {
-                    (clone $row)->delete();
+                    DB::table('telegram_templates')->where('bot_id', $bot->id)
+                        ->where('language', $change['language'])->where('template_key', $change['key'])->delete();
                 } else {
                     DB::table('telegram_templates')->upsert([[
                         'id' => (string) Str::uuid7(), 'tenant_id' => $this->context->tenantId(), 'bot_id' => $bot->id,
@@ -106,8 +108,15 @@ final class TemplateEditor
                         'updated_by' => $userId, 'updated_at' => DB::raw('clock_timestamp()'),
                     ]], ['tenant_id', 'bot_id', 'language', 'template_key'], ['body', 'updated_by', 'updated_at']);
                 }
-                if ($old !== $new) {
-                    $done[] = ['language' => $change['language'], 'template_key' => $change['key'], 'old' => $old ?? $shipped, 'new' => $new ?? $shipped];
+            }
+
+            $after = $this->state($bot);
+            $done = [];
+            foreach (self::LANGUAGES as $language) {
+                foreach (TemplateResolver::REQUIRED_KEYS as $key) {
+                    if ($before[$language][$key]['body'] !== $after[$language][$key]['body']) {
+                        $done[] = ['language' => $language, 'template_key' => $key, 'old' => $before[$language][$key]['body'], 'new' => $after[$language][$key]['body']];
+                    }
                 }
             }
 

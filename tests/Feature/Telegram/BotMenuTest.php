@@ -232,13 +232,13 @@ it('FR-17: a question and a menu press in one breath — the question still gets
         ->and($scene->sentTexts())->toContain(__('telegram.bot.menu', [], 'en'));
 });
 
-it('C-07: when the cache does not answer, a pressed label is an ordinary message and is not lost', function (): void {
+it('C-07: when the cache does not answer, a pressed label still opens its target: the menu is read from the database', function (): void {
     $scene = menuOfTargets(BotScene::open('direct'));
     $broken = Mockery::mock(Illuminate\Contracts\Redis\Factory::class);
     $broken->shouldReceive('connection')->andThrow(new RedisException('Connection lost'));
     app()->bind(App\Domain\Telegram\Direct\MenuDesigner::class, static fn () => new App\Domain\Telegram\Direct\MenuDesigner($broken, app(App\Support\Tenancy\TenantContext::class)));
 
     $scene->says('Our rules');
-    expect(Message::query()->where('direction', 'in')->count())->toBe(1)->and($scene->mark('Our rules'))->toBeNull()
-        ->and(Ticket::query()->count())->toBe(1);
+    expect(Message::query()->where('direction', 'in')->count())->toBe(1)->and($scene->mark('Our rules')['done'])->toBeTrue()
+        ->and($scene->sent())->toHaveCount(1)->and(Ticket::query()->count())->toBe(0);
 });

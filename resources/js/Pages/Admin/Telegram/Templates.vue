@@ -1,8 +1,9 @@
 <script setup lang="ts">
 // B6-S05 — Bot messages & commands (FR-25/FR-28; rows E07–E11). The shipped wording always stands
-// beside the company's own, and "reset" goes back to it. Changes live on this page until Publish,
-// which sends all of them at once; the server checks every rule again. The /language gate names what
-// is missing (§14). Under 1024 px the page is read-only.
+// beside the company's own, and "reset" goes back to it. Three messages are off until the company
+// publishes them (ADR 0080), and each one says whether it is sent, and when. Changes live on this page
+// until Publish, which sends all of them at once; the server checks every rule again. The /language gate
+// names what is missing (§14). Under 1024 px the page is read-only.
 import { computed, nextTick, ref } from 'vue';
 import { router } from '@inertiajs/vue3';
 import BotPicker from '../../../Components/Telegram/BotPicker.vue';
@@ -22,6 +23,8 @@ type Language = 'en' | 'am';
 type Wording = {
     body: string | null;
     shipped: string | null;
+    on: boolean; // false: nobody gets this message, and the shipped words are a proposal
+    own: boolean; // the company's words are saved
     edited: boolean;
     by: string | null;
     at: string | null;
@@ -31,6 +34,7 @@ const props = defineProps<{
     bot: BotChoice | null;
     bots: BotChoice[];
     requiredKeys: string[];
+    switchedKeys: string[];
     templates: Record<string, Record<string, Wording>>;
     missing: Record<string, string[]>;
     menuInEnglish: number;
@@ -51,6 +55,7 @@ const readonly = computed(() => !wide.value);
 const lang = ref<Language>('en');
 const selectedKey = ref(props.requiredKeys[0] ?? 'greeting');
 const edits = ref<Record<string, string>>({}); // "en.greeting" → the words typed here
+const stopping = ref<string[]>([]); // switched messages that end with the next Publish
 const publishing = ref(false);
 const testing = ref(false);
 const editor = ref<HTMLTextAreaElement | null>(null);
@@ -58,7 +63,17 @@ const { busy, notice, problem, send } = useTelegramAdmin(() => props.shared.fail
 
 const wording = (l: string, key: string): Wording | null => props.templates[l]?.[key] ?? null;
 const current = computed(() => wording(lang.value, selectedKey.value));
+const off = computed(() => current.value?.on === false);
 const unwritten = computed(() => current.value?.body == null);
+const stops = computed(() => stopping.value.includes(selectedKey.value));
+/** The mode decides who sends two of them: the redirect belongs to Business mode, the greeting to the others (FR-05). */
+const notFromThisBot = computed(() => {
+    const business = props.bot?.mode === 'business';
+    if (selectedKey.value === 'redirect' && !business) return props.t.only_business;
+    return selectedKey.value === 'greeting' && business ? props.t.only_direct : undefined;
+});
+/** A message that somebody reads in the closed reply box is no chat message (FR-23). */
+const forAgents = computed(() => selectedKey.value === 'window_guidance');
 const shippedHere = computed(() => current.value?.shipped ?? null);
 const text = computed({
     get: () => edits.value[`${lang.value}.${selectedKey.value}`] ?? current.value?.body ?? '',
@@ -67,17 +82,36 @@ const text = computed({
     },
 });
 
+type Change = {
+    language: Language;
+    key: string;
+    body: string | null; // null: the company's words go, and the message is off
+    seen: string | null;
+    problem: ReturnType<typeof problemOf>;
+};
 const changes = computed(() =>
     LANGUAGES.flatMap((language) =>
-        props.requiredKeys.flatMap((key) => {
-            const typed = edits.value[`${language}.${key}`]?.trim();
+        props.requiredKeys.flatMap((key): Change[] => {
             const seen = wording(language, key)?.body ?? null;
+            if (stopping.value.includes(key))
+                return wording(language, key)?.own
+                    ? [{ language, key, body: null, seen, problem: null }]
+                    : [];
+            const typed = edits.value[`${language}.${key}`]?.trim();
             return typed === undefined || typed === (seen ?? '')
                 ? []
                 : [{ language, key, body: typed, seen, problem: problemOf(key, typed) }];
         }),
     ),
 );
+/** Messages that are off today and go out from this Publish on. */
+const turningOn = computed(() => [
+    ...new Set(
+        changes.value
+            .filter((c) => c.body !== null && wording(c.language, c.key)?.on === false)
+            .map((c) => c.key),
+    ),
+]);
 const isChanged = (l: string, key: string): boolean =>
     changes.value.some((c) => c.language === l && c.key === key);
 useLeaveGuard(computed(() => changes.value.length > 0));
@@ -158,18 +192,31 @@ async function openGap(): Promise<void> {
 }
 
 async function publish(): Promise<void> {
+    const count = changes.value.length;
     const answer = await send('publish', 'POST', `bots/${props.bot?.id}/templates`, {
         changes: changes.value.map(({ language, key, body, seen }) => ({
             language,
             key,
             body,
+            reset: body === null,
             seen,
         })),
     });
     if (!answer) return;
     publishing.value = false;
-    notice.value = fill(props.t.published_notice, { count: answer.changed ?? 0 });
-    router.reload({ onSuccess: () => (edits.value = {}) });
+    notice.value = fill(props.t.published_notice, { count });
+    router.reload({
+        onSuccess: () => {
+            edits.value = {};
+            stopping.value = [];
+        },
+    });
+}
+function stop(): void {
+    stopping.value.push(selectedKey.value);
+}
+function keepSending(): void {
+    stopping.value = stopping.value.filter((key) => key !== selectedKey.value);
 }
 function openPublish(): void {
     problem.value = '';
@@ -211,7 +258,7 @@ const quietBadge = { background: 'var(--ds-inset-bg)', color: 'var(--ds-text-sec
             <button
                 type="button"
                 data-action="send-test"
-                :disabled="unwritten"
+                :disabled="unwritten || forAgents"
                 class="min-h-[44px] rounded-lg border px-4 text-sm font-medium disabled:opacity-60"
                 :style="quiet"
                 @click="testing = true"
@@ -300,6 +347,12 @@ const quietBadge = { background: 'var(--ds-inset-bg)', color: 'var(--ds-text-sec
                                         >{{ t.changed_badge }}</span
                                     >
                                     <span
+                                        v-else-if="wording(lang, key)?.on === false"
+                                        class="rounded-full border px-2 py-0.5 text-[10px]"
+                                        :style="{ ...quietBadge, borderColor: 'var(--ds-border)' }"
+                                        >{{ t.off_badge }}</span
+                                    >
+                                    <span
                                         v-else-if="gapOf(key)"
                                         class="rounded-full px-2 py-0.5 text-[10px] font-semibold"
                                         :style="warnBadge"
@@ -331,17 +384,52 @@ const quietBadge = { background: 'var(--ds-inset-bg)', color: 'var(--ds-text-sec
                         {{ selectedKey }} · {{ lang }}
                     </p>
                     <p
-                        v-if="selectedKey === 'redirect' && bot.mode !== 'business'"
+                        v-if="notFromThisBot"
                         data-testid="only-business"
                         class="mt-2 text-xs"
                         :style="{ color: 'var(--ds-text-secondary)' }"
                     >
-                        {{ fill(t.only_business, { bot: bot.username }) }}
+                        {{ fill(notFromThisBot, { bot: bot.username }) }}
                     </p>
+
+                    <p
+                        data-testid="when-sent"
+                        class="mt-2 text-xs"
+                        :style="{ color: 'var(--ds-text-secondary)' }"
+                    >
+                        {{ t[`when_${selectedKey}`] }}
+                    </p>
+                    <p
+                        v-if="off || !unwritten"
+                        data-testid="use-state"
+                        role="status"
+                        class="mt-2 rounded-lg border px-3 py-2 text-xs font-medium"
+                        :style="off ? { ...warnBadge, borderColor: 'var(--ds-warn-text)' } : inset"
+                    >
+                        {{
+                            stops
+                                ? t.stopping
+                                : off
+                                  ? t.state_off
+                                  : current?.own
+                                    ? t.state_own
+                                    : t.state_shipped
+                        }}
+                    </p>
+                    <button
+                        v-if="!readonly && !off && switchedKeys.includes(selectedKey)"
+                        type="button"
+                        :data-action="stops ? 'keep-sending' : 'stop-sending'"
+                        class="mt-2 min-h-[44px] rounded-lg border px-3 text-xs font-medium"
+                        :style="quiet"
+                        @click="stops ? keepSending() : stop()"
+                    >
+                        {{ stops ? t.keep_sending : t.stop }}
+                    </button>
 
                     <!-- E11 — no words in this language yet -->
                     <div
-                        v-if="unwritten"
+                        v-if="unwritten && !off"
                         data-frame="E11"
                         role="status"
                         class="mt-3 rounded-lg border px-3 py-2 text-xs"
@@ -362,7 +450,7 @@ const quietBadge = { background: 'var(--ds-inset-bg)', color: 'var(--ds-text-sec
                         v-model="text"
                         rows="5"
                         :lang="lang"
-                        :readonly="readonly"
+                        :readonly="readonly || stops"
                         :placeholder="unwritten ? t.write_here : undefined"
                         :aria-invalid="trouble ? true : undefined"
                         :aria-describedby="trouble ? 'template-trouble' : undefined"
@@ -430,7 +518,7 @@ const quietBadge = { background: 'var(--ds-inset-bg)', color: 'var(--ds-text-sec
                         }}</template>
                     </div>
                     <button
-                        v-if="isChanged(lang, selectedKey) && !readonly"
+                        v-if="isChanged(lang, selectedKey) && !readonly && !stops"
                         type="button"
                         data-action="discard"
                         class="mt-2 min-h-[44px] rounded-lg border px-3 text-xs font-medium"
@@ -463,21 +551,27 @@ const quietBadge = { background: 'var(--ds-inset-bg)', color: 'var(--ds-text-sec
                                     >{{ t.shipped_wording }}</span
                                 >
                                 <button
-                                    v-if="!readonly && text !== shippedHere"
+                                    v-if="!readonly && !stops && text !== shippedHere"
                                     type="button"
                                     data-action="reset-wording"
                                     class="min-h-[44px] rounded-lg border px-3 text-xs font-medium"
                                     :style="quiet"
                                     @click="text = shippedHere"
                                 >
-                                    {{ unwritten ? t.copy_as_start : t.reset_to_this }}
+                                    {{
+                                        off
+                                            ? t.use_proposal
+                                            : unwritten
+                                              ? t.copy_as_start
+                                              : t.reset_to_this
+                                    }}
                                 </button>
                             </div>
                             <p data-testid="shipped-wording" class="mt-1 text-xs" :lang="lang">
                                 {{ shippedHere }}
                             </p>
                             <p
-                                v-if="text === shippedHere"
+                                v-if="text === shippedHere && !off"
                                 class="mt-1 text-[11px]"
                                 :style="{ color: 'var(--ds-text-secondary)' }"
                             >
@@ -487,22 +581,31 @@ const quietBadge = { background: 'var(--ds-inset-bg)', color: 'var(--ds-text-sec
                     </div>
 
                     <!-- the message as it arrives -->
-                    <h3 class="mt-4 text-xs font-semibold">{{ t.how_it_arrives }}</h3>
-                    <div data-frame="E07-preview" class="mt-1 rounded-lg border p-3" :style="inset">
+                    <template v-if="!forAgents">
+                        <h3 class="mt-4 text-xs font-semibold">{{ t.how_it_arrives }}</h3>
                         <div
-                            :lang="lang"
-                            class="max-w-[85%] whitespace-pre-wrap break-words rounded-xl rounded-bl-sm border px-3 py-2 text-xs leading-5"
-                            :style="pane"
+                            data-frame="E07-preview"
+                            class="mt-1 rounded-lg border p-3"
+                            :style="inset"
                         >
-                            {{ preview }}
+                            <div
+                                :lang="lang"
+                                class="max-w-[85%] whitespace-pre-wrap break-words rounded-xl rounded-bl-sm border px-3 py-2 text-xs leading-5"
+                                :style="pane"
+                            >
+                                {{ preview }}
+                            </div>
+                            <p
+                                class="mt-1 text-[10px]"
+                                :style="{ color: 'var(--ds-text-secondary)' }"
+                            >
+                                @{{ bot.username }}
+                            </p>
                         </div>
-                        <p class="mt-1 text-[10px]" :style="{ color: 'var(--ds-text-secondary)' }">
-                            @{{ bot.username }}
+                        <p class="mt-1 text-[11px]" :style="{ color: 'var(--ds-text-secondary)' }">
+                            {{ t.preview_note }}
                         </p>
-                    </div>
-                    <p class="mt-1 text-[11px]" :style="{ color: 'var(--ds-text-secondary)' }">
-                        {{ t.preview_note }}
-                    </p>
+                    </template>
                 </section>
 
                 <!-- sidebar: variables + propagation -->
@@ -567,6 +670,13 @@ const quietBadge = { background: 'var(--ds-inset-bg)', color: 'var(--ds-text-sec
                             </tbody>
                         </table>
                     </div>
+                    <p
+                        v-if="bot.mode === 'business'"
+                        data-testid="commands-business"
+                        class="mt-3 text-xs"
+                    >
+                        {{ t.commands_business }}
+                    </p>
                     <div class="mt-3 rounded-lg border p-3 text-xs" :style="inset">
                         <p class="font-medium">{{ t.fixed_title }}</p>
                         <p class="mt-0.5" :style="{ color: 'var(--ds-text-secondary)' }">
@@ -656,8 +766,18 @@ const quietBadge = { background: 'var(--ds-inset-bg)', color: 'var(--ds-text-sec
                     <li v-for="c in changes" :key="`${c.language}.${c.key}`">
                         {{ c.problem ? '!' : '·' }} {{ t[`job_${c.key}`] }} ·
                         {{ languageName(c.language) }}
+                        <template v-if="c.body === null">· {{ t.stop_line }}</template>
                     </li>
                 </ul>
+                <p
+                    v-for="key in turningOn"
+                    :key="key"
+                    data-testid="turns-on"
+                    class="mt-3 rounded-lg border px-3 py-2 text-xs"
+                    :style="{ ...warnBadge, borderColor: 'var(--ds-warn-text)' }"
+                >
+                    {{ fill(t.turns_on, { name: t[`job_${key}`] ?? '' }) }}
+                </p>
                 <p class="mt-3 rounded-lg border p-3 text-xs" :style="inset">
                     {{ fill(t.publish_note, { bot: bot.username }) }}
                 </p>

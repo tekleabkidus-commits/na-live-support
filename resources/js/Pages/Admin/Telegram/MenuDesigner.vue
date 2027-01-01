@@ -19,6 +19,7 @@ import {
     toPage,
     toSend,
     uid,
+    type BotLines,
     type Language,
     type MenuButton,
     type MenuRow,
@@ -47,6 +48,7 @@ const props = defineProps<{
     } | null;
     options: Options;
     suggestions: SentRow[];
+    botLines: BotLines;
     limits: { buttons: number; row: number; label: number; note: number };
     t: Record<string, string>;
     nav: Record<string, string>;
@@ -801,7 +803,7 @@ const warn = {
                         </p>
                     </section>
 
-                    <MenuPreviews :rows="rows" :language="lang" :t="t" />
+                    <MenuPreviews :rows="rows" :language="lang" :lines="botLines" :t="t" />
                 </div>
             </div>
 

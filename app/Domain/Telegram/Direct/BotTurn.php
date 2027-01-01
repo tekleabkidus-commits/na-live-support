@@ -190,28 +190,21 @@ final class BotTurn
         };
     }
 
-    /** FR-25 /start: the operator's greeting with the menu under it. */
+    /** FR-25 /start: the company's greeting, else the assistant's, else the shipped one, with the menu under it. */
     private function greet(Conversation $conversation, string $key): void
     {
         $this->forms->leave($conversation);
-        $keyboard = $this->keyboard($conversation);
-        $text = $this->texts->text($conversation, 'greeting');
-        $author = 'system';
+        $greeting = $this->texts->find($conversation, 'greeting');
+        [$text, $author] = [$greeting['text'] ?? $this->words('telegram.bot.menu', $conversation), 'system'];
 
         // Doc 09 FR-19a: where the assistant is on, its own first greeting says that it is one. A
         // person who has the ticket is not greeted over.
-        if ($text === null && $conversation->open_ticket_id === null
+        if (($greeting['own'] ?? false) !== true && $conversation->open_ticket_id === null
             && $this->chatbot->enabledFor('chatbot', $conversation->channel, $conversation->channel_ref_id)) {
             [$text, $author] = [$this->assistant->greeting($this->languages->of($conversation)), 'ai'];
         }
-        if ($text === null && $keyboard !== []) {
-            $text = $this->words('telegram.bot.menu', $conversation);
-        }
-        if ($text === null) {
-            return; // the operator set up nothing: the bot says nothing of its own
-        }
 
-        $this->reply->send($conversation, $this->languages->of($conversation), $key, 'greeting', $text, keyboard: $keyboard, author: $author);
+        $this->reply->send($conversation, $this->languages->of($conversation), $key, 'greeting', $text, keyboard: $this->keyboard($conversation), author: $author);
     }
 
     /** FR-25/FR-27: a reply keyboard in the bot's own chat, a numbered text on a business account. */
@@ -307,7 +300,7 @@ final class BotTurn
     /** FR-27 URL target: https only, whatever stands in the table. */
     private function link(Conversation $conversation, string $targetKey, string $url, string $key): void
     {
-        if (filter_var($url, FILTER_VALIDATE_URL) === false || strtolower((string) parse_url($url, PHP_URL_SCHEME)) !== 'https') {
+        if (! MenuTargets::isWebAddress($url)) {
             $this->unavailable($conversation, $targetKey, 'url_not_https', $key);
 
             return;

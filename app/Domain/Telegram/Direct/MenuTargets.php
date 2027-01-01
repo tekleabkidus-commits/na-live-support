@@ -109,12 +109,18 @@ final class MenuTargets
     /** @param array<string, string|int> $values */
     private static function checkUrl(string $url, array $values): void
     {
-        $parts = parse_url($url);
-        // https alone: the address goes to a customer's phone under the company's name.
-        if ($parts === false || ($parts['scheme'] ?? '') !== 'https' || ! str_contains($parts['host'] ?? '', '.')
-            || isset($parts['user']) || preg_match('/\s/', $url) === 1 || mb_strlen($url) > self::MAX_URL) {
+        if (! self::isWebAddress($url)) {
             throw new WordingRefused('menu_url', 'rows', $values);
         }
+    }
+
+    /** https alone: the address goes to a customer's phone under the company's name. The bot asks this too (SEC-05). */
+    public static function isWebAddress(string $url): bool
+    {
+        $parts = parse_url($url);
+
+        return $parts !== false && ($parts['scheme'] ?? '') === 'https' && str_contains($parts['host'] ?? '', '.')
+            && ! isset($parts['user']) && preg_match('/\s/', $url) !== 1 && mb_strlen($url) <= self::MAX_URL;
     }
 
     /**

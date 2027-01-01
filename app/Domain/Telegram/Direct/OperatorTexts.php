@@ -14,10 +14,9 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 
 /**
- * FR-28 at the moment of use: the operator's text for this bot, in the customer's language, else in
- * the next language of the chain (C-08), with both variables filled in. No text: null, and the
- * caller says nothing or falls back to its own platform text. Nobody ever reads a raw key or a
- * `{{variable}}`.
+ * FR-28 at the moment of use: the text in force for this bot (TemplateResolver), in the customer's language, else in
+ * the next language of the chain (C-08), with both variables filled in. Null: the message is off, and the caller
+ * says nothing. Nobody ever reads a raw key or a `{{variable}}`.
  */
 final class OperatorTexts
 {
@@ -38,70 +37,67 @@ final class OperatorTexts
         return $this->find($conversation, $key, $language)['text'] ?? null;
     }
 
-    /** @return array{text: string, language: string}|null the text, and the language it was found in */
+    /** @return array{text: string, language: string, own: bool}|null the text, its language, and whether the company wrote it */
     public function find(Conversation $conversation, string $key, ?string $language = null): ?array
     {
         if (! Str::isUuid($conversation->channel_ref_id)) {
             return null; // a chat of no bot of ours
         }
         foreach ($this->languages->chain($conversation, $language) as $candidate) {
-            $body = $this->templates->render($conversation->channel_ref_id, $candidate, $key, [
-                'first_name' => fn (): string => $this->firstName($conversation) ?? self::NO_NAME,
-                'queue_wait' => fn (): string => $this->queueWait->forConversation($conversation->identifier(), $candidate),
-            ]);
-            if ($body === null) {
-                continue;
+            $text = $this->filled($conversation, $key, $candidate);
+            if ($text !== null) {
+                return ['text' => $text, 'language' => $candidate, 'own' => $this->templates->own($conversation->channel_ref_id, $candidate, $key) !== null];
             }
-
-            $body = trim((string) preg_replace('/\s*'.self::NO_NAME.'/u', '', $body));
-            if ($body === '') {
-                continue;
-            }
-            if (MacroGuard::unresolvedIn($body) !== []) {
-                // The send door refuses such a text (Doc 12 BR-04); the next language may be whole.
-                Log::warning('telegram template with an unknown variable was not used', [
-                    'metric' => 'telegram.template.unknown_variable',
-                    'bot_id' => $conversation->channel_ref_id,
-                    'template_key' => $key,
-                    'language' => $candidate,
-                ]);
-
-                continue;
-            }
-
-            return ['text' => $body, 'language' => $candidate];
         }
+
+        return null;
+    }
+
+    private function filled(Conversation $conversation, string $key, string $language): ?string
+    {
+        $body = $this->templates->render($conversation->channel_ref_id, $language, $key, [
+            'first_name' => fn (): string => $this->firstName($conversation) ?? self::NO_NAME,
+            'queue_wait' => fn (): string => $this->queueWait->forConversation($conversation->identifier(), $language),
+        ]);
+        $body = trim((string) preg_replace('/\s*'.self::NO_NAME.'/u', '', (string) $body));
+        if ($body === '' || MacroGuard::unresolvedIn($body) === []) {
+            return $body === '' ? null : $body;
+        }
+
+        // The send door refuses such a text (Doc 12 BR-04); the next language may be whole.
+        Log::warning('telegram template with an unknown variable was not used', [
+            'metric' => 'telegram.template.unknown_variable',
+            'bot_id' => $conversation->channel_ref_id,
+            'template_key' => $key,
+            'language' => $language,
+        ]);
 
         return null;
     }
 
     /**
      * Doc 09 FR-12: one text when a person takes over. While the team is closed that is the
-     * off-hours text (Doc 12 FR-13), never both.
+     * off-hours text (Doc 12 FR-13), never both. Null: the company wrote none, and the platform's goes out.
      */
     public function handoff(Conversation $conversation, ?string $language = null): ?string
     {
         $closed = ! $this->hours->isOpen($this->department->resolve()['department_id'] ?? null, $this->hours->now());
+        $offHours = $closed ? $this->text($conversation, 'off_hours', $language) : null;
+        $handoff = $offHours === null ? $this->find($conversation, 'handoff', $language) : null;
 
-        return ($closed ? $this->text($conversation, 'off_hours', $language) : null)
-            ?? $this->text($conversation, 'handoff', $language);
+        return $offHours ?? (($handoff['own'] ?? false) ? $handoff['text'] : null);
     }
 
     /**
      * FR-23/FR-28 `window_guidance`: read by the AGENT, in the closed composer, in the agent's
      * language (§14: "You can reply here again after the customer writes back"). Nothing can be sent
-     * to the customer in that state, so it is never a message.
+     * to the customer in that state, so it is never a message. Null: the platform's own line stands there.
      */
-    public function windowGuidance(string $botId, string $language): ?string
+    public function windowGuidance(Conversation $conversation, string $language): ?string
     {
-        foreach (array_unique([$language, 'en']) as $candidate) {
-            $body = trim((string) $this->templates->render($botId, $candidate, 'window_guidance', []));
-            if ($body !== '' && MacroGuard::unresolvedIn($body) === []) {
-                return $body;
-            }
-        }
-
-        return null;
+        return $this->templates->own($conversation->channel_ref_id, $language, 'window_guidance') === null
+            ? null
+            : $this->filled($conversation, 'window_guidance', $language);
     }
 
     private function firstName(Conversation $conversation): ?string

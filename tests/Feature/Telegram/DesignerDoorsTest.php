@@ -340,7 +340,7 @@ it('FR-05/BR-06: the redirect always leads to an account a player can tap', func
     ['Please write to https://t.me/fixture_menu_bot', false],
 ]);
 
-it('BR-06/§14: without a support account a business bot has no redirect and offers no language; the account brings the shipped text; resetting to nothing is refused', function (): void {
+it('BR-06/§14: without a support account a business bot has no redirect and offers no language; an own text in one language switches it on, and the account brings the shipped one for the other', function (): void {
     $s = telegramDesignerScene('business');
     $page = designerPage($s, 'templates');
     expect($page['templates']['en']['redirect'])->toMatchArray(['body' => null, 'shipped' => null])
@@ -350,7 +350,6 @@ it('BR-06/§14: without a support account a business bot has no redirect and off
     designerDoor($s, 'POST', 'templates', ['changes' => [wording($page, 'en', 'redirect', 'Write to @BrandSupport')]])->assertOk();
     expect(app(CommandHandler::class)->availableLanguages($s['bot']))->toBe(['en'])
         ->and(designerPage($s, 'templates')['missing'])->toBe(['en' => [], 'am' => ['redirect']]);
-    designerDoor($s, 'POST', 'templates', ['changes' => [['reset' => true] + wording(designerPage($s, 'templates'), 'en', 'redirect', null)]])->assertStatus(422);
 
     DB::table('telegram_business_connections')->insert([
         'id' => (string) Str::uuid7(), 'tenant_id' => $s['tenant']->identifier(), 'bot_id' => $s['bot'], 'connection_id' => 'conn-r',

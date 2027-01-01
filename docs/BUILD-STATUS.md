@@ -1321,8 +1321,9 @@ templates had no way to be written, and the numbers on the reply-window page wer
   version with a name, see the last 20 versions and restore one. Each button opens a help topic or article, a form, the AI
   chat, a person or an https link. 12 buttons and 3 in a row, refused by the server too. Rows and buttons move by dragging, by arrow
   buttons and by keyboard. Under 1024 px the page is read-only. A company without a bot is told what to do first.
-- **Messages** (B6-S05): six texts in two languages for each bot, with shipped wording for all of them, so a new bot has words.
-  Edit, publish, reset. Only `{{first_name}}` and `{{queue_wait}}`; Telegram's 4,096 characters hold for the filled text.
+- **Messages** (B6-S05): six texts in two languages for each bot, with shipped wording for all of them. Each one says when it is
+  sent and whether it is on. The off-hours text, the survey and the redirect are off until the company publishes them, as proposed or in
+  its own words, and "Stop sending" ends them: a deploy writes to nobody by itself. Edit, publish, reset. Only `{{first_name}}` and `{{queue_wait}}`; Telegram's 4,096 characters hold for the filled text.
   A redirect that names no account a customer can tap is refused, also one that names the bot itself.
 - **Reply window** (B6-S03): the hours (1 to 24) and the "closing soon" bell are saved through the settings engine. The page
   shows what Telegram has really allowed. When Telegram refuses a reply earlier than expected, that account's window is
@@ -1345,22 +1346,25 @@ Decisions: ADR 0080. New table `telegram_window_observations`, new column `teleg
 **Known limits**
 - Nothing here was tried against the real Telegram (AC-08's live half stays open, as before).
 - The Amharic texts were written by a machine. A native speaker has to read them before launch, above all the shipped messages.
-- The page saves the words; which of them the bot sends, and when, is the work of the bot's own answers.
 - One wrong early refusal shortens an account's window for good. The page shows the record; no button removes it.
 - A chat that is open now keeps its end until the customer's next message.
 - The numbers under "sending speed" and the names of the commands are shown and cannot be changed here.
 - The column "blocked sends" of a connection is always 0: no code counts them yet.
 - The mode of a live bot still cannot be changed on the screen (FR-06).
 
-**Proven** — `tests/Feature/Telegram/DesignerDoorsTest.php` (29) and `ReplyWindowSettingsTest.php` (11), and one new test in
-`tests/Feature/Inbox/ListProjectorTest.php`: 38 of these 41 are red on the old code. With any one of 22 rules taken out (limits,
+**Together with the bot's answers** (section "THE TELEGRAM BOT ANSWERS…"): `WordsInUseTest` (9) presses the doors of the screens and then writes as
+the customer: what the page calls on, off or shipped is what the customer gets, and the menu preview has the bot's own lines.
+The survey page of Workflow says where the survey is switched on for Telegram; it still said "not sent on Telegram yet".
+
+**Proven** — `tests/Feature/Telegram/DesignerDoorsTest.php` (30) and `ReplyWindowSettingsTest.php` (11), and one new test in
+`tests/Feature/Inbox/ListProjectorTest.php`: 39 of these 42 are red on the old code. With any one of 22 rules taken out (limits,
 targets, both "a colleague changed it" checks, dead-end redirect, permission, "not found", cache, learned limit, its guard and
 others) a test turns red. Two wide server runs on the new code: 774 and 1,517 tests green. 11 were red, none through this
 change: a widget test writes to a folder that is read-only on the build machine; two smoke tests saw the private Redis of
 this run and are green without it; seven line-cut tests share one container with other work and fail on the old code too, as does
 `OpsDoctorTest` when the Rbac tests run before it. PHPStan, Pint, string-lint, vue-tsc and ESLint have no errors. 15 of 17 gates pass there; the two bundle budgets
 need node and pass on the host (inbox start 159.0 of 350 KB).
-The browser tests in `tests/Browser/telegram-screens.spec.ts` (six new, four changed) are written and have NOT run yet; CI runs them.
+The browser tests in `tests/Browser/telegram-screens.spec.ts` (seven new, four changed) are written and have NOT run yet; CI runs them.
 Three existing tests were changed because they held the old gap: the tabs were expected to be missing, a language was
 "incomplete" only through a message that now ships, and Simulate expiry was enabled with no chat chosen.
 
@@ -2221,7 +2225,7 @@ The parts existed and nobody called them: `CommandHandler`, `MenuDesigner::activ
 `ModePolicy` and of the templates. A valid button press was only logged. `/status` opened a ticket, or opened a solved one again.
 
 **Now**
-- **The five commands in the bot's own chat.** `/start` greets with the operator's text and the menu. `/menu` shows the published keyboard. `/status` lists
+- **The five commands in the bot's own chat.** `/start` greets with the operator's text, the assistant's or the shipped one, and the menu. `/menu` shows the published keyboard. `/status` lists
   the customer's own requests in plain words. `/human` makes one ticket, or opens the ended one again, and answers with the handoff text; with an open ticket the
   customer hears its number. `/language` offers only complete languages and keeps the choice on the profile (`language_source = customer`).
 - **A command opens no ticket and starts no reply clock.** The message stays in the thread. The mark is `channel_meta.self_service`.
@@ -2233,12 +2237,12 @@ The parts existed and nobody called them: `CommandHandler`, `MenuDesigner::activ
   what was filled in. Three faults of the engine that nobody could meet before are repaired: a choice that may be left out could not be left out, a tick was a free text, and
   a custom field asked with its raw key.
 - **Buttons** are acknowledged first, work once and for 15 minutes, and only for a key this bot has. Everything else gets the neutral toast and a log line.
-- **The operator's texts at their moment**: greeting, handoff, off-hours (instead of the handoff text, never both), survey, redirect; `window_guidance` is
+- **The operator's texts at their moment**: greeting, handoff, off-hours (instead of the handoff text, never both), survey, redirect, each only when it is switched on (ADR 0080); `window_guidance` is
   read by the agent in the closed composer. Missing language: customer, company, English.
-- **The survey on Telegram**: five buttons in the bot's own chat, a number to type on a business account. The text `resolved_csat` is the switch: a bot without
-  it asks nobody. Not asked: blocked customer, closed 24-hour window, an account that may not send, gambling-help mark, spam.
+- **The survey on Telegram**: five buttons in the bot's own chat, a number to type on a business account. Publishing the text `resolved_csat` is the switch: without
+  it the bot asks nobody. Not asked: blocked customer, closed 24-hour window, an account that may not send, gambling-help mark, spam.
 - **A support account that sends through a direct-only bot** (FR-05): the admins get a bell, once a day.
-- **A company that set up no menu and no texts sees no change** in ordinary messages, in every mode of a bot.
+- **A company that set up no menu and published no texts sees no change** in ordinary messages, in every mode of a bot. Who presses Start is greeted.
 - The inbox no longer receives the bot's own notes on a message; the thread door leaves them out.
 
 **Proven.** 83 new tests in `BotCommandsTest`, `BotMenuTest`, `BotFormsTest`, `BotSurveyTest`, `BotTextsTest` (from the webhook to the sent message,
