@@ -72,6 +72,8 @@ async function openThread(page: Page, size = V1440): Promise<void> {
         .locator('[data-role="row-open"]')
         .click();
     await expect(page.getByTestId('composer-input')).toBeVisible();
+    // The reply box is there first; a file can be dropped only on a conversation that has been read.
+    await expect(page.locator('[data-message]').first()).toBeVisible();
 }
 
 type Refusal = { status: number; code: string };
