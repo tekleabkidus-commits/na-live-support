@@ -4,6 +4,10 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Auth;
 
+use App\Domain\Auth\Lockout\LockoutManager;
+use App\Domain\Auth\Login\FailureReason;
+use App\Domain\Auth\Login\LoginRecorder;
+use App\Domain\Auth\Login\StaffLoginCandidate;
 use App\Domain\Auth\Password\PasswordChangeOrigin;
 use App\Domain\Auth\Password\PasswordChanger;
 use App\Http\Controllers\Controller;
@@ -30,7 +34,11 @@ use Symfony\Component\HttpFoundation\Response;
  */
 final class PasswordChangeController extends Controller
 {
-    public function __construct(private readonly PasswordChanger $changer) {}
+    public function __construct(
+        private readonly PasswordChanger $changer,
+        private readonly LockoutManager $lockout,
+        private readonly LoginRecorder $logins,
+    ) {}
 
     public function update(Request $request): Response
     {
@@ -45,15 +53,12 @@ final class PasswordChangeController extends Controller
         $current = $request->string('current_password')->toString();
         $password = $request->string('password')->toString();
 
-        $rawHash = $user->getRawOriginal('password');
+        $now = CarbonImmutable::now();
+        $candidate = StaffLoginCandidate::forUser($user);
+        $right = Hash::check($current, $candidate->passwordHash); // also for a locked account, as the sign-in does
 
-        if (! Hash::check($current, is_string($rawHash) ? $rawHash : '')) {
-            return ProblemDetails::response(
-                code: ErrorCode::ValidationFailed,
-                status: 422,
-                detail: (string) __('auth.password.current_password_wrong'),
-                errors: ['current_password' => [(string) __('auth.password.current_password_wrong')]],
-            );
+        if (! $right || $candidate->isLockedAt($now)) {
+            return $this->refuse($candidate, $request, $now);
         }
 
         if ($password === '' || ! hash_equals($password, $request->string('password_confirmation')->toString())) {
@@ -69,11 +74,28 @@ final class PasswordChangeController extends Controller
             $user,
             $password,
             PasswordChangeOrigin::SelfChange,
-            CarbonImmutable::now(),
+            $now,
             $request,
             keepSessionId: $request->session()->getId(),
         );
 
+        $this->lockout->recordSuccess($user); // the right password ends the window of wrong ones (FR-03)
+
         return new \Illuminate\Http\JsonResponse(['status' => 'password_changed']);
+    }
+
+    /**
+     * A wrong current password counts as one at the sign-in does (FR-03) and leaves the same record
+     * (FR-04). A locked account is refused whatever was typed, and is told to come back later.
+     */
+    private function refuse(StaffLoginCandidate $candidate, Request $request, CarbonImmutable $now): Response
+    {
+        $locked = $candidate->isLockedAt($now);
+        $this->lockout->recordFailedAttempt([$candidate], $now);
+        $this->logins->failedForKnownAccount($candidate, $locked ? FailureReason::Locked : FailureReason::BadCredentials, $request);
+
+        $words = (string) __($locked ? 'auth.failed.locked' : 'auth.password.current_password_wrong');
+
+        return ProblemDetails::response(code: ErrorCode::ValidationFailed, status: 422, detail: $words, errors: ['current_password' => [$words]]);
     }
 }

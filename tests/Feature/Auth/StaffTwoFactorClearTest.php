@@ -82,3 +82,13 @@ it('clears it on the typed name, says so in the list, and answers a wrong name o
     $clear($with->identifier(), ['confirm_name' => 'Fixture With'])
         ->assertStatus(422)->assertJsonPath('detail', __('auth.2fa.not_enabled_for_user'));
 });
+
+it('sends a person who wants their own off to the Security page, where a code proves it is them', function (): void {
+    [$tenant, $actor] = clearTwoFactorScene(['admin.users.manage', 'admin.2fa.reset']);
+
+    test()->actingAs($actor, 'staff')
+        ->deleteJson("https://localhost/api/staff/admin/users/{$actor->identifier()}/two-factor", ['confirm_name' => 'Fixture Admin'])
+        ->assertStatus(422)->assertJsonPath('detail', __('auth.2fa.reset_own_on_security_page'));
+
+    expect(asTenant($tenant, fn () => $actor->refresh()->hasTwoFactorEnabled()))->toBeTrue();
+});
