@@ -226,7 +226,7 @@ final class TelegramBrowserSeeder extends Seeder
     /**
      * The scheduler polls every active bot each 5 minutes, beside the browser suite, and writes
      * the health it computes (FR-29). So "down" needs its cause: replies that failed within the
-     * last hour. Repeated on every seed, because that hour passes.
+     * last hour, for a reason that is not about their customer. Repeated on every seed, because that hour passes.
      */
     private function keepDown(TelegramBot $bot, string $tenantId): void
     {
@@ -244,7 +244,7 @@ final class TelegramBrowserSeeder extends Seeder
             DB::table('messages')->insert([
                 'id' => (string) Str::uuid7(), 'tenant_id' => $tenantId, 'conversation_id' => $conversationId,
                 'direction' => 'out', 'author_type' => 'agent', 'kind' => 'text', 'body' => 'fixture failed reply '.$i,
-                'delivery_state' => 'failed_final', 'delivery_error' => json_encode(['reason' => 'blocked_by_user']),
+                'delivery_state' => 'failed_final', 'delivery_error' => json_encode(['reason' => 'network_error']),
             ]);
         }
         DB::update(

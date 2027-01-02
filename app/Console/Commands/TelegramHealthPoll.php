@@ -82,8 +82,8 @@ final class TelegramHealthPoll extends Command
             try {
                 $info = $api->call($token, 'getWebhookInfo');
             } catch (Throwable $e) {
-                // Unpollable is a snapshot fact, not a crash: record and let
-                // the rollup treat it as at-least-degraded via FS-02 inputs.
+                // Unpollable is a snapshot fact, not a crash: record it; the
+                // rollup below treats it as at least degraded.
                 DB::update(
                     'UPDATE telegram_bots SET webhook_last_error = ?, last_polled_at = clock_timestamp() WHERE id = ?',
                     ['poll: '.$e::class, $bot->id],
@@ -127,7 +127,7 @@ final class TelegramHealthPoll extends Command
             app(NotificationGate::class)->tellHoldersOnceADay('telegram.bots.manage', 'notify.telegram.webhook_silent', $bot->id, ['bot_id' => $bot->id]);
         }
 
-        $rollup->apply($bot, $rollup->evaluate($bot, $verdict));
+        $rollup->apply($bot, $rollup->evaluate($bot, $verdict, answered: is_array($info)));
     }
 
     /** Any inbound within 7 days = normally active (FS-02's "normally-active bot"). */
