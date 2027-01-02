@@ -67,6 +67,15 @@ final class TwoFactorAdminResetController extends Controller
             );
         }
 
+        // One's own two-step sign-in is turned off on the Security page, where a current code proves it is you (FR-06).
+        if ($target->identifier() === $admin->identifier()) {
+            return ProblemDetails::response(
+                code: ErrorCode::ValidationFailed,
+                status: 422,
+                detail: __('auth.2fa.reset_own_on_security_page'),
+            );
+        }
+
         $targetName = $target->getAttribute('name');
         if (! is_string($targetName) || ! hash_equals($targetName, $confirmName)) {
             return ProblemDetails::response(

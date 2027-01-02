@@ -137,9 +137,10 @@ Route::group([], function (): void {
             // credential than the password — see the controller); revokes all
             // OTHER sessions on success. Self-service, permission-exempt like
             // the sessions routes. On EnforcePasswordExpiry's allowlist so an
-            // expired password can still be changed.
+            // expired password can still be changed. It takes a password, so it has the
+            // limit of the other doors that do (FR-03, SEC-05).
             Route::put('security/password', [App\Http\Controllers\Auth\PasswordChangeController::class, 'update'])
-                ->middleware('audit:auth.password.changed')
+                ->middleware(['throttle:auth-ip', 'audit:auth.password.changed'])
                 ->name('auth.password.change');
 
             // FR-18: personal access tokens, self-service. Permission-exempt

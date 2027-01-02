@@ -104,3 +104,64 @@ it('lets somebody who owes two-step sign-in change an expired password first, be
     ])->assertOk();
     $as()->postJson('https://localhost/api/staff/security/2fa')->assertOk();
 });
+
+/** @return Closure(string): Illuminate\Testing\TestResponse the change door, from an address of its own */
+function passwordCardTry(User $user): Closure
+{
+    $ip = isolatedAuthIp();
+
+    return function (string $current) use ($user, $ip): Illuminate\Testing\TestResponse {
+        passwordCardFreshRequest();
+
+        return test()->withServerVariables(['REMOTE_ADDR' => $ip])->actingAs($user, 'staff')->putJson('https://localhost/api/staff/security/password', [
+            'current_password' => $current, 'password' => 'A-Fresh-Replacement-01', 'password_confirmation' => 'A-Fresh-Replacement-01',
+        ]);
+    };
+}
+
+it('FR-03, FR-04: a wrong current password counts as a wrong one at the sign-in, locks the account, and leaves the same record', function (): void {
+    [$tenant, $user] = passwordCardPerson();
+    $try = passwordCardTry($user);
+    $row = fn (): object => asTenant($tenant, fn (): object => DB::table('users')->where('id', $user->identifier())->first(['failed_login_attempts', 'locked_until', 'password']));
+    $before = $row()->password;
+
+    foreach (range(1, 5) as $n) {
+        $try('wrong-'.$n)->assertStatus(422)->assertJsonPath('errors.current_password.0', __('auth.password.current_password_wrong'));
+    }
+    expect((int) $row()->failed_login_attempts)->toBe(5)->and($row()->locked_until)->not->toBeNull();
+
+    // Locked: the right password is refused too, here and at the sign-in, and nothing changed.
+    $try('Current-Password-01')->assertStatus(422)->assertJsonPath('errors.current_password.0', __('auth.failed.locked'));
+    expect($row()->password)->toBe($before);
+    auth('staff')->forgetUser();
+    test()->flushSession();
+    passwordCardFreshRequest();
+    test()->withServerVariables(['REMOTE_ADDR' => isolatedAuthIp()])
+        ->postJson('https://localhost/login', ['email' => $user->getAttribute('email'), 'password' => 'Current-Password-01'])->assertStatus(422);
+
+    $audit = fn (string $action): array => asTenant($tenant, fn (): array => DB::table('audit_log')->where('action_key', $action)->orderBy('created_at')->orderBy('id')->pluck('payload')->map(fn (string $json): array => json_decode($json, true))->all());
+    expect(array_column($audit('auth.login.failed'), 'reason'))->toBe([...array_fill(0, 5, 'bad_credentials'), 'locked', 'locked'])
+        ->and($audit('auth.lockout.locked'))->toHaveCount(1)
+        ->and(json_encode($audit('auth.login.failed')))->not->toContain('wrong-1');
+});
+
+it('FR-03: the right password changes it and ends the window of wrong ones', function (): void {
+    [$tenant, $user] = passwordCardPerson();
+    $try = passwordCardTry($user);
+
+    $counted = fn (): mixed => asTenant($tenant, fn (): mixed => DB::table('users')->where('id', $user->identifier())->value('failed_login_attempts'));
+
+    $try('wrong')->assertStatus(422);
+    $try('wrong')->assertStatus(422);
+    expect($counted())->toBe(2);
+    $try('Current-Password-01')->assertOk();
+    expect($counted())->toBe(0);
+});
+
+it('SEC-05: the change door has the limit of the other doors that take a password', function (): void {
+    [, $user] = passwordCardPerson();
+    $try = passwordCardTry($user);
+
+    $codes = array_map(fn (int $n): int => $try('wrong')->status(), range(1, 21));
+    expect(array_slice($codes, 0, 20))->toBe(array_fill(0, 20, 422))->and($codes[20])->toBe(429);
+});
