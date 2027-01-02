@@ -194,13 +194,13 @@ it('goes on, with its company, when the ROLLBACK is the first to meet the dead l
     }
 });
 
-it('never tells an outer transaction as done when the line died in the one inside it', function (): void {
-    $steps = stepsOf(lineScene('savepoint'));
+it('never tells an outer transaction as done when the line died in the one inside it', function (string $how): void {
+    $steps = stepsOf(lineScene('savepoint', $how));
 
     expect($steps['outer'])->toHaveKey('error')
         ->and($steps['level']['answer'])->toBe(0)
         ->and($steps['after']['answer'] ?? $steps['after']['error'])->toBeInt()->not->toBe($steps['ready']['answer']);
-});
+})->with(['its ROLLBACK meets it', 'its own question meets it']);
 
 it('never asks a second time what the server may have carried out', function (): void {
     $owner = DB::connection('pgsql_migrator');

@@ -92,12 +92,15 @@ match ($scene) {
         });
     })(),
     // Work inside a transaction fails and is caught there; the line died meanwhile, and the outer work goes on.
-    'savepoint' => (static function () use ($step, $db, $process): void {
+    'savepoint' => (static function () use ($step, $db, $given, $process): void {
         $step('ready', $process);
-        $step('outer', static fn (): string => $db->transaction(static function () use ($db, $process): string {
+        $step('outer', static fn (): string => $db->transaction(static function () use ($db, $given, $process): string {
             try {
-                $db->transaction(static function (): never {
+                $db->transaction(static function () use ($given, $process): never {
                     DeadLine::say('die');
+                    if ($given === 'its own question meets it') {
+                        $process();
+                    }
                     throw new DomainException('fixture: the inner work fails');
                 });
             } catch (Throwable) {

@@ -67,24 +67,27 @@ final class OrganizationSeeder
                 $name = ['en' => $department['en'], 'am' => $department['am']];
 
                 try {
-                    DB::table('departments')->insert([
-                        'id' => $departmentId,
-                        'tenant_id' => $tenantId,
-                        'name' => json_encode($name, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
-                        'slug' => $department['slug'],
-                        'position' => $position,
-                        'default_queue_id' => $queueId,      // FLAG A: set before commit, never observably absent
-                        'seeded' => true,
-                        'seeded_fingerprint' => self::fingerprint($department),
-                    ]);
-                    DB::table('queues')->insert([
-                        'id' => $queueId,
-                        'tenant_id' => $tenantId,
-                        'department_id' => $departmentId,
-                        'name' => $department['en'],
-                        'position' => 0,
-                        'is_rg' => $department['rg'],
-                    ]);
+                    // A savepoint: a refusal takes back these two rows only, and the transaction around lives.
+                    DB::transaction(function () use ($departmentId, $queueId, $tenantId, $name, $department, $position): void {
+                        DB::table('departments')->insert([
+                            'id' => $departmentId,
+                            'tenant_id' => $tenantId,
+                            'name' => json_encode($name, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
+                            'slug' => $department['slug'],
+                            'position' => $position,
+                            'default_queue_id' => $queueId,      // FLAG A: set before commit, never observably absent
+                            'seeded' => true,
+                            'seeded_fingerprint' => self::fingerprint($department),
+                        ]);
+                        DB::table('queues')->insert([
+                            'id' => $queueId,
+                            'tenant_id' => $tenantId,
+                            'department_id' => $departmentId,
+                            'name' => $department['en'],
+                            'position' => 0,
+                            'is_rg' => $department['rg'],
+                        ]);
+                    });
                 } catch (UniqueConstraintViolationException) {
                     return 0; // the concurrent provisioner won; its rows ARE the consistent set
                 }

@@ -195,3 +195,20 @@ it('emits rbac.role.created through the outbox and writes the audit entry per te
         expect(array_keys($payload))->toEqualCanonicalizing(['tenant_id', 'role_id', 'actor_id']);
     });
 });
+
+it('leaves the work to another run that was a moment earlier: its role stays, and all the rest is made', function (): void {
+    $tenantId = createTenant()->identifier();
+    $first = true;
+    // The other run writes between the look and the insert.
+    DB::listen(function (Illuminate\Database\Events\QueryExecuted $asked) use (&$first, $tenantId): void {
+        if ($first && str_contains($asked->sql, 'from "roles"') && in_array('Read Only', $asked->bindings, true)) {
+            $first = false;
+            DB::table('roles')->insert(['id' => (string) Str::uuid7(), 'tenant_id' => $tenantId, 'name' => 'Read Only', 'color' => 'role-agent', 'permissions' => '[]', 'scopes' => '{}', 'is_system' => true, 'seeded_fingerprint' => 'the other run']);
+        }
+    });
+
+    expect(app(RoleSeeder::class)->seed())->toBe(8)
+        ->and($first)->toBeFalse('precondition: the other run was in between')
+        ->and(DB::table('roles')->where('tenant_id', $tenantId)->count())->toBe(9)
+        ->and(DB::table('roles')->where('name', 'Read Only')->value('seeded_fingerprint'))->toBe('the other run');
+});

@@ -87,3 +87,20 @@ it('runs inside a real provisioning: a tenant provisioned through TenantProvisio
             ->and(DB::table('tenant_provisioning_steps')->where('step', 'organization')->value('status'))->toBe('completed');
     });
 });
+
+it('leaves the work to another run that was a moment earlier: its department stays, and all the rest is made', function (): void {
+    $tenantId = createTenant()->identifier();
+    $first = true;
+    // The other run writes between the look and the insert.
+    DB::listen(function (Illuminate\Database\Events\QueryExecuted $asked) use (&$first, $tenantId): void {
+        if ($first && str_contains($asked->sql, 'from "departments"') && in_array('vip', $asked->bindings, true)) {
+            $first = false;
+            DB::table('departments')->insert(['id' => (string) Illuminate\Support\Str::uuid7(), 'tenant_id' => $tenantId, 'name' => '{"en":"VIP"}', 'slug' => 'vip', 'position' => 8, 'seeded' => true, 'seeded_fingerprint' => 'the other run']);
+        }
+    });
+
+    expect(app(OrganizationSeeder::class)->seed())->toBe(8)
+        ->and($first)->toBeFalse('precondition: the other run was in between')
+        ->and(DB::table('departments')->where('tenant_id', $tenantId)->count())->toBe(9)
+        ->and(DB::table('departments')->where('slug', 'vip')->value('seeded_fingerprint'))->toBe('the other run');
+});

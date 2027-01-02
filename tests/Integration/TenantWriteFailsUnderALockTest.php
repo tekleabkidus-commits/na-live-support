@@ -400,8 +400,10 @@ it('N-01: a transaction that ends does not bring the company from before it back
             bindTenant($new);
         }
 
-        match ($end) {
-            'commit' => $db->commit(), // PostgreSQL answers the commit of a broken transaction with a rollback
+        match (true) {
+            // The COMMIT of a broken transaction saves nothing and says so (ADR 0055); its level has ended all the same.
+            $end === 'commit' && $broken => expect(fn () => $db->commit())->toThrow(PDOException::class, 'current transaction is aborted'),
+            $end === 'commit' => $db->commit(),
             default => $db->rollBack(),
         };
         if ($end === 'rollback, then the next transaction') {
@@ -477,13 +479,15 @@ it('a broken outer transaction keeps its own error: the write that is made again
     try {
         bindTenant($old);
         $db->beginTransaction();
-        $db->beginTransaction();
-        bindTenant($new);
         try {
-            $db->statement('SELECT 1 / 0');
-        } catch (Illuminate\Database\QueryException) {
+            $db->transaction(function () use ($db, $new): void {
+                bindTenant($new);
+                $db->statement("DO $$ BEGIN RAISE EXCEPTION 'deadlock detected' USING ERRCODE = '40P01'; END $$");
+            });
+        } catch (Illuminate\Database\DeadlockException) {
         }
-        $db->commit(); // the framework only counts down here: the outer one is broken now
+        // For a deadlock the framework only counts down, without a way back to the savepoint: the outer one is broken now.
+        expect($db->transactionLevel())->toBe(1);
 
         expect(fn () => $db->table('tenants')->where('name', 'the query of the caller')->count())
             ->toThrow(Illuminate\Database\QueryException::class, 'the query of the caller');
