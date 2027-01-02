@@ -1252,6 +1252,21 @@ answer; no news was lost. **Now** each question has a number and an answer older
 until the page is online before it cuts the connection; its check is unchanged. Output: `docs/evidence/older-sync-answer/`.
 **Not proven:** that this order caused the red GitHub runs. Their clock values fit it, but their logs hold no request times.
 
+## LAUNCH PREP — THE NEWEST WORD ABOUT A TICKET STAYS IN THE LIST (2026-12-31; Doc 07 T-02, T-06, FR-11, FR-12, FR-24, SEC-01, C-11; not a document close-out)
+
+- **Every row has an age.** The database writes it (`TicketListItems::NEXT_AGE`), always later than the one before, also within
+  one microsecond or when the clock was put back. A live change and a list answer both carry it.
+- **The page passes over a live change that is older than what it shows.** The same age, or none, counts as before. A ticket that is
+  taken out of the list goes however old the word is; if it was late, the page asks the server who is right.
+- **Every question for the list has a number.** An answer to an older question replaces nothing, and after a rights change an answer
+  from before does not fill the emptied list.
+- **"Load more" adds to the list its place came from, and to no other.** A double click brings one page.
+- **Proven:** `tests/Browser/inbox-live-list.spec.ts` (23, of them 18 new; six times in a row 138 of 138),
+  `tests/Feature/Inbox/ViewDeltaProtocolTest.php` (5, of them 2 new), twelve neighbour browser files 70 of 70. Whole server suite
+  on this branch: 4,195 listed = 4,183 passed + 12 skipped; gates 17 of 17.
+- **Known limits.** A refresh asks for at most a hundred rows (the server's limit): a longer list goes back to a hundred when it is
+  refreshed, as before. A mention or a "following" that ends has no age.
+
 ## LAUNCH PREP — "DESELECT" AFTER "SELECT ALL" (2026-12-29; Doc 07 FR-13, EC-02, T-05; not a document close-out)
 
 **Built** — a ticket that is taken out with "Deselect" after "select all" is no longer part of the group action: the action

@@ -96,38 +96,53 @@ function isPlain(): boolean {
     return !props.view.includes(':') && !currentSort.value && activeFilters.value === null;
 }
 
+// The list lives in the store: an answer for a pane that is gone must not reach it.
+let closed = false;
+onBeforeUnmount(() => (closed = true));
+
 /**
  * Something changed on the server: lay its answer over the loaded rows. No spinner, no
  * scroll, no error card — a failed one leaves the list as it was, and the next one heals it.
  */
 async function refreshQuietly(): Promise<void> {
-    if (list.viewKey !== props.view || loadError.value) {
+    const params = listParams();
+    const asked = params.toString();
+    if (list.about !== asked || loadError.value) {
         await fetchPage(null);
         return;
     }
-    const params = listParams();
-    const asked = params.toString();
     params.set('limit', String(Math.min(100, Math.max(50, list.order.length))));
-    const asOf = list.changes;
+    const question = list.ask(asked);
     const response = await fetch('/inbox/list?' + params.toString(), {
         headers: { Accept: 'application/json' },
     }).catch(() => null);
+    const page = response?.ok ? ((await response.json()) as ListPage) : null;
+    // Another view, filter or sort meanwhile, or a newer answer: this one is about a list
+    // nobody sees.
+    if (closed || listParams().toString() !== asked || list.isLate(question)) return;
     if (response?.status === 404 && props.view.startsWith('queue:')) {
         list.removedViewToast = true; // EC-09
         return;
     }
-    if (!response?.ok) return;
-    const page = (await response.json()) as ListPage;
-    // Another view, filter or sort meanwhile: this answer is about a list nobody sees.
-    if (listParams().toString() !== asked) return;
-    list.reconcile(props.view, page.rows, page.total, page.next_cursor, asOf);
+    if (page === null) return;
+    // The list grew meanwhile: this answer does not know the new part. Ask for all of it.
+    if (question.pages !== list.pages) return refreshQuietly();
+    list.reconcile(props.view, page.rows, page.total, page.next_cursor, question);
 }
 
+let latestFetch = 0;
+let moreAsked: string | null = null;
 async function fetchPage(cursor: string | null): Promise<void> {
+    // "Load more" under a list that is not the one asked for (yet): begin that one.
+    if (list.about !== listParams().toString()) cursor = null;
+    if (cursor !== null && cursor === moreAsked) return; // a second click: that page is coming
+    moreAsked = cursor;
+    const mine = ++latestFetch;
     loading.value = true;
     const heard = connection.deltasHeard;
     const asked = listParams().toString();
-    const outdated = (): boolean => listParams().toString() !== asked;
+    const outdated = (): boolean => closed || listParams().toString() !== asked;
+    const question = list.ask(asked);
     try {
         const params = listParams();
         if (cursor) {
@@ -140,6 +155,12 @@ async function fetchPage(cursor: string | null): Promise<void> {
         // Another view, filter or sort meanwhile: a later question is on its way, and this
         // answer would show the old view's tickets under the new view's name.
         if (outdated()) return;
+        if (cursor === null && list.isLate(question)) return;
+        if (cursor !== null && !list.continues(question, cursor)) {
+            // The list began anew: its own button is there. Or only its end moved: ask from there.
+            if (question.list === list.begun && list.nextCursor) await fetchPage(list.nextCursor);
+            return;
+        }
         if (body === null) {
             // S11 step 11a (Doc 07 EC-09 / Doc 11 EC-07): a queue view answering 404 is GONE —
             // membership ended (pull-in expiry, removal, queue deleted). The drawn toast +
@@ -155,15 +176,19 @@ async function fetchPage(cursor: string | null): Promise<void> {
         }
         loadError.value = false;
         if (cursor) {
-            list.appendPage(body.rows, body.next_cursor);
+            list.appendPage(body.rows, body.next_cursor, question);
         } else {
-            list.hydrate(props.view, body.rows, body.total, body.next_cursor, isPlain());
+            list.hydrate(props.view, body.rows, body.total, body.next_cursor, isPlain(), question);
             requestAnimationFrame(restoreScroll); // after the rows paint
-            // Something changed while this answer was on its way: it may not know it yet.
-            if (heard !== connection.deltasHeard) void refreshQuietly();
+        }
+        // Something changed while this answer was on its way: it may not know it yet. (Of a
+        // list longer than a hundred a refresh knows the beginning only.)
+        if (heard !== connection.deltasHeard && (cursor === null || list.order.length <= 100)) {
+            void refreshQuietly();
         }
     } finally {
-        if (!outdated()) loading.value = false;
+        if (cursor !== null && moreAsked === cursor) moreAsked = null;
+        if (mine === latestFetch) loading.value = false; // else a later one is still under way
     }
 }
 
@@ -295,6 +320,8 @@ onMounted(() => {
     // the spec feeds here — SAME store entry points.
     (window as unknown as Record<string, unknown>).__inboxList = {
         applyDelta: (delta: Parameters<typeof list.applyDelta>[0]) => list.applyDelta(delta),
+        applyLive: (delta: Parameters<typeof list.applyLive>[0]) => list.applyLive(delta),
+        heard: () => connection.deltasHeard,
         viewRemoved: (viewKey: string) => list.onViewRemoved(viewKey),
         flush: () => list.flushResort(),
         state: () => ({
