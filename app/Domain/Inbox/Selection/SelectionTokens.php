@@ -6,10 +6,13 @@ namespace App\Domain\Inbox\Selection;
 
 use App\Domain\Inbox\ReadModels\ViewZsets;
 use App\Domain\Inbox\Realtime\ViewHash;
+use App\Domain\Inbox\Views\QueueViews;
 use App\Domain\Inbox\Views\SavedViewFilters;
 use App\Domain\Inbox\Views\ViewVariants;
+use App\Domain\Routing\Waiting\WaitingSets;
 use App\Domain\Tickets\Bulk\BulkOperation;
 use App\Domain\Tickets\Storage\TicketScope;
+use App\Domain\Tickets\Transitions\TicketStatus;
 use App\Models\User;
 use App\Support\Tenancy\ResolutionSource;
 use App\Support\Tenancy\RlsSession;
@@ -49,6 +52,8 @@ final class SelectionTokens
         private readonly TicketScope $scope,
         private readonly ViewHash $viewHash,
         private readonly ViewVariants $variants,
+        private readonly QueueViews $queues,
+        private readonly WaitingSets $waitingSets,
     ) {}
 
     /**
@@ -60,16 +65,28 @@ final class SelectionTokens
      */
     private function members(User $user, string $view, array $filters): array
     {
-        $key = $this->storedKey($user, $view);
+        if (str_starts_with($view, 'queue:')) {
+            return $this->waiting($user, substr($view, 6), $filters);
+        }
+
+        $saved = $this->savedFilters($view);
+        $key = $this->storedKey($user, $view, $saved);
         if ($key === null) {
             return [];
         }
 
         /** @var list<string> $ids */
         $ids = $this->zsets->allIds($key);
+        $ofTheViewer = SavedViewFilters::ofTheViewer($saved ?? []);
+        if ($ofTheViewer !== []) {
+            // What the stored set cannot say for this person. That set can be every ticket, so its ids are not sent.
+            /** @var list<string> $theirs */
+            $theirs = SavedViewFilters::sql(DB::table('ticket_list_items as li'), $ofTheViewer, $user->identifier())->pluck('li.ticket_id')->all();
+            $ids = array_values(array_intersect($ids, $theirs));
+        }
         if ($filters !== []) {
             /** @var list<string> $shown */
-            $shown = SavedViewFilters::sql(DB::table('ticket_list_items as li'), $filters)->whereIn('li.ticket_id', $ids)->pluck('li.ticket_id')->all();
+            $shown = SavedViewFilters::sql(DB::table('ticket_list_items as li'), $filters, $user->identifier())->whereIn('li.ticket_id', $ids)->pluck('li.ticket_id')->all();
             $ids = array_values(array_intersect($ids, $shown));
         }
 
@@ -77,23 +94,54 @@ final class SelectionTokens
     }
 
     /**
+     * A queue view shows what waits in the queue (Doc 07 FR-05), to its members only, and the filter bar
+     * changes nothing there. So with a filter nothing is taken: more than the person asked for would be wrong.
+     *
+     * @param  array<string, mixed>  $filters
+     * @return list<string>
+     */
+    private function waiting(User $user, string $queueId, array $filters): array
+    {
+        if ($filters !== [] || ! Str::isUuid($queueId) || ! $this->queues->isMember($user, $queueId)) {
+            return [];
+        }
+
+        // The set can still name a ticket that a person took, moved or closed: the ticket's own row decides.
+        $waiting = DB::table('tickets')->where('queue_id', $queueId)->whereNull('assignee_id')
+            ->whereIn('status', TicketStatus::openFamily())
+            ->whereIn('id', $this->waitingSets->head($queueId, 0)) // 0: to the end
+            ->pluck('id')->all();
+
+        /** @var list<string> $waiting */
+        return $this->scope->visibleIds($user, $waiting);
+    }
+
+    /** @return array<string, mixed>|null */
+    private function savedFilters(string $view): ?array
+    {
+        $savedId = str_starts_with($view, 'saved:') ? substr($view, 6) : '';
+        $raw = Str::isUuid($savedId)
+            ? DB::table('inbox_saved_views')->where('id', $savedId)->whereNull('deleted_at')->value('filters')
+            : null;
+        if (! is_string($raw)) {
+            return null;
+        }
+        /** @var array<string, mixed> $filters */
+        $filters = json_decode($raw, true, 16, JSON_THROW_ON_ERROR);
+
+        return $filters;
+    }
+
+    /**
      * The browser sends the NAME of a view; the stored key is derived here for this person,
      * exactly as the list itself does (ListController). Anything else is no view: null.
+     *
+     * @param  array<string, mixed>|null  $filters  the saved view's own; null when it is none
      */
-    private function storedKey(User $user, string $view): ?string
+    private function storedKey(User $user, string $view, ?array $filters): ?string
     {
-        $filters = null;
-        if (str_starts_with($view, 'saved:')) {
-            $savedId = substr($view, 6);
-            $raw = Str::isUuid($savedId)
-                ? DB::table('inbox_saved_views')->where('id', $savedId)->whereNull('deleted_at')->value('filters')
-                : null;
-            if (! is_string($raw)) {
-                return null;
-            }
-            /** @var array<string, mixed> $filters */
-            $filters = json_decode($raw, true, 16, JSON_THROW_ON_ERROR);
-            $key = $this->viewHash->savedZsetKeyForViewer($savedId, $user);
+        if ($filters !== null) {
+            $key = $this->viewHash->savedZsetKeyForViewer(substr($view, 6), $user);
         } elseif (in_array($view, [...ViewHash::PER_USER_VIEWS, ...ViewHash::SHARED_VIEWS], true)) {
             $key = $this->viewHash->zsetKeyForViewer($view, $user);
         } else {

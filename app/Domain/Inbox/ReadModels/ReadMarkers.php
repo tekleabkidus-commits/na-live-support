@@ -7,6 +7,7 @@ namespace App\Domain\Inbox\ReadModels;
 use App\Models\User;
 use App\Support\Tenancy\TenantContext;
 use DomainException;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -61,6 +62,13 @@ final class ReadMarkers
         }
     }
 
+    /** This person's own open drafts. One without words is none: the page saves that when the text is taken out. */
+    public static function openDrafts(string $userId): Builder
+    {
+        return DB::table('message_drafts')->where('message_drafts.user_id', $userId)
+            ->whereNull('message_drafts.cleared_at')->where('message_drafts.body', '<>', '');
+    }
+
     /**
      * The per-viewer hydration overlay (the amendment's design): unread
      * counts + boundaries + the viewer's live drafts for a page of
@@ -98,10 +106,8 @@ final class ReadMarkers
         );
 
         /** @var list<string> $draftRows */
-        $draftRows = DB::table('message_drafts')
-            ->where('user_id', $user->identifier())
+        $draftRows = self::openDrafts($user->identifier())
             ->whereIn('conversation_id', $conversationIds)
-            ->whereNull('cleared_at')
             ->pluck('conversation_id')
             ->all();
 

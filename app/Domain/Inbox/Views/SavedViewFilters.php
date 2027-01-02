@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Domain\Inbox\Views;
 
+use App\Domain\Inbox\ReadModels\ReadMarkers;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 
@@ -18,9 +19,9 @@ use Illuminate\Support\Facades\DB;
  * queue_id, assignee_id ('unassigned' sentinel for ∅), tags[] (any overlap),
  * language, channel, has_draft, created_from/created_to,
  * updated_from/updated_to. `has_draft` is VIEWER-RELATIVE (Doc 04 drafts are
- * per user) — it is validated and stored here but evaluated at HYDRATION
- * overlay (step 9's drafts wiring), never in membership; stated in the plan's
- * step-4 report, not silently.
+ * per user). A saved view's stored set is one for many people, so it holds the
+ * tickets of all the OTHER filters; every read (list, number, "select all")
+ * then asks this one for the person who looks, and so does the filter bar (FR-24).
  */
 final class SavedViewFilters
 {
@@ -53,6 +54,17 @@ final class SavedViewFilters
         return true;
     }
 
+    /**
+     * The part of a saved view that its stored set cannot hold: it depends on who looks.
+     *
+     * @param  array<string, mixed>  $filters
+     * @return array<string, mixed>
+     */
+    public static function ofTheViewer(array $filters): array
+    {
+        return array_intersect_key($filters, ['has_draft' => true]);
+    }
+
     /** A validated string value (validate() enforces; this makes the contract explicit). */
     private static function str(mixed $value): string
     {
@@ -79,9 +91,15 @@ final class SavedViewFilters
      * The SQL form over ticket_list_items (aliased li).
      *
      * @param  array<string, mixed>  $filters
+     * @param  string|null  $viewerId  the person who filters; null for a set that is stored for many
      */
-    public static function sql(Builder $query, array $filters): Builder
+    public static function sql(Builder $query, array $filters, ?string $viewerId = null): Builder
     {
+        if (isset($filters['has_draft']) && $viewerId !== null) {
+            // Nobody learns here that a colleague is writing: only the viewer's own rows are read.
+            $mine = ReadMarkers::openDrafts($viewerId)->whereColumn('message_drafts.conversation_id', 'li.conversation_id');
+            $query->addWhereExistsQuery($mine->selectRaw('1'), not: $filters['has_draft'] === false);
+        }
         if (isset($filters['status']) && is_array($filters['status'])) {
             $query->whereIn('li.status', self::strings($filters['status']));
         }
