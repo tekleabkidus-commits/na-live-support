@@ -24,6 +24,18 @@ test("NFR-03 + FR-10: the socket subscribes on the visitor's own channels, polls
     await expect.poll(() => hooks.socketUp(), { timeout: 10000 }).toBe(true);
     expect(await hooks.isLeader()).toBe(true);
     expect(await hooks.polling()).toBe(false); // NFR-03: the polling timer is OFF while the socket is healthy
+    // The sync that belongs to an earlier frame is over before the window begins.
+    let before = -1;
+    await expect
+        .poll(
+            () => {
+                const quiet = gets === before;
+                before = gets;
+                return quiet;
+            },
+            { intervals: [1000] },
+        )
+        .toBe(true);
     const g0 = gets;
     const f0 = frames.filter((f) => f.includes('webchat.')).length;
     await page.waitForTimeout(12000);

@@ -221,6 +221,7 @@ test('Doc 04 EC-02 / EC-11: a file that is not here says in words what is with i
             is_internal: false,
             body: null,
             deleted_at: null,
+            revision: undefined, // the last message may be a sent reply; its menu is not a customer's
         };
         for (const state of states) {
             for (const kind of ['photo', 'voice']) {
